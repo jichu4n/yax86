@@ -7,10 +7,14 @@
 // wrapped around the descriptor this already holds, rather than by shelling
 // out to something that would open the device again.
 
+const {execFile, spawnSync} = require('child_process');
 const fs = require('fs/promises');
 const fsSync = require('fs');
 const path = require('path');
 const tty = require('tty');
+const {promisify} = require('util');
+
+const execFileAsync = promisify(execFile);
 
 // How long to wait for a serial port to appear, and how long to let it settle
 // once it has. Enumeration creates the node slightly before it is usable.
@@ -21,6 +25,23 @@ const kPortPollMs = 200;
 // long to wait between tries.
 const kWriteTimeoutMs = 2000;
 const kWriteRetryMs = 5;
+// Environment variable naming the target board's USB serial when --serial is
+// not passed on the command line.
+const kSerialEnv = 'YAX86_PICO_SERIAL';
+
+// Raspberry Pi USB vendor ID and the product IDs used by RP2040 and RP2350
+// boards in CDC (pico_stdio_usb / yax86_picocalc) and BOOTSEL modes.
+const kVendorRaspberryPi = 0x2e8a;
+const kProductRP2040Bootsel = 0x0003;
+const kProductRP2350CDC = 0x0009;
+const kProductRP2040CDC = 0x000a;
+const kProductRP2350Bootsel = 0x000f;
+const kProductInfo = {
+  [kProductRP2040Bootsel]: {chip: 'RP2040', bootsel: true},
+  [kProductRP2350CDC]: {chip: 'RP2350', bootsel: false},
+  [kProductRP2040CDC]: {chip: 'RP2040', bootsel: false},
+  [kProductRP2350Bootsel]: {chip: 'RP2350', bootsel: true},
+};
 
 // What a CDC port's node in /dev is named: ttyACM0 on Linux, and
 // cu.usbmodem<location> on macOS. macOS gives each port two nodes, and the
@@ -30,26 +51,410 @@ const kPortPrefix =
   process.platform === 'darwin' ? 'cu.usbmodem' : 'ttyACM';
 // The ports looked for, as a person would write them, for messages.
 const kPortPattern = `/dev/${kPortPrefix}*`;
+// Generous output cap for `ioreg` on macOS, whose USB registry dump can exceed
+// Node's default 1MB buffer on a busy hub tree.
+const kIoregMaxBuffer = 16 * 1024 * 1024;
 
 const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
-// Find the board's CDC port. Not hard-coded: the port re-enumerates after
+// Resolve the target board's serial from a --serial flag, falling back to
+// YAX86_PICO_SERIAL. An explicit empty flag clears the environment variable.
+function resolveSerial(flag) {
+  const value = flag !== undefined ? flag : process.env[kSerialEnv];
+  return value ? value : null;
+}
+
+function sortBoards(boards) {
+  return [...boards].sort((a, b) => {
+    const sa = a.serial ?? '';
+    const sb = b.serial ?? '';
+    if (sa !== sb) {
+      return sa < sb ? -1 : 1;
+    }
+    const pa = a.port ?? '';
+    const pb = b.port ?? '';
+    return pa < pb ? -1 : pa > pb ? 1 : 0;
+  });
+}
+
+async function readTrimmed(filePath) {
+  try {
+    return (await fs.readFile(filePath, 'utf8')).trim();
+  } catch {
+    return null;
+  }
+}
+
+// Find the /dev/ttyACM* node belonging to a Linux USB device under sysfs.
+async function findLinuxTtyPort(devDir, devName) {
+  let entries;
+  try {
+    entries = await fs.readdir(devDir);
+  } catch {
+    return null;
+  }
+  const prefix = `${devName}:`;
+  for (const entry of entries) {
+    if (!entry.startsWith(prefix)) {
+      continue;
+    }
+    let ttys;
+    try {
+      ttys = await fs.readdir(path.join(devDir, entry, 'tty'));
+    } catch {
+      continue;
+    }
+    for (const ttyName of ttys.sort()) {
+      if (!ttyName.startsWith('ttyACM')) {
+        continue;
+      }
+      const port = path.join('/dev', ttyName);
+      try {
+        await fs.access(port);
+        return port;
+      } catch {
+        continue;
+      }
+    }
+  }
+  return null;
+}
+
+// Discover connected Pico boards on Linux by reading USB descriptors and
+// attached ttyACM nodes from sysfs.
+async function listBoardsLinux({
+  includeBootsel = false,
+  sysfsRoot = '/sys/bus/usb/devices',
+} = {}) {
+  let entries;
+  try {
+    entries = await fs.readdir(sysfsRoot);
+  } catch {
+    return [];
+  }
+  const boards = [];
+  for (const entry of entries) {
+    // USB interface directories carry ":<config>.<iface>"; skip them.
+    if (entry.includes(':')) {
+      continue;
+    }
+    const devDir = path.join(sysfsRoot, entry);
+    const vidText = await readTrimmed(path.join(devDir, 'idVendor'));
+    const pidText = await readTrimmed(path.join(devDir, 'idProduct'));
+    if (vidText === null || pidText === null) {
+      continue;
+    }
+    const vid = parseInt(vidText, 16);
+    const pid = parseInt(pidText, 16);
+    if (vid !== kVendorRaspberryPi) {
+      continue;
+    }
+    const info = kProductInfo[pid];
+    if (info === undefined) {
+      continue;
+    }
+    if (info.bootsel) {
+      if (!includeBootsel) {
+        continue;
+      }
+      // In BOOTSEL mode an RP2040 exposes a fixed bootrom USB serial rather
+      // than its flash unique ID; populateBootselSerials() asks picotool for
+      // the real ID when it is needed.
+      const serial =
+        pid === kProductRP2040Bootsel
+          ? null
+          : await readTrimmed(path.join(devDir, 'serial'));
+      const busText = await readTrimmed(path.join(devDir, 'busnum'));
+      const addrText = await readTrimmed(path.join(devDir, 'devnum'));
+      boards.push({
+        serial,
+        chip: info.chip,
+        port: null,
+        bootsel: true,
+        bus: busText !== null ? Number(busText) : null,
+        address: addrText !== null ? Number(addrText) : null,
+      });
+      continue;
+    }
+    const port = await findLinuxTtyPort(devDir, entry);
+    if (port === null && !includeBootsel) {
+      continue;
+    }
+    const serial = await readTrimmed(path.join(devDir, 'serial'));
+    boards.push({
+      serial,
+      chip: info.chip,
+      port,
+      bootsel: false,
+      bus: null,
+      address: null,
+    });
+  }
+  return sortBoards(boards);
+}
+
+// Parse `ioreg -r -c IOUSBHostDevice -l -w0` output into Pico board records.
+// Each IOUSBHostDevice appears as a top-level `+-o` block; nested
+// IOUSBHostDevice subtrees (under USB hubs) are skipped so a hub never claims
+// a child board's serial or callout device.
+function parseIoregUSBDevices(text, includeBootsel = false) {
+  const devices = [];
+  let current = null;
+  let skipIndent = null;
+  for (const line of text.split('\n')) {
+    if (line.startsWith('+-o ')) {
+      if (current !== null) {
+        devices.push(current);
+      }
+      current = {vid: null, pid: null, serial: null, port: null};
+      skipIndent = null;
+      continue;
+    }
+    if (current === null) {
+      continue;
+    }
+    const nodeMatch = line.match(/^([ |\\]*)\+-o /);
+    if (nodeMatch !== null) {
+      const indent = nodeMatch[1].length;
+      if (skipIndent !== null && indent <= skipIndent) {
+        skipIndent = null;
+      }
+      if (skipIndent === null && line.includes('<class IOUSBHostDevice')) {
+        skipIndent = indent;
+      }
+      continue;
+    }
+    if (skipIndent !== null) {
+      continue;
+    }
+    if (current.vid === null) {
+      const match = line.match(/"idVendor"\s*=\s*(0x[0-9a-fA-F]+|\d+)/);
+      if (match !== null) {
+        current.vid = Number(match[1]);
+        continue;
+      }
+    }
+    if (current.pid === null) {
+      const match = line.match(/"idProduct"\s*=\s*(0x[0-9a-fA-F]+|\d+)/);
+      if (match !== null) {
+        current.pid = Number(match[1]);
+        continue;
+      }
+    }
+    if (current.serial === null) {
+      const match = line.match(
+        /"(?:USB Serial Number|kUSBSerialNumberString)"\s*=\s*"([^"]*)"/
+      );
+      if (match !== null) {
+        current.serial = match[1] || null;
+        continue;
+      }
+    }
+    if (current.port === null) {
+      const match = line.match(/"IOCalloutDevice"\s*=\s*"([^"]*)"/);
+      if (match !== null) {
+        current.port = match[1] || null;
+      }
+    }
+  }
+  if (current !== null) {
+    devices.push(current);
+  }
+  const boards = [];
+  for (const dev of devices) {
+    if (dev.vid !== kVendorRaspberryPi) {
+      continue;
+    }
+    const info = kProductInfo[dev.pid];
+    if (info === undefined) {
+      continue;
+    }
+    if (info.bootsel) {
+      if (!includeBootsel) {
+        continue;
+      }
+      boards.push({
+        serial: dev.pid === kProductRP2040Bootsel ? null : dev.serial,
+        chip: info.chip,
+        port: null,
+        bootsel: true,
+        bus: null,
+        address: null,
+      });
+      continue;
+    }
+    if (dev.port === null && !includeBootsel) {
+      continue;
+    }
+    boards.push({
+      serial: dev.serial,
+      chip: info.chip,
+      port: dev.port,
+      bootsel: false,
+      bus: null,
+      address: null,
+    });
+  }
+  return sortBoards(boards);
+}
+
+// Discover connected Pico boards on macOS from the I/O Registry.
+async function listBoardsDarwin({includeBootsel = false} = {}) {
+  try {
+    const {stdout} = await execFileAsync(
+      'ioreg',
+      ['-r', '-c', 'IOUSBHostDevice', '-l', '-w0'],
+      {maxBuffer: kIoregMaxBuffer}
+    );
+    return parseIoregUSBDevices(stdout, includeBootsel);
+  } catch {
+    return [];
+  }
+}
+
+async function listBoards(options = {}) {
+  if (process.platform === 'darwin') {
+    return listBoardsDarwin(options);
+  }
+  return listBoardsLinux(options);
+}
+
+// Query picotool for the flash unique ID of any RP2040 currently in BOOTSEL
+// mode, since its bootrom does not expose the flash ID over USB.
+function populateBootselSerials(boards) {
+  if (!boards.some((board) => board.bootsel && board.serial === null)) {
+    return boards;
+  }
+  const totalBootsel = boards.filter((board) => board.bootsel).length;
+  return sortBoards(
+    boards.map((board) => {
+      if (!board.bootsel || board.serial !== null) {
+        return board;
+      }
+      const args = ['info', '-d'];
+      if (board.bus !== null && board.address !== null) {
+        args.push('--bus', String(board.bus), '--address', String(board.address));
+      } else if (totalBootsel > 1) {
+        return board;
+      }
+      const result = spawnSync('picotool', args, {encoding: 'utf8'});
+      if (result.status !== 0 || !result.stdout) {
+        return board;
+      }
+      const match = result.stdout.match(/flash id:\s*0x([0-9a-fA-F]+)/i);
+      if (match === null) {
+        return board;
+      }
+      return {...board, serial: match[1].toUpperCase()};
+    })
+  );
+}
+
+function formatBoardList(boards) {
+  const rows = boards.map((board) => [
+    board.serial ?? '(unknown serial)',
+    board.chip,
+    board.port ?? (board.bootsel ? 'BOOTSEL' : '(enumerating)'),
+  ]);
+  const serialWidth = Math.max(...rows.map(([s]) => s.length));
+  const chipWidth = Math.max(...rows.map(([, c]) => c.length));
+  return rows
+    .map(
+      ([s, c, loc]) =>
+        `  ${s.padEnd(serialWidth)}  ${c.padEnd(chipWidth)}  ${loc}`
+    )
+    .join('\n');
+}
+
+function formatMultipleBoardsError(boards) {
+  return (
+    'multiple Pico boards connected:\n' +
+    formatBoardList(boards) +
+    `\nPass --serial <serial> or set ${kSerialEnv} to choose one.`
+  );
+}
+
+function formatNoPortError(serial, boards = []) {
+  if (serial === null) {
+    return `no ${kPortPattern} appeared`;
+  }
+  let message = `no Pico with serial ${serial} appeared`;
+  if (boards.length > 0) {
+    message += `\nConnected boards:\n${formatBoardList(boards)}`;
+  }
+  return message;
+}
+
+// Fallback scan of /dev for CDC nodes when USB metadata discovery finds
+// nothing (for instance, on an untested macOS ioreg layout).
+async function listDevPorts() {
+  try {
+    return (await fs.readdir('/dev'))
+      .filter((name) => name.startsWith(kPortPrefix))
+      .sort()
+      .map((name) => path.join('/dev', name));
+  } catch {
+    return [];
+  }
+}
+
+// Find a board's CDC port. Not hard-coded: the port re-enumerates after
 // every flash and after a watchdog reset, and can come back on a different
 // node than it left on.
-async function waitForPort(timeoutMs = kPortWaitMs) {
+//
+// With serial given, waits for the board with that USB serial number (case-
+// insensitive). Without one, refuses if more than one Pico is connected,
+// listing each board's serial number and chip so the caller can choose one.
+// If discovery finds nothing and no serial was requested, falls back to a
+// single /dev/ttyACM* or /dev/cu.usbmodem* node so single-board use keeps
+// working even if USB metadata parsing fails.
+async function waitForPort({
+  serial = null,
+  timeoutMs = kPortWaitMs,
+  list = listBoards,
+  fallbackPorts = listDevPorts,
+} = {}) {
+  const target = serial ? serial.toUpperCase() : null;
   const end = Date.now() + timeoutMs;
   let first = true;
   while (Date.now() < end) {
-    const ports = (await fs.readdir('/dev'))
-      .filter((name) => name.startsWith(kPortPrefix))
-      .sort();
-    if (ports.length > 0) {
-      // A port that was already there has settled long since; one that has
-      // just appeared, after a flash or a reset, is given time to.
-      if (!first) {
-        await delay(kPortSettleMs);
+    if (target !== null) {
+      const boards = await list({includeBootsel: false});
+      const match = boards.find(
+        (board) =>
+          board.serial !== null && board.serial.toUpperCase() === target
+      );
+      if (match !== undefined && match.port !== null) {
+        // A port that was already there has settled long since; one that has
+        // just appeared, after a flash or a reset, is given time to.
+        if (!first) {
+          await delay(kPortSettleMs);
+        }
+        return match.port;
       }
-      return path.join('/dev', ports[ports.length - 1]);
+    } else {
+      const boards = await list({includeBootsel: true});
+      if (boards.length > 1) {
+        throw new Error(
+          formatMultipleBoardsError(populateBootselSerials(boards))
+        );
+      }
+      if (boards.length === 1) {
+        if (boards[0].port !== null) {
+          if (!first) {
+            await delay(kPortSettleMs);
+          }
+          return boards[0].port;
+        }
+      } else {
+        const ports = await fallbackPorts();
+        if (ports.length === 1) {
+          if (!first) {
+            await delay(kPortSettleMs);
+          }
+          return ports[0];
+        }
+      }
     }
     first = false;
     await delay(kPortPollMs);
@@ -116,4 +521,16 @@ function openPort(port, onLine, onClose = () => {}) {
   return {write, close: () => stream.destroy()};
 }
 
-module.exports = {kPortPattern, delay, waitForPort, openPort};
+module.exports = {
+  kPortPattern,
+  kSerialEnv,
+  delay,
+  resolveSerial,
+  listBoards,
+  populateBootselSerials,
+  parseIoregUSBDevices,
+  formatMultipleBoardsError,
+  formatNoPortError,
+  waitForPort,
+  openPort,
+};

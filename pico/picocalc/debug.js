@@ -4,7 +4,7 @@
 // for the guest and asks for its report, through the commands in
 // src/command.h.
 //
-//   ./debug.js screen [--attrs]
+//   ./debug.js [--serial SERIAL] screen [--attrs]
 //   ./debug.js screenshot screen.png
 //   ./debug.js type 'DIR C:\r'
 //   ./debug.js key f6 [--state press|release]
@@ -12,6 +12,9 @@
 //   ./debug.js report
 //   ./debug.js ping
 //   ./debug.js run SCRIPT [--timeout SECONDS]
+//
+// With more than one board connected, choose one with --serial or
+// YAX86_PICO_SERIAL.
 //
 // The board takes a key at a time, as the PicoCalc's keyboard sends them, so
 // text to type is sent as the keys that type it: a character's own key, with
@@ -44,7 +47,15 @@ const fs = require('fs/promises');
 const {parseArgs} = require('util');
 const zlib = require('zlib');
 const {parseLine, formatLine, formatValue, toNumber} = require('../bench/logfmt');
-const {kPortPattern, delay, waitForPort, openPort} = require('../bench/serial');
+const {
+  delay,
+  resolveSerial,
+  listBoards,
+  populateBootselSerials,
+  formatNoPortError,
+  waitForPort,
+  openPort,
+} = require('../bench/serial');
 
 // Code page 437, which the guest's text is in, as Unicode.
 const kCP437 =
@@ -383,20 +394,27 @@ async function main() {
       timeout: {type: 'string'},
       // Leave out the logs the board sends unasked.
       quiet: {type: 'boolean', default: false},
+      // USB serial number of the board to use (falls back to YAX86_PICO_SERIAL).
+      serial: {type: 'string'},
     },
     allowPositionals: true,
   });
   if (positionals.length === 0) {
     console.error(
-      'Usage: debug.js [--quiet] screen [--attrs] | screenshot FILE.png | ' +
-        'type TEXT | key NAME [--state press|release] | ' +
+      'Usage: debug.js [--serial SERIAL] [--quiet] screen [--attrs] | ' +
+        'screenshot FILE.png | type TEXT | key NAME [--state press|release] | ' +
         'wait PATTERN [--timeout SECONDS] | report | ping | run SCRIPT'
     );
     return 2;
   }
-  const port = await waitForPort();
+  const serial = resolveSerial(values.serial);
+  const port = await waitForPort({serial});
   if (port === null) {
-    throw new Error(`no ${kPortPattern} appeared`);
+    const boards =
+      serial !== null
+        ? populateBootselSerials(await listBoards({includeBootsel: true}))
+        : [];
+    throw new Error(formatNoPortError(serial, boards));
   }
   const board = new Board(port, values.quiet);
   try {

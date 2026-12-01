@@ -4,11 +4,23 @@ const fs = require('fs/promises');
 const {parseArgs} = require('util');
 const {spawnSync} = require('child_process');
 const {parseLine, toNumber, formatLine} = require('./logfmt');
-const {kPortPattern, delay, waitForPort, openPort} = require('./serial');
+const {
+  delay,
+  resolveSerial,
+  listBoards,
+  populateBootselSerials,
+  formatMultipleBoardsError,
+  formatNoPortError,
+  waitForPort,
+  openPort,
+} = require('./serial');
 
 // Flashes an image onto an attached Pico and captures what it prints.
 //
-//   ./run.js ../../build-pico/O3/yax86_pico_bench.uf2
+//   ./run.js [--serial SERIAL] ../../build-pico/O3/yax86_pico_bench.uf2
+//
+// With more than one board connected, choose one with --serial or
+// YAX86_PICO_SERIAL (passed to picotool as --ser and matched in serial.js).
 //
 // What the firmware prints is logfmt, a line per record - see "util -
 // logging" in core/AGENTS.md. Reports are shown as tables, and the bench's result
@@ -44,17 +56,40 @@ const kPrefixKeys = new Set([
 // The id run.js asks for the PicoCalc's report with.
 const kReportCommandId = '1';
 
+// Check that a single board is unambiguous when no serial was given, and
+// resolve the exact case picotool expects for --ser.
+async function resolveFlashSerial(serial) {
+  const boards = await listBoards({includeBootsel: true});
+  if (serial === null) {
+    if (boards.length > 1) {
+      throw new Error(
+        formatMultipleBoardsError(populateBootselSerials(boards))
+      );
+    }
+    return null;
+  }
+  const target = serial.toUpperCase();
+  const match = boards.find(
+    (board) => board.serial !== null && board.serial.toUpperCase() === target
+  );
+  // picotool --ser matches case-sensitively; Pico serials are uppercase hex.
+  return match !== undefined ? match.serial : target;
+}
+
 // Reboot the board into BOOTSEL and load an image onto it.
-async function flash(uf2FilePath) {
+async function flash(uf2FilePath, serial = null) {
+  const select = serial !== null ? ['--ser', serial] : [];
   // A board already in BOOTSEL has no serial connection to reboot through, so
   // a failure here is not fatal - the load below is what has to work.
-  spawnSync('picotool', ['reboot', '-u', '-f'], {stdio: 'ignore'});
+  spawnSync('picotool', ['reboot', '-u', '-f', ...select], {stdio: 'ignore'});
   await delay(kEnumerateDelayMs);
-  const load = spawnSync('picotool', ['load', '-x', uf2FilePath], {
-    stdio: ['ignore', 'ignore', 'inherit'],
+  const load = spawnSync('picotool', ['load', '-x', uf2FilePath, ...select], {
+    stdio: ['ignore', 'pipe', 'inherit'],
+    encoding: 'utf8',
   });
   if (load.status !== 0) {
-    throw new Error(`picotool load failed with status ${load.status}`);
+    const detail = load.stdout && load.stdout.trim() ? `\n${load.stdout.trim()}` : '';
+    throw new Error(`picotool load failed with status ${load.status}${detail}`);
   }
 }
 
@@ -185,24 +220,32 @@ async function main() {
       'no-flash': {type: 'boolean', default: false},
       // Print each record as a JSON object rather than rendering it.
       json: {type: 'boolean', default: false},
+      // USB serial number of the board to use (falls back to YAX86_PICO_SERIAL).
+      serial: {type: 'string'},
     },
     allowPositionals: true,
   });
   if (positionals.length !== 1) {
     console.error(
-      'Usage: run.js [--timeout SECONDS] [--out FILE] [--no-flash] [--json] ' +
-        'IMAGE.uf2'
+      'Usage: run.js [--serial SERIAL] [--timeout SECONDS] [--out FILE] ' +
+        '[--no-flash] [--json] IMAGE.uf2'
     );
     process.exit(2);
   }
   const [uf2FilePath] = positionals;
+  const serial = resolveSerial(values.serial);
 
   if (!values['no-flash']) {
-    await flash(uf2FilePath);
+    const flashSerial = await resolveFlashSerial(serial);
+    await flash(uf2FilePath, flashSerial);
   }
-  const port = await waitForPort();
+  const port = await waitForPort({serial});
   if (port === null) {
-    throw new Error(`no ${kPortPattern} appeared`);
+    const boards =
+      serial !== null
+        ? populateBootselSerials(await listBoards({includeBootsel: true}))
+        : [];
+    throw new Error(formatNoPortError(serial, boards));
   }
   const {lines, done} = await capture(
     port,
