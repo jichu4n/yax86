@@ -1,10 +1,9 @@
 # yax86
 
-**A full IBM PC/XT in a single C99 header.**
+yax86 is a portable, low-footprint IBM PC/XT emulator in a single freestanding C99 header:
 
-yax86 is a portable, low-footprint IBM PC/XT emulator written in freestanding C99:
-
-- **Portable and self-contained**: Single-header C99 with no standard library calls and no dynamic memory allocation.
+- **Portable and self-contained**: No standard library calls, no OS assumptions, and callback-driven host I/O.
+- **Minimal footprint**: ~18 KB of RAM overhead on ARM Cortex-M0+ with zero dynamic memory allocation.
 - **Fast on tiny hardware**: Runs bare-metal on a Raspberry Pi Pico (RP2040, 264 KB SRAM) at real 8088 speed, and well past it on a Pico 2 (RP2350).
 - **Hardware-level fidelity**: Emulates real PC/XT peripherals and BIOS/option ROMs, with a CPU tested against ~3 million real 8088 traces from [SingleStepTests/8088](https://github.com/SingleStepTests/8088). Boots unmodified MS-DOS 3.3 and 5.0 and runs classic DOS software in real time.
 
