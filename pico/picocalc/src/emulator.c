@@ -139,7 +139,6 @@ enum {
   kMillisecondsPerSecond = 1000,
   kMicrosecondsPerSecond = 1000 * 1000,
   kMaxLagUs = kMaxLagMs * kMicrosecondsPerMillisecond,
-  kHzPerKHz = 1000,
 };
 
 // How far the boot has got. DOS asks for the date and then the time before it
@@ -451,15 +450,14 @@ static void FormatSystemLine(char* buffer, size_t size) {
   const size_t length = Filled(
       snprintf(
           buffer, size, "%lu MHz%s",
-          (unsigned long)(clock_get_hz(clk_sys) / (kHzPerKHz * kHzPerKHz)),
-          clock_note),
+          (unsigned long)(clock_get_hz(clk_sys) / MHZ), clock_note),
       size);
   snprintf(
       buffer + length, size - length,
       ", LCD at %lu.%02lu MHz, keyboard %s, %lu keys, %uK",
-      (unsigned long)(g_init_status->lcd_spi_hz / (kHzPerKHz * kHzPerKHz)),
-      (unsigned long)(g_init_status->lcd_spi_hz / (kHzPerKHz * 10) % 100),
-      version, (unsigned long)SouthbridgeGetPollStats().num_keys,
+      (unsigned long)(g_init_status->lcd_spi_hz / MHZ),
+      (unsigned long)(g_init_status->lcd_spi_hz / (10 * KHZ) % 100), version,
+      (unsigned long)SouthbridgeGetPollStats().num_keys,
       (unsigned)(GuestRAMSize() / 1024));
 }
 

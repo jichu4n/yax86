@@ -47,7 +47,6 @@ enum {
   kVoltageSettleUs = 10 * 1000,
   // Stock flash SPI divider on both Pico and Pico 2 (boot2 default).
   kStockFlashClkdiv = 2,
-  kHzPerKHz = 1000,
 };
 
 typedef enum ClockTrialPhase {
@@ -122,7 +121,7 @@ void InitFormatClockRevert(
     const InitStatus* status, char* buffer, size_t size) {
   snprintf(
       buffer, size, "Reverted clock from %uMHz to %s: %s",
-      (unsigned)(status->reverted_from_khz / kHzPerKHz),
+      (unsigned)(status->reverted_from_khz / KHZ),
       SettingsSystemClockLabel(kSystemClockDefault),
       kClockRevertDescriptions[status->clock_revert]);
 }
@@ -161,7 +160,7 @@ static enum vreg_voltage VoltageForClockKHz(uint32_t khz) {
   if (khz > 300000) {
     return VREG_VOLTAGE_1_30;
   }
-  if (khz > SYS_CLK_HZ / kHzPerKHz) {
+  if (khz > SYS_CLK_HZ / KHZ) {
     return VREG_VOLTAGE_1_20;
   }
   return VREG_VOLTAGE_DEFAULT;

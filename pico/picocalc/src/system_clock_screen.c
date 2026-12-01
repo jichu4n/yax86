@@ -14,10 +14,6 @@
 #include "text.h"
 #include "vm_config.h"
 
-enum {
-  kHzPerMHz = 1000 * 1000,
-};
-
 // Cast to uint32_t rather than comparing distinct enums (-Wenum-compare).
 _Static_assert(
     (uint32_t)kNumSystemClocks <= (uint32_t)kListBoxRows,
@@ -74,7 +70,7 @@ static void OnDraw(DisplayBox* box) {
   char running[kListBoxNarrowColumns];
   snprintf(
       running, sizeof(running), "Running: %luMHz",
-      (unsigned long)(clock_get_hz(clk_sys) / kHzPerMHz));
+      (unsigned long)(clock_get_hz(clk_sys) / MHZ));
   const char* const lines[] = {
       running,
 #ifdef YAX86_PICOCALC_SYS_CLK_KHZ

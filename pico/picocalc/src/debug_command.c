@@ -15,7 +15,6 @@
 #include "usb_storage.h"
 
 enum {
-  kHzPerKHz = 1000,
   // The longest line taken, its terminating null byte included. Longer ones
   // are refused whole.
   kMaxLineLength = 256,
@@ -146,7 +145,7 @@ static __noinline void ReportSystem(const DebugCommand* command) {
   if (g_init_status->clock_revert != kClockRevertNone) {
     DEBUG_COMMAND_REPLY_GROUP(
         command, "system", Y_LOG_STRING("runtime", "yax86 picocalc"),
-        Y_LOG_UINT("sys_clk_khz", clock_get_hz(clk_sys) / kHzPerKHz),
+        Y_LOG_UINT("sys_clk_khz", clock_get_hz(clk_sys) / KHZ),
         Y_LOG_STRING("overclock", InitOverclockName(g_init_status->overclock)),
         Y_LOG_STRING(
             "clock_revert", InitClockRevertName(g_init_status->clock_revert)),
@@ -158,7 +157,7 @@ static __noinline void ReportSystem(const DebugCommand* command) {
   } else {
     DEBUG_COMMAND_REPLY_GROUP(
         command, "system", Y_LOG_STRING("runtime", "yax86 picocalc"),
-        Y_LOG_UINT("sys_clk_khz", clock_get_hz(clk_sys) / kHzPerKHz),
+        Y_LOG_UINT("sys_clk_khz", clock_get_hz(clk_sys) / KHZ),
         Y_LOG_STRING("overclock", InitOverclockName(g_init_status->overclock)),
         Y_LOG_BOOL("clock_trial", g_init_status->is_clock_on_trial),
         Y_LOG_UINT("lcd_spi_hz", g_init_status->lcd_spi_hz),

@@ -5,6 +5,7 @@
 
 #include "core/platform.h"
 #include "fs.h"
+#include "hardware/clocks.h"
 #include "pico/platform.h"
 #include "runtime_log.h"
 
@@ -17,10 +18,6 @@ static const char kDisplayTimeoutKey[] = "display_timeout";
 static const char kDisplayBrightnessKey[] = "display_brightness";
 static const char kKeyboardBrightnessKey[] = "keyboard_brightness";
 static const char kSystemClockKey[] = "system_clock_mhz";
-
-enum {
-  kKHzPerMHz = 1000,
-};
 
 typedef struct SystemClockInfo {
   uint32_t khz;
@@ -40,7 +37,7 @@ uint32_t SettingsSystemClockKHz(SystemClock clock) {
 }
 
 uint16_t SettingsSystemClockMHz(SystemClock clock) {
-  return (uint16_t)(SettingsSystemClockKHz(clock) / kKHzPerMHz);
+  return (uint16_t)(SettingsSystemClockKHz(clock) / KHZ);
 }
 
 const char* SettingsSystemClockName(SystemClock clock) {
