@@ -18,6 +18,10 @@ static const char kDisplayBrightnessKey[] = "display_brightness";
 static const char kKeyboardBrightnessKey[] = "keyboard_brightness";
 static const char kSystemClockKey[] = "system_clock_mhz";
 
+enum {
+  kKHzPerMHz = 1000,
+};
+
 typedef struct SystemClockInfo {
   uint32_t khz;
   const char* name;
@@ -36,7 +40,7 @@ uint32_t SettingsSystemClockKHz(SystemClock clock) {
 }
 
 uint16_t SettingsSystemClockMHz(SystemClock clock) {
-  return (uint16_t)(SettingsSystemClockKHz(clock) / 1000);
+  return (uint16_t)(SettingsSystemClockKHz(clock) / kKHzPerMHz);
 }
 
 const char* SettingsSystemClockName(SystemClock clock) {
