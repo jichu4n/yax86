@@ -6,8 +6,6 @@ Zero-dependency, minimal footprint IBM PC/XT emulator.
 - **Minimal footprint**: Matches real 8088 speed on Raspberry Pi Pico (RP2040, 264KB SRAM). Requires only ~20KB runtime memory overhead.
 - **High fidelity**: Emulates 8086/8088 CPU and standard PC/XT peripherals. Runs MS-DOS 5.0 and classic DOS software like Microsoft Word 5.5, Turbo Pascal and QuickBASIC.
 
----
-
 ## Core
 
 The emulator core ships as an stb-style single C99 header, [`core/yax86_core.h`](core/yax86_core.h).
@@ -16,8 +14,6 @@ The emulator core ships as an stb-style single C99 header, [`core/yax86_core.h`]
 - **Freestanding C99**: Zero dependencies on OS, libc or external libraries. I/O and memory connect through callbacks and pointers.
 - **Minimal footprint**: Requires only ~20KB of memory overhead and ~100KB of flash ROM for code and compiled-in ROMs. Static and stack only, no dynamic memory allocation.
 - **Emulated hardware**: 8086/8088 CPU, CGA and MDA video, FDD (360KB to 1.44 MB), XT-IDE HDD, PC speaker.
-
----
 
 ## Ports
 
@@ -52,8 +48,6 @@ PICO_SDK_PATH=/path/to/pico-sdk ./pico/picocalc/build.sh pico2   # RP2350
 
 Flash the generated UF2 (`build-pico/picocalc/yax86_picocalc.uf2` or `build-pico2/picocalc/yax86_picocalc.uf2`) via BOOTSEL or `picotool`.
 
----
-
 ## SDL3 / WebAssembly
 
 [`sdl/`](sdl/) provides a lightweight SDL3 runtime (native Linux/macOS and Emscripten/WebAssembly) primarily for local development and testing.
@@ -68,8 +62,6 @@ Flash the generated UF2 (`build-pico/picocalc/yax86_picocalc.uf2` or `build-pico
 ./build-native/sdl/yax86_sdl disk.img --hdd hdd.img    # Custom floppy & 10 MB hard disk
 ```
 
----
-
 ## Code Structure
 
 | Path                               | Description                                                             |
@@ -81,8 +73,6 @@ Flash the generated UF2 (`build-pico/picocalc/yax86_picocalc.uf2` or `build-pico
 | [`sdl/`](sdl/)                     | SDL3 runtime for desktop and WebAssembly development                    |
 | [`tools/`](tools/)                 | Build, test, and verification scripts                                   |
 | [`resources/`](resources/)         | Bundled MS-DOS 3.30 boot image, FatFs archive, and docs                 |
-
----
 
 ## Credits
 
