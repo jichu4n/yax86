@@ -121,7 +121,7 @@ void InitFormatClockRevert(
     const InitStatus* status, char* buffer, size_t size) {
   snprintf(
       buffer, size, "Reverted clock from %uMHz to %s: %s",
-      (unsigned)(status->reverted_from_khz / KHZ),
+      (unsigned)(status->reverted_from_khz / (MHZ / KHZ)),
       SettingsSystemClockLabel(kSystemClockDefault),
       kClockRevertDescriptions[status->clock_revert]);
 }

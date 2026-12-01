@@ -37,7 +37,7 @@ uint32_t SettingsSystemClockKHz(SystemClock clock) {
 }
 
 uint16_t SettingsSystemClockMHz(SystemClock clock) {
-  return (uint16_t)(SettingsSystemClockKHz(clock) / KHZ);
+  return (uint16_t)(SettingsSystemClockKHz(clock) / (MHZ / KHZ));
 }
 
 const char* SettingsSystemClockName(SystemClock clock) {
