@@ -797,20 +797,23 @@ PICO_SDK_PATH=/usr/share/pico-sdk ./pico/picocalc/build.sh pico2
 - **Each bit is taken one rising edge late**: the board delays the chip's
   output 12-16ns past the falling edge it changes on, which at 60-75MHz is
   after the next rising edge (6.7-8.3ns on). So a read clocks nine cycles
-  before the first bit it keeps - Fast Read's eight dummy cycles and one more
-  - with the input synchronizer bypassed, which would add two more cycles. At
+  before the first bit it keeps (Fast Read's eight dummy cycles and one more),
+  with the input synchronizer bypassed, which would add two more cycles. At
   31.25MHz the bit is valid at its own edge, but only just: one in 128KB
   flipped.
 - **The state machine moves whole words**, header and data, so the output
   shift register is empty between transactions: a part word left over is
   taken for the next header, desynchronizing every transaction after it.
   Memory's little-endian words are swapped on the way through. Words are
-  what let the CPU keep up with the wire without DMA - on a Pico, a 512-byte
-  block reads/writes in 81/71us at 75MHz (300MHz), 94/83us at 62.5MHz
-  (250MHz, against 76us and 74us on the wire) and 94/85us at 60MHz (360MHz);
-  on a Pico 2, 72/65us at 75MHz (300MHz), 86/78us at 62.5MHz (250MHz) and
-  88/80us at 60MHz (360MHz). Shifting a byte at a time and realigning it in
-  software took 120us.
+  what let the CPU keep up with the wire without DMA - shifting a byte at a
+  time and realigning it in software took 120us for 512 bytes at 62.5MHz
+  (against 76us read and 74us write on the wire). 512-byte self-test times:
+
+  | serial clock (sys_clk) | Pico read / write | Pico 2 read / write |
+  | --- | --- | --- |
+  | 75MHz (300MHz) | 81 / 71us | 72 / 65us |
+  | 62.5MHz (250MHz) | 94 / 83us | 86 / 78us |
+  | 60MHz (360MHz) | 94 / 85us | 87 / 80us |
 - **Interrupts are off for each burst.** One taken part way through holds
   chip select low past 8us while the state machine stalls on its FIFO: with
   them on, writing 2MB of noise and reading it back found 66 bad words and

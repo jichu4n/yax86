@@ -30,7 +30,7 @@ enum {
   // The most a transfer moves with chip select held low. The chip must see
   // it raised within 8us, so that it can refresh, and 32 bytes with the
   // command is 5.0us at 60MHz, 4.8us at 62.5MHz and 4.0us at 75MHz - where
-  // 64 would exceed 8us at 60 and 62.5MHz.
+  // 64 would exceed 8us at 60 and 62.5MHz and leave little margin at 75MHz.
   kPsramBurstBytes = 32,
 
   // How long a transfer may take before it is given up, many times what one
@@ -51,9 +51,9 @@ static PsramStats g_stats;
 
 // Validated serial clock rates, fastest first. The chip is rated to 133MHz,
 // but the board delays its output 12-16ns and each bit is sampled one rising
-// edge late (see psram.pio), so only rates where that sample point keeps
-// margin on both sides of the bit work: 83MHz and 125MHz read back wrong, and
-// 31.25MHz flipped one bit in 128KB.
+// edge late (1.5 periods, 20-25ns). At 60-75MHz that sample point lands a few
+// nanoseconds inside both ends of the bit; outside that band, 83MHz and
+// 125MHz read back wrong, and 31.25MHz flipped one bit in 128KB.
 static const uint32_t kPsramSerialRatesHz[] = {
     75000000,
     62500000,
