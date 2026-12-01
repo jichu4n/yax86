@@ -44,6 +44,7 @@ enum {
   kProblemPollMs = 100,
 
   kMillisecondsPerSecond = 1000,
+  kKHzPerMHz = 1000,
 };
 
 typedef struct StartNote {
@@ -283,7 +284,10 @@ static void Report(const DebugCommand* command) {
       Y_LOG_STRING("page", ScreenPageName()),
       g_settings->boot_delay == kSettingsBootDelayNever
           ? Y_LOG_STRING("boot_delay", "never")
-          : Y_LOG_UINT("boot_delay", g_settings->boot_delay));
+          : Y_LOG_UINT("boot_delay", g_settings->boot_delay),
+      Y_LOG_UINT(
+          "system_clock_mhz",
+          SettingsSystemClockKHz(g_settings->system_clock) / kKHzPerMHz));
   DebugCommandReplyOk(command);
 }
 

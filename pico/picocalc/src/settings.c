@@ -289,10 +289,13 @@ bool SettingsSaveBrightness(
 bool SettingsSaveSystemClock(
     Settings* settings, SystemClock clock,
     char problem[kConfigFileProblemLength + 1]) {
+  const ConfigFileSetting setting = {
+      .key = kSystemClockKey, .value = SettingsSystemClockName(clock)};
+  if (!ConfigFileUpdate(kSettingsPath, &setting, 1, problem)) {
+    return false;
+  }
   if (settings != NULL) {
     settings->system_clock = clock;
   }
-  const ConfigFileSetting setting = {
-      .key = kSystemClockKey, .value = SettingsSystemClockName(clock)};
-  return ConfigFileUpdate(kSettingsPath, &setting, 1, problem);
+  return true;
 }

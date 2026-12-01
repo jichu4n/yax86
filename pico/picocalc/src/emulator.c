@@ -433,13 +433,31 @@ static void FormatClockLine(char* buffer, size_t size) {
 static void FormatSystemLine(char* buffer, size_t size) {
   char version[16];
   InitFormatKeyboardVersion(g_init_status, version, sizeof(version));
+  const unsigned long sys_mhz =
+      (unsigned long)(clock_get_hz(clk_sys) / (kHzPerKHz * kHzPerKHz));
+  const unsigned long lcd_mhz =
+      (unsigned long)(g_init_status->lcd_spi_hz / (kHzPerKHz * kHzPerKHz));
+  const unsigned long lcd_frac =
+      (unsigned long)(g_init_status->lcd_spi_hz / (kHzPerKHz * 10) % 100);
+  const unsigned ram_kb = (unsigned)(GuestRAMSize() / 1024);
+  if (g_init_status->overclock == kOverclockReverted &&
+      g_init_status->reverted_from_khz > 0) {
+    snprintf(
+        buffer, size, "%lu MHz (reverted from %lu), LCD %lu.%02lu MHz, %uK",
+        sys_mhz, (unsigned long)(g_init_status->reverted_from_khz / kHzPerKHz),
+        lcd_mhz, lcd_frac, ram_kb);
+    return;
+  }
+  if (g_init_status->is_clock_on_trial) {
+    snprintf(
+        buffer, size, "%lu MHz (trial), LCD %lu.%02lu MHz, keyboard %s, %uK",
+        sys_mhz, lcd_mhz, lcd_frac, version, ram_kb);
+    return;
+  }
   snprintf(
       buffer, size, "%lu MHz, LCD at %lu.%02lu MHz, keyboard %s, %lu keys, %uK",
-      (unsigned long)(clock_get_hz(clk_sys) / (kHzPerKHz * kHzPerKHz)),
-      (unsigned long)(g_init_status->lcd_spi_hz / (kHzPerKHz * kHzPerKHz)),
-      (unsigned long)(g_init_status->lcd_spi_hz / (kHzPerKHz * 10) % 100),
-      version, (unsigned long)SouthbridgeGetPollStats().num_keys,
-      (unsigned)(GuestRAMSize() / 1024));
+      sys_mhz, lcd_mhz, lcd_frac, version,
+      (unsigned long)SouthbridgeGetPollStats().num_keys, ram_kb);
 }
 
 static void FormatDisplayLine(char* buffer, size_t size) {

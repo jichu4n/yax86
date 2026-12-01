@@ -145,8 +145,10 @@ bool SettingsSaveBrightness(
     Settings* settings, uint8_t display_brightness, uint8_t keyboard_brightness,
     char problem[kConfigFileProblemLength + 1]);
 
-// Set system_clock on settings (if non-NULL) and save system_clock_mhz to the
-// card's file through ConfigFileUpdate().
+// Save system_clock_mhz to the card's file through ConfigFileUpdate(), and set
+// system_clock on settings (if non-NULL) on success. Returns false, with the
+// problem described and settings left as they were, if the file could not be
+// read or written.
 bool SettingsSaveSystemClock(
     Settings* settings, SystemClock clock,
     char problem[kConfigFileProblemLength + 1]);
