@@ -9,7 +9,7 @@ work" in the root `AGENTS.md` for what a performance PR reports and why.
   and nothing in `core` knows it exists.
 - **CI builds `pico/bench` and `pico/picocalc` for both boards**, in the `pico`
   job of `.github/workflows/build.yaml`: their `build.sh` for `pico` and
-  `pico2` against the Pico SDK release pinned there, with apt's ARM GCC. It
+  `pico2` against the Pico SDK and xPack ARM GCC releases pinned there. It
   catches a change to the core's interface or to
   `core/tools/generate-rom-data-files.js` that breaks either target. It only
   builds them - nothing runs without a board - so a change that touches either
