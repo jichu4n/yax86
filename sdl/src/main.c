@@ -69,12 +69,11 @@ enum {
 
   // Wall-clock window over which --speed max measures sustained throughput.
   kMaxSpeedWindowNs = kNanosecondsPerSecond / 4,
-  // Default upper cap for --speed max: 16x 4.77MHz (~76MHz), matching the
-  // fastest fixed preset.
+  // Default upper cap for --speed max, matching the fastest fixed preset.
   kMaxSpeedDefaultCapCyclesPerPITTick = 16 * Y_PLATFORM_CYCLES_PER_PIT_TICK,
-  // Target host utilization (80%) and window step-down threshold (85%) for
-  // --speed max. The 5% deadband avoids oscillating on small timing jitter
-  // while leaving headroom for rendering.
+  // Target host utilization and window step-down threshold (in percent) for
+  // --speed max. The deadband between them avoids oscillating on small timing
+  // jitter while leaving headroom for rendering.
   kMaxSpeedTargetUtilizationPercent = 80,
   kMaxSpeedStepDownUtilizationPercent = 85,
   // Batches averaging more than this many CPU cycles per retired instruction
@@ -142,10 +141,11 @@ static void MainSetMaxSpeedRatio(
 }
 
 // Adjust cycles_per_pit_tick under --speed max from recent non-idle throughput,
-// leaving headroom for rendering and capping at g_max_speed_cap (16x by
-// default). Stepping up jumps directly to the measured target in one window;
-// on a desktop that is harmless because the per-frame overrun check catches
-// any overshoot on the very next frame, regardless of instruction mix.
+// leaving headroom for rendering and capping at g_max_speed_cap (defaulting to
+// kMaxSpeedDefaultCapCyclesPerPITTick). Stepping up jumps directly to the
+// measured target in one window; on a desktop that is harmless because the
+// per-frame overrun check catches any overshoot on the very next frame,
+// regardless of instruction mix.
 static void MainUpdateMaxSpeed(
     uint64_t wall_ns, uint64_t busy_ns, uint32_t run_cycles,
     uint32_t active_cycles, uint64_t run_instructions) {
@@ -155,7 +155,10 @@ static void MainUpdateMaxSpeed(
   const uint32_t current = g_platform.cycles_per_pit_tick;
   // Step down immediately whenever a frame's emulation time exceeds its
   // wall-clock slice, regardless of instruction mix (so REP-heavy or slow
-  // frames react before guest time falls behind).
+  // frames react before guest time falls behind). A single host hiccup (such
+  // as OS preemption during a frame) also triggers this and temporarily drops
+  // the ratio until the next kMaxSpeedWindowNs window recovers it, which is
+  // harmless on a desktop.
   if (busy_ns > wall_ns && current > Y_PLATFORM_CYCLES_PER_PIT_TICK) {
     const uint32_t measured = (uint32_t)((uint64_t)current * wall_ns / busy_ns);
     uint32_t reduced = measured * kMaxSpeedTargetUtilizationPercent / 100;
@@ -179,8 +182,8 @@ static void MainUpdateMaxSpeed(
   if (g_max_speed_window_wall_ns < kMaxSpeedWindowNs) {
     return;
   }
-  // Target 80% of measured host throughput so frame pacing and rendering stay
-  // smooth.
+  // Target kMaxSpeedTargetUtilizationPercent of measured host throughput so
+  // frame pacing and rendering stay smooth.
   const double measured_ratio =
       (double)g_max_speed_window_cycles * Y_PLATFORM_CYCLES_PER_PIT_TICK *
       kNanosecondsPerSecond /

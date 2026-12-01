@@ -12,16 +12,22 @@ An SDL3 runtime for the emulator, built natively and through Emscripten as
   to lock to, faster - 120-200Hz on an i7-3667U, which with a fixed budget
   ran the 8088 and its clock at twice speed. A gap over `MAX_CATCH_UP_NS` is
   dropped, so a tab returning from the background does not burst.
-- **`--speed 1x|2x|4x|8x|16x|max[:cap]` sets the CPU clock**, default `1x`,
-  with guest time still locked to wall time: fixed presets pick a power-of-two
-  multiple of 4.77MHz (keeping `YPlatformSync()` on its power-of-two shift
-  path), and `max` adapts `cycles_per_pit_tick` up to `cap` (one of the fixed
-  presets, default `16x`, ~76MHz) from recent non-idle throughput (subtracting
-  `idle_skipped_cycles`, excluding mostly-idle and `HLT`/bulk-`REP` frames from
-  the throughput window while stepping down immediately on any per-frame
-  overrun regardless of instruction mix) and logs changes as
-  `speed_ratio_changed` at `debug` level. The browser build has no command line
-  and stays at `1x`.
+- **`--speed 1x|2x|4x|8x|16x` sets the CPU clock to a power-of-two multiple of
+  4.77MHz**, default `1x`, with guest time still locked to wall time (and
+  keeping `YPlatformSync()` on its power-of-two shift path). The browser build
+  has no command line and stays at `1x`.
+- **`--speed max` adapts the clock to the host**, up to `16x` (~76MHz), or to
+  the preset given as `max:<preset>`. Guest time stays locked to wall time. It
+  targets 80% of the throughput measured over 250ms windows (leaving room to
+  render, with an 85% window step-down deadband to avoid oscillation), and it
+  steps down in the same frame whenever emulation overruns its slice regardless
+  of instruction mix. Frames that are mostly idle, or mostly `HLT` waits or
+  bulk `REP` runs, are left out of the measurement. Each change is logged as
+  `speed_ratio_changed` at `debug` level.
+- **Unlike the PicoCalc, `max` uses whole ratios and windows of wall time.**
+  At desktop ratios, one integer step is under 2%, so alternating quarter
+  ratios gains nothing. A window of 250ms of busy time would take seconds to
+  fill at `1x` on a fast host.
 - **The loop steps no more often than `MIN_STEP_NS`**, a little under 1/60s.
   The display refreshes at 60Hz, so more steps draw nothing new, and with
   idle skipping a pass costs about one trip round the guest's idle loop, so
