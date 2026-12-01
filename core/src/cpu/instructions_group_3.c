@@ -32,10 +32,11 @@ YCPUExecuteNot(const YCPUInstructionContext* ctx, YCPUOperand* op) {
 // NEG r/m16
 Y_FILE_PRIVATE YCPUInstructionResult
 YCPUExecuteNeg(const YCPUInstructionContext* ctx, YCPUOperand* op) {
-  int32_t op_value = YCPUFromSignedOperand(ctx->metadata->width, op);
-  int32_t result_value = -op_value;
+  const uint32_t op_value = YCPUFromOperand(op);
+  const uint32_t result_value = 0u - op_value;
   YCPUWriteOperand(ctx, op, result_value);
-  YCPUSetFlagsAfterSub(ctx, 0, op_value, result_value, false);
+  YCPUSetFlagsAfterSub(
+      ctx->cpu, ctx->metadata->width, 0, op_value, result_value);
   return Y_CPU_INSTRUCTION_EXECUTED;
 }
 
@@ -86,8 +87,7 @@ Y_FILE_PRIVATE YCPUInstructionResult YCPUExecuteMulCommon(
   YCPUWriteOperandAddress(
       ctx, &YCPUMulDivResultHighHalfAddress[width], result_high_half);
 
-  YCPUSetFlag(ctx->cpu, Y_CPU_CF, did_overflow);
-  YCPUSetFlag(ctx->cpu, Y_CPU_OF, did_overflow);
+  YCPUSetCarryAndOverflowFlags(ctx->cpu, did_overflow, did_overflow);
 
   return Y_CPU_INSTRUCTION_EXECUTED;
 }

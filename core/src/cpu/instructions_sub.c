@@ -9,76 +9,16 @@
 // SUB, SBB, and DEC instructions
 // ============================================================================
 
-// Set CPU flags after a DEC or SUB/SBB operation (base function).
-// This function sets ZF, SF, PF, OF, AF. It does NOT affect CF.
-// - OF is for the full operation op1 - (op2 + did_borrow).
-// - AF is for the full operation op1 - (op2 + did_borrow).
-Y_FILE_PRIVATE void YCPUSetFlagsAfterDec(
-    const YCPUInstructionContext* ctx, uint32_t op1, uint32_t op2,
-    uint32_t result, bool did_borrow) {
-  YCPUSetCommonFlagsAfterInstruction(ctx, result);
-
-  uint32_t sign_bit = YCPUSignBit[ctx->metadata->width];
-  uint32_t max_val = YCPUMaxValue[ctx->metadata->width];
-
-  // Overflow Flag (OF)
-  // A subtraction overflows when the operands have different signs and the
-  // result takes the sign of the subtrahend rather than the minuend. The
-  // borrow does not enter into it: it shifts the result by one, and the result
-  // is already what the test looks at. Folding the borrow into the subtrahend
-  // instead would change that operand's sign whenever it is 0x7F or 0x7FFF,
-  // and give the wrong answer for exactly those values.
-  bool op1_sign = (op1 & sign_bit) != 0;
-  bool op2_sign = ((op2 & max_val) & sign_bit) != 0;
-  bool result_sign = (result & sign_bit) != 0;
-  YCPUSetFlag(
-      ctx->cpu, Y_CPU_OF, (op1_sign != op2_sign) && (result_sign != op1_sign));
-
-  // Auxiliary Carry Flag (AF) - borrow from bit 3 to bit 4
-  YCPUSetFlag(
-      ctx->cpu, Y_CPU_AF, (op1 & 0xF) < ((op2 & 0xF) + (did_borrow ? 1 : 0)));
-}
-
-// Set CPU flags after a SUB, SBB, CMP or NEG instruction.
-// This calls YCPUSetFlagsAfterDec and then sets the Carry Flag (CF).
-Y_MODULE_PRIVATE void YCPUSetFlagsAfterSub(
-    const YCPUInstructionContext* ctx, uint32_t op1, uint32_t op2,
-    uint32_t result, bool did_borrow) {
-  YCPUSetFlagsAfterDec(ctx, op1, op2, result, did_borrow);
-
-  // Carry Flag (CF) - Set when a borrow is generated
-  // CF is set if op1 < (op2 + did_borrow) (unsigned comparison)
-  uint32_t val_being_subtracted =
-      (op2 & YCPUMaxValue[ctx->metadata->width]) + (did_borrow ? 1 : 0);
-  YCPUSetFlag(ctx->cpu, Y_CPU_CF, op1 < val_being_subtracted);
-}
-
-// Common signature of YCPUSetFlagsAfterSub and YCPUSetFlagsAfterDec.
-typedef void (*YCPUSetFlagsAfterSubFn)(
-    const YCPUInstructionContext* ctx, uint32_t op1, uint32_t op2,
-    uint32_t result, bool did_borrow);
-
-// Common logic for SUB, SBB, and DEC instructions.
-Y_FILE_PRIVATE Y_HOT YCPUInstructionResult YCPUExecuteSubCommon(
-    const YCPUInstructionContext* ctx, YCPUOperand* dest,
-    YCPUOperandValue src_value, bool uses_borrow,
-    YCPUSetFlagsAfterSubFn set_flags_after_fn) {
-  uint32_t raw_dest_value = YCPUFromOperand(dest);
-  uint32_t raw_src_value = YCPUFromOperandValue(src_value);
-  bool should_borrow = uses_borrow && YCPUGetFlag(ctx->cpu, Y_CPU_CF);
-  uint32_t result = raw_dest_value - raw_src_value - (should_borrow ? 1 : 0);
-  YCPUWriteOperand(ctx, dest, result);
-  (*set_flags_after_fn)(
-      ctx, raw_dest_value, raw_src_value, result, should_borrow);
-  return Y_CPU_INSTRUCTION_EXECUTED;
-}
-
 // Common logic for SUB instructions
 Y_MODULE_PRIVATE YCPUInstructionResult YCPUExecuteSub(
     const YCPUInstructionContext* ctx, YCPUOperand* dest,
     YCPUOperandValue src_value) {
-  return YCPUExecuteSubCommon(
-      ctx, dest, src_value, /* uses_borrow */ false, YCPUSetFlagsAfterSub);
+  const uint32_t op1 = YCPUFromOperand(dest);
+  const uint32_t op2 = YCPUFromOperandValue(src_value);
+  const uint32_t result = op1 - op2;
+  YCPUWriteOperand(ctx, dest, result);
+  YCPUSetFlagsAfterSub(ctx->cpu, ctx->metadata->width, op1, op2, result);
+  return Y_CPU_INSTRUCTION_EXECUTED;
 }
 
 // SUB r/m8, r8
@@ -117,8 +57,13 @@ YCPUExecuteSubImmediateFromALOrAX(const YCPUInstructionContext* ctx) {
 Y_MODULE_PRIVATE YCPUInstructionResult YCPUExecuteSubWithBorrow(
     const YCPUInstructionContext* ctx, YCPUOperand* dest,
     YCPUOperandValue src_value) {
-  return YCPUExecuteSubCommon(
-      ctx, dest, src_value, /* uses_borrow */ true, YCPUSetFlagsAfterSub);
+  const uint32_t op1 = YCPUFromOperand(dest);
+  const uint32_t op2 = YCPUFromOperandValue(src_value);
+  const uint32_t borrow = (uint32_t)YCPUGetFlag(ctx->cpu, Y_CPU_CF);
+  const uint32_t result = op1 - op2 - borrow;
+  YCPUWriteOperand(ctx, dest, result);
+  YCPUSetFlagsAfterSub(ctx->cpu, ctx->metadata->width, op1, op2, result);
+  return Y_CPU_INSTRUCTION_EXECUTED;
 }
 
 // SBB r/m8, r8
@@ -158,17 +103,21 @@ YCPUExecuteSubImmediateFromALOrAXWithBorrow(const YCPUInstructionContext* ctx) {
 // Common logic for DEC instructions
 Y_MODULE_PRIVATE YCPUInstructionResult
 YCPUExecuteDec(const YCPUInstructionContext* ctx, YCPUOperand* dest) {
-  YCPUOperandValue src_value = 1;
-  return YCPUExecuteSubCommon(
-      ctx, dest, src_value, /* uses_borrow */ false, YCPUSetFlagsAfterDec);
+  const uint32_t op1 = YCPUFromOperand(dest);
+  const uint32_t result = op1 - 1u;
+  YCPUWriteOperand(ctx, dest, result);
+  YCPUSetFlagsAfterDec(ctx->cpu, ctx->metadata->width, op1, result);
+  return Y_CPU_INSTRUCTION_EXECUTED;
 }
 
 // DEC AX/CX/DX/BX/SP/BP/SI/DI
 Y_MODULE_PRIVATE YCPUInstructionResult
 YCPUExecuteDecRegister(const YCPUInstructionContext* ctx) {
-  YCPURegisterIndex register_index =
+  const YCPURegisterIndex register_index =
       (YCPURegisterIndex)(ctx->instruction->opcode - 0x48);
-  YCPUOperand dest;
-  YCPUReadRegisterOperandForRegisterIndex(ctx, register_index, &dest);
-  return YCPUExecuteDec(ctx, &dest);
+  const uint32_t op1 = ctx->cpu->registers[register_index];
+  const uint32_t result = op1 - 1u;
+  ctx->cpu->registers[register_index] = (uint16_t)result;
+  YCPUSetFlagsAfterDec(ctx->cpu, Y_CPU_WORD, op1, result);
+  return Y_CPU_INSTRUCTION_EXECUTED;
 }

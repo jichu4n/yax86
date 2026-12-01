@@ -532,3 +532,42 @@ round-trips through memory costs more than its instruction count suggests.**
 - **Counting once per run does not pay**: 0.11%, and a constant budget 0.31%
   slower. A run averages 2.29 instructions (2,328,128 in 1,018,378 ticks), so
   moving work from per-instruction to per-tick has to clear that ratio.
+
+## Arithmetic flags
+
+- **ALU flag updates compute all modified flag bits with arithmetic and write
+  `cpu->flags` in one masked store, with no branches**, via per-group helpers in
+  `instructions_helpers.c` (`YCPUSetCommonFlags`, `YCPUSetFlagsAfterBoolean`,
+  `YCPUSetFlagsAfterAdd`, `YCPUSetFlagsAfterInc`, `YCPUSetFlagsAfterSub`,
+  `YCPUSetFlagsAfterDec`, `YCPUSetFlagsAfterShift`,
+  `YCPUSetCarryAndOverflowFlags`). Worth **+5.20% on RP2040** (`5.651700s` vs
+  `5.945434s`) and **+2.94% on RP2350** (`3.604859s` vs `3.710738s`), `dos-boot`
+  at 250MHz, `-O3`, 640KB paged, with identical instruction and cycle counts
+  (`2,397,216` / `28,668,651`).
+- **Preconditions the formulas rely on**: `op1` and `op2` are zero-extended to
+  `width` (which `YCPUOperandValue` guarantees, and `YCPUExecuteNeg()` keeps by
+  using `YCPUFromOperand()` rather than sign-extending). That lets AF be
+  `(op1 ^ op2 ^ result) & Y_CPU_AF` for both add and sub regardless of carry or
+  borrow, SUB/SBB/CMP/NEG carry be `result >> 31`, ADD/ADC carry be bit 8 or 16
+  of `result`, and `YCPUSetFlagsAfterBoolean()` test `result == 0` directly
+  without masking to `width`.
+- **Width shifts are computed from `width` in registers** (`(3u - width) << 3`
+  to move the sign bit to bit 31, or `width << 3`), avoiding flash table loads
+  from `YCPUSignBit[]` and `YCPUMaxValue[]`, and constant-folding where `width`
+  is known at the call (`INC`/`DEC r16`, BCD/ASCII). Computing `shift = width <<
+  3` with `mask = (0x100u << shift) - 1` measured 0.37% slower on RP2040
+  (`5.6719s`) and 0.13% slower on RP2350 (`3.6174s`).
+- **`YCPUParityFlag[256]` stays in flash.** Placing it in SRAM with `Y_HOT_DATA`
+  cost 256 bytes of SRAM and measured slightly slower on both chips (0.08% on
+  RP2040, 0.02% on RP2350). Replacing the table with the branchless `0x9669`
+  nibble-mask formula was 0.14% faster on RP2350 (`3.6122s`) but 0.72% slower on
+  RP2040 (`5.7123s`) and grew `core .text` on both chips.
+- **The flag helpers stay unmarked and inline at `-O3`.** Forcing them out of
+  line with `Y_HOT Y_NOINLINE` saved ~1.8KB of `core .text` but cost 1.13% on
+  RP2040 (`5.7148s`) and 0.77% on RP2350 (`3.6402s`). Marking them
+  `Y_ALWAYS_INLINE` was unnecessary at `-O3` (GCC already inlines every helper)
+  and shifted unit-wide inlining decisions slightly worse on both chips
+  (`5.6712s` on RP2040, `3.6172s` on RP2350).
+- **Check `nm` after changing these helpers.** Because they inline into SRAM
+  handlers, changing their size shifts GCC's unit-wide inlining budget across
+  the core, so verify SRAM placement after touching them.

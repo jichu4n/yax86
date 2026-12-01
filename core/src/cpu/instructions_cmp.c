@@ -13,10 +13,10 @@
 Y_MODULE_PRIVATE Y_HOT YCPUInstructionResult YCPUExecuteCmp(
     const YCPUInstructionContext* ctx, YCPUOperand* dest,
     YCPUOperandValue src_value) {
-  uint32_t raw_dest_value = YCPUFromOperand(dest);
-  uint32_t raw_src_value = YCPUFromOperandValue(src_value);
-  uint32_t result = raw_dest_value - raw_src_value;
-  YCPUSetFlagsAfterSub(ctx, raw_dest_value, raw_src_value, result, false);
+  const uint32_t op1 = YCPUFromOperand(dest);
+  const uint32_t op2 = YCPUFromOperandValue(src_value);
+  const uint32_t result = op1 - op2;
+  YCPUSetFlagsAfterSub(ctx->cpu, ctx->metadata->width, op1, op2, result);
   return Y_CPU_INSTRUCTION_EXECUTED;
 }
 

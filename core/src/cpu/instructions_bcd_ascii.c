@@ -73,17 +73,15 @@ YCPUExecuteAam(const YCPUInstructionContext* ctx) {
     // error just like DIV by zero does, rather than being an invalid encoding.
     // The division never produces a result, and the flags are left set as
     // though it had produced zero.
-    YCPUSetCommonFlagsAfterInstruction(ctx, 0);
-    YCPUSetFlag(ctx->cpu, Y_CPU_CF, false);
-    YCPUSetFlag(ctx->cpu, Y_CPU_AF, false);
-    YCPUSetFlag(ctx->cpu, Y_CPU_OF, false);
+    // Zero result: ZF and PF (even parity) set; SF, CF, AF and OF cleared.
+    YCPUSetArithmeticFlags(ctx->cpu, Y_CPU_ZF | Y_CPU_PF);
     YCPURaiseInternalInterrupt(ctx->cpu, Y_CPU_INTERRUPT_DIVIDE_ERROR);
     return Y_CPU_INSTRUCTION_EXECUTED;
   }
   uint8_t ah = al / base_value;
   al %= base_value;
   ctx->cpu->registers[Y_CPU_AX] = (ah << 8) | al;
-  YCPUSetCommonFlagsAfterInstruction(ctx, al);
+  YCPUSetCommonFlags(ctx->cpu, Y_CPU_BYTE, al);
   return Y_CPU_INSTRUCTION_EXECUTED;
 }
 
@@ -97,7 +95,7 @@ YCPUExecuteAad(const YCPUInstructionContext* ctx) {
   al += ah * base_value;
   ah = 0;
   ctx->cpu->registers[Y_CPU_AX] = (ah << 8) | al;
-  YCPUSetCommonFlagsAfterInstruction(ctx, al);
+  YCPUSetCommonFlags(ctx->cpu, Y_CPU_BYTE, al);
   return Y_CPU_INSTRUCTION_EXECUTED;
 }
 
@@ -124,7 +122,7 @@ YCPUExecuteDaa(const YCPUInstructionContext* ctx) {
     YCPUSetFlag(ctx->cpu, Y_CPU_CF, false);
   }
   ctx->cpu->registers[Y_CPU_AX] = (ah << 8) | al;
-  YCPUSetCommonFlagsAfterInstruction(ctx, al);
+  YCPUSetCommonFlags(ctx->cpu, Y_CPU_BYTE, al);
   return Y_CPU_INSTRUCTION_EXECUTED;
 }
 
@@ -151,6 +149,6 @@ YCPUExecuteDas(const YCPUInstructionContext* ctx) {
     YCPUSetFlag(ctx->cpu, Y_CPU_CF, false);
   }
   ctx->cpu->registers[Y_CPU_AX] = (ah << 8) | al;
-  YCPUSetCommonFlagsAfterInstruction(ctx, al);
+  YCPUSetCommonFlags(ctx->cpu, Y_CPU_BYTE, al);
   return Y_CPU_INSTRUCTION_EXECUTED;
 }
