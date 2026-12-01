@@ -3,8 +3,8 @@
 Zero-dependency, minimal footprint IBM PC/XT emulator.
 
 - **Maximum portability**: Single freestanding C99 header. Zero libc or external library dependencies.
-- **Minimal footprint**: Matches real 8088 speed on Raspberry Pi Pico (RP2040, 264KB SRAM), with only ~20KB runtime memory overhead.
-- **High fidelity**: Emulates 8086/8088 CPU and standard PC/XT peripherals. Runs MS-DOS 5.0 and classic DOS software like Microsoft Word 5.5, Turbo Pascal and QuickBASIC.
+- **Minimal footprint**: Matches real 8088 speed on Raspberry Pi Pico (RP2040, 264 KB SRAM), with only ~20 KB runtime memory overhead.
+- **High fidelity**: Emulates 8086/8088 CPU (verified against [SingleStepTests/8088](https://github.com/SingleStepTests/8088)) and standard PC/XT peripherals. Runs MS-DOS 5.0 and classic DOS software like Microsoft Word 5.5, Turbo Pascal and QuickBASIC.
 
 ---
 
@@ -14,23 +14,26 @@ The emulator core ships as an stb-style single C99 header, [`core/yax86_core.h`]
 
 - **Single header, modular internals**: Define `YAX86_IMPLEMENTATION` in one translation unit. Clean `Y`/`Y_` namespace, no mutable global state, and decoupled hardware modules.
 - **Freestanding C99**: Zero dependencies on OS, libc or external libraries. I/O and memory connect through callbacks and pointers.
-- **Minimal footprint**: Requires only ~20 KB of memory overhead and ~100 KB of flash ROM for code and compiled-in ROMs. No dynamic memory allocation (aka heap).
-- **Emulated hardware**: 8086/8088 CPU, CGA and MDA video, FDD (360 KB to 1.44 MB), HDD (up to 10 MB), PC speaker.
+- **Minimal footprint**: Requires only ~20 KB of memory overhead and ~100 KB of flash ROM for code and compiled-in ROMs. No dynamic memory allocation.
+- **Emulated hardware**: 8086/8088 CPU, CGA and MDA video, FDD (360 KB to 1.44 MB), XT-IDE HDD, PC speaker.
+
+---
 
 ## Ports
 
 ### ClockworkPi PicoCalc (Pico / Pico 2)
 
-Features:
+Firmware in [`pico/picocalc/`](pico/picocalc/) for the [ClockworkPi PicoCalc](https://github.com/clockworkpi/PicoCalc):
 
-- **640KB RAM**: Supports up to 640KB of emulated guest RAM on both Pico (RP2040) and Pico 2 (RP2350) via PSRAM paging.
+- **640 KB RAM**: Supports up to 640 KB of emulated guest RAM on both Pico (RP2040) and Pico 2 (RP2350) via PSRAM paging.
 - **MDA & CGA graphics**: 80 column text and scaled CGA graphics.
+- **VM launcher & menu**: Manage multiple SD-card VMs (or boot a built-in MS-DOS 3.30 floppy with no card), and press `Shift+Shift` in-VM to swap floppies or toggle speed.
 - **Peripherals**: Keyboard and speaker support.
-- **USB file transfer mode**: Mount specific floppy / hard disk image or whole SD card on a computer connected via USB-C.
+- **USB file transfer mode**: Mount a specific floppy / hard disk image or the whole SD card on a computer connected via the Pico's USB port.
 
 #### Performance at 250 MHz (default)
 
-Max emulated CPU speed as percentage of real 8088 @ 4.77MHz in PC/XT:
+Max emulated CPU speed as percentage of real 8088 @ 4.77 MHz in PC/XT:
 
 | Workload                                            | Pico (RP2040)     | Pico 2 (RP2350)   |
 | --------------------------------------------------- | ----------------- | ----------------- |
