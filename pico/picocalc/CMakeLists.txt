@@ -21,23 +21,6 @@ if(NOT YAX86_PICOCALC_DRAW_SCREEN MATCHES "^[01]$")
         "'${YAX86_PICOCALC_DRAW_SCREEN}'")
 endif()
 
-# Optional build-time system clock override in kHz. Empty (the default) lets
-# yax86/yax86.cfg choose the clock at power on (defaulting to 250MHz); 0 runs
-# at the board's stock clock (125MHz on pico, 150MHz on pico2); any other value
-# up to 400000 forces that clock.
-set(YAX86_PICOCALC_SYS_CLK_KHZ "" CACHE STRING
-    "System clock override in kHz, empty for runtime setting, 0 for stock")
-if(NOT YAX86_PICOCALC_SYS_CLK_KHZ STREQUAL "")
-    if(YAX86_PICOCALC_SYS_CLK_KHZ MATCHES "^[0-9]+$"
-           AND NOT YAX86_PICOCALC_SYS_CLK_KHZ GREATER 400000)
-        set(sys_clk_khz_override ${YAX86_PICOCALC_SYS_CLK_KHZ})
-    else()
-        message(FATAL_ERROR
-            "YAX86_PICOCALC_SYS_CLK_KHZ must be empty or at most 400000, not "
-            "'${YAX86_PICOCALC_SYS_CLK_KHZ}'")
-    endif()
-endif()
-
 # =============================================================================
 # Pico SDK
 # =============================================================================
@@ -156,6 +139,7 @@ add_executable(yax86_picocalc
     src/display_power.c
     src/display_timeout_screen.c
     src/boot_delay_screen.c
+    src/system_clock_screen.c
     src/file_list.c
     src/fs.c
     src/config_file.c
@@ -234,10 +218,6 @@ target_compile_definitions(yax86_picocalc PRIVATE
     PICO_STDIO_USB_ENABLE_TINYUSB_INIT=1
     PICO_STDIO_USB_ENABLE_IRQ_BACKGROUND_TASK=1
 )
-if(DEFINED sys_clk_khz_override)
-    target_compile_definitions(yax86_picocalc PRIVATE
-        YAX86_PICOCALC_SYS_CLK_KHZ=${sys_clk_khz_override})
-endif()
 
 # Place the emulator's hot path in SRAM, with the same header pico/bench
 # uses, so that the benchmark measures the placement this ships with.

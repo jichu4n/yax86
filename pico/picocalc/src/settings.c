@@ -5,6 +5,7 @@
 
 #include "core/platform.h"
 #include "fs.h"
+#include "hardware/clocks.h"
 #include "pico/platform.h"
 #include "runtime_log.h"
 
@@ -33,6 +34,10 @@ static const SystemClockInfo kSystemClocks[kNumSystemClocks] = {
 uint32_t SettingsSystemClockKHz(SystemClock clock) {
   return clock < kNumSystemClocks ? kSystemClocks[clock].khz
                                   : kSystemClocks[kSystemClockDefault].khz;
+}
+
+uint16_t SettingsSystemClockMHz(SystemClock clock) {
+  return (uint16_t)(SettingsSystemClockKHz(clock) / (MHZ / KHZ));
 }
 
 const char* SettingsSystemClockName(SystemClock clock) {
@@ -289,10 +294,13 @@ bool SettingsSaveBrightness(
 bool SettingsSaveSystemClock(
     Settings* settings, SystemClock clock,
     char problem[kConfigFileProblemLength + 1]) {
+  const ConfigFileSetting setting = {
+      .key = kSystemClockKey, .value = SettingsSystemClockName(clock)};
+  if (!ConfigFileUpdate(kSettingsPath, &setting, 1, problem)) {
+    return false;
+  }
   if (settings != NULL) {
     settings->system_clock = clock;
   }
-  const ConfigFileSetting setting = {
-      .key = kSystemClockKey, .value = SettingsSystemClockName(clock)};
-  return ConfigFileUpdate(kSettingsPath, &setting, 1, problem);
+  return true;
 }

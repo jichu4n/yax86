@@ -139,7 +139,6 @@ enum {
   kMillisecondsPerSecond = 1000,
   kMicrosecondsPerSecond = 1000 * 1000,
   kMaxLagUs = kMaxLagMs * kMicrosecondsPerMillisecond,
-  kHzPerKHz = 1000,
 };
 
 // How far the boot has got. DOS asks for the date and then the time before it
@@ -430,15 +429,35 @@ static void FormatClockLine(char* buffer, size_t size) {
       (unsigned long)busy_percent);
 }
 
+// How much of a buffer of size an snprintf() that returned written filled,
+// leaving room for the terminator.
+static size_t Filled(int written, size_t size) {
+  if (written < 0) {
+    return 0;
+  }
+  return (size_t)written < size ? (size_t)written : size - 1;
+}
+
 static void FormatSystemLine(char* buffer, size_t size) {
   char version[16];
   InitFormatKeyboardVersion(g_init_status, version, sizeof(version));
+  const char* clock_note = "";
+  if (g_init_status->is_clock_on_trial) {
+    clock_note = " (trial)";
+  } else if (g_init_status->clock_revert != kClockRevertNone) {
+    clock_note = " (reverted)";
+  }
+  const size_t length = Filled(
+      snprintf(
+          buffer, size, "%lu MHz%s",
+          (unsigned long)(clock_get_hz(clk_sys) / MHZ), clock_note),
+      size);
   snprintf(
-      buffer, size, "%lu MHz, LCD at %lu.%02lu MHz, keyboard %s, %lu keys, %uK",
-      (unsigned long)(clock_get_hz(clk_sys) / (kHzPerKHz * kHzPerKHz)),
-      (unsigned long)(g_init_status->lcd_spi_hz / (kHzPerKHz * kHzPerKHz)),
-      (unsigned long)(g_init_status->lcd_spi_hz / (kHzPerKHz * 10) % 100),
-      version, (unsigned long)SouthbridgeGetPollStats().num_keys,
+      buffer + length, size - length,
+      ", LCD at %lu.%02lu MHz, keyboard %s, %lu keys, %uK",
+      (unsigned long)(g_init_status->lcd_spi_hz / MHZ),
+      (unsigned long)(g_init_status->lcd_spi_hz / (10 * KHZ) % 100), version,
+      (unsigned long)SouthbridgeGetPollStats().num_keys,
       (unsigned)(GuestRAMSize() / 1024));
 }
 
@@ -456,15 +475,6 @@ static void FormatDisplayLine(char* buffer, size_t size) {
       (unsigned long long)(render_ms / kMillisecondsPerSecond),
       (unsigned long long)(render_ms % kMillisecondsPerSecond),
       (unsigned long)stats.num_frames_late);
-}
-
-// How much of a buffer of size an snprintf() that returned written filled,
-// leaving room for the terminator.
-static size_t Filled(int written, size_t size) {
-  if (written < 0) {
-    return 0;
-  }
-  return (size_t)written < size ? (size_t)written : size - 1;
 }
 
 // One drive's part of the Floppy or Hard disk line: the sectors it has read

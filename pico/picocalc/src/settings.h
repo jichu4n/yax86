@@ -78,9 +78,10 @@ typedef struct Settings {
   SystemClock system_clock;
 } Settings;
 
-// A system clock preset in kHz, its value in yax86.cfg ("250", "300", "360"),
-// and its menu label ("250MHz", "300MHz", "360MHz").
+// A system clock preset in kHz or MHz, its value in yax86.cfg ("250", "300",
+// "360"), and its menu label ("250MHz", "300MHz", "360MHz").
 uint32_t SettingsSystemClockKHz(SystemClock clock);
+uint16_t SettingsSystemClockMHz(SystemClock clock);
 const char* SettingsSystemClockName(SystemClock clock);
 const char* SettingsSystemClockLabel(SystemClock clock);
 bool SettingsSystemClockFromName(const char* name, SystemClock* clock);
@@ -145,8 +146,10 @@ bool SettingsSaveBrightness(
     Settings* settings, uint8_t display_brightness, uint8_t keyboard_brightness,
     char problem[kConfigFileProblemLength + 1]);
 
-// Set system_clock on settings (if non-NULL) and save system_clock_mhz to the
-// card's file through ConfigFileUpdate().
+// Save system_clock_mhz to the card's file through ConfigFileUpdate(), and set
+// system_clock on settings (if non-NULL) on success. Returns false, with the
+// problem described and settings left as they were, if the file could not be
+// read or written.
 bool SettingsSaveSystemClock(
     Settings* settings, SystemClock clock,
     char problem[kConfigFileProblemLength + 1]);

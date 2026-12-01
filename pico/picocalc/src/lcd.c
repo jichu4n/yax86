@@ -204,7 +204,7 @@ static void LcdSendCommand(
 // that the system clock divides to, and return that clock.
 static uint32_t LcdInitSerial(void) {
   const uint32_t sys_hz = clock_get_hz(clk_sys);
-  g_lcd_guard_cycles = sys_hz / (1000 * 1000) * kLcdGuardNs / 1000 + 1;
+  g_lcd_guard_cycles = sys_hz / MHZ * kLcdGuardNs / 1000 + 1;
   const uint32_t cycles_per_bit_at_rate = kLcdCyclesPerBit * kLcdSPIHz;
   uint32_t divider =
       (sys_hz + cycles_per_bit_at_rate - 1) / cycles_per_bit_at_rate;

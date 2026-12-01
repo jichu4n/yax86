@@ -30,7 +30,7 @@ enum {
   // How long a non-default clock (300 or 360MHz) stays on trial with the
   // watchdog armed before being considered stable.
   kClockTrialDurationMs = 30 * 1000,
-  // Written to g_overclock_marker across a default or build-time clock change,
+  // Written to g_overclock_marker across the default 250MHz clock change,
   // and cleared once it is survived. Any value does, as long as uninitialized
   // RAM is unlikely to hold it.
   kOverclockAttemptMarker = 0x0C10C4ED,
@@ -47,7 +47,6 @@ enum {
   kVoltageSettleUs = 10 * 1000,
   // Stock flash SPI divider on both Pico and Pico 2 (boot2 default).
   kStockFlashClkdiv = 2,
-  kHzPerKHz = 1000,
 };
 
 typedef enum ClockTrialPhase {
@@ -72,7 +71,7 @@ typedef struct ClockTrialState {
 
 // Deliberately not zeroed at startup: survives watchdog/hard-fault reboots
 // but not a power cycle.
-// Guards a default or build-time clock switch. See ApplyClock().
+// Guards the default 250MHz clock switch. See ApplyClock().
 static uint32_t __uninitialized_ram(g_overclock_marker);
 // Tracks a non-default runtime clock through switching, PSRAM and the trial
 // window. See ApplyClock() and CheckPreviousTrial().
@@ -87,7 +86,6 @@ static absolute_time_t g_trial_deadline;
 static InitStatus* g_trial_status;
 
 static const char* const kOverclockNames[] = {
-    [kOverclockNotRequested] = "not_requested",
     [kOverclockApplied] = "applied",
     [kOverclockPLLCannot] = "pll_cannot_produce_clock",
     [kOverclockSkippedAfterHang] = "skipped_after_hang",
@@ -122,7 +120,7 @@ void InitFormatClockRevert(
     const InitStatus* status, char* buffer, size_t size) {
   snprintf(
       buffer, size, "Reverted clock from %uMHz to %s: %s",
-      (unsigned)(status->reverted_from_khz / kHzPerKHz),
+      (unsigned)(status->reverted_from_khz / (MHZ / KHZ)),
       SettingsSystemClockLabel(kSystemClockDefault),
       kClockRevertDescriptions[status->clock_revert]);
 }
@@ -161,7 +159,7 @@ static enum vreg_voltage VoltageForClockKHz(uint32_t khz) {
   if (khz > 300000) {
     return VREG_VOLTAGE_1_30;
   }
-  if (khz > SYS_CLK_HZ / kHzPerKHz) {
+  if (khz > SYS_CLK_HZ / KHZ) {
     return VREG_VOLTAGE_1_20;
   }
   return VREG_VOLTAGE_DEFAULT;
@@ -395,28 +393,22 @@ __noinline void InitSystem(InitStatus* status) {
         Y_LOG_STRING("reason", InitClockRevertName(revert_reason)));
   } else {
     status->is_after_fault = was_hard_fault;
-#ifdef YAX86_PICOCALC_SYS_CLK_KHZ
-    target_khz = YAX86_PICOCALC_SYS_CLK_KHZ;
-#else
     const SystemClock chosen = SettingsReadSystemClock();
     target_khz = SettingsSystemClockKHz(chosen);
     is_trial = chosen != kSystemClockDefault;
-#endif
   }
 
-  if (target_khz > 0) {
-    // Before peripherals are brought up, since each works out its clock
-    // divider when it is: the LCD's, on core 1, from the system clock, and the
-    // keyboard controller's I2C from the peripheral clock, which the overclock
-    // moves to the 48MHz USB PLL. The SD card, if already mounted to read
-    // yax86.cfg, updates its SPI divider right after.
-    const OverclockResult result = ApplyClock(target_khz, is_trial);
-    status->overclock =
-        (revert_reason != kClockRevertNone && result == kOverclockApplied)
-            ? kOverclockReverted
-            : result;
-    SdcardUpdateClock();
-  }
+  // Before peripherals are brought up, since each works out its clock divider
+  // when it is: the LCD's, on core 1, from the system clock, and the keyboard
+  // controller's I2C from the peripheral clock, which the overclock moves to
+  // the 48MHz USB PLL. The SD card, if already mounted to read yax86.cfg,
+  // updates its SPI divider right after.
+  const OverclockResult result = ApplyClock(target_khz, is_trial);
+  status->overclock =
+      (revert_reason != kClockRevertNone && result == kOverclockApplied)
+          ? kOverclockReverted
+          : result;
+  SdcardUpdateClock();
 
   // After the clock, which it divides for its own.
   StartPsram(is_trial && status->overclock == kOverclockApplied, status);

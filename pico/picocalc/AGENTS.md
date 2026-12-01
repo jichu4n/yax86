@@ -84,11 +84,6 @@ PICO_SDK_PATH=/usr/share/pico-sdk ./pico/picocalc/build.sh pico2
   not draw the guest's screen, into `build-pico/picocalc-no-draw` (or
   `build-pico2/picocalc-no-draw` for `pico2`), which is how drawing's cost
   is measured.
-- `YAX86_PICOCALC_SYS_CLK_KHZ` optionally overrides the system clock at build
-  time (empty by default, letting `yax86/yax86.cfg`'s `system_clock_mhz`
-  choose 250, 300 or 360MHz at power on, defaulting to 250MHz); `0` runs at
-  the board's stock clock (125MHz on `pico`, 150MHz on `pico2`), and past
-  400000 is refused.
 - **The Pico is powered by its USB cable**: a crashed board needs the cable
   replugged, not the PicoCalc's power button. The PicoCalc's own power must be
   on for the keyboard controller and SD card.
@@ -212,9 +207,12 @@ PICO_SDK_PATH=/usr/share/pico-sdk ./pico/picocalc/build.sh pico2
   `pico`: /4 at 250MHz, /6 at 300 and 360MHz; 75MHz on `pico2`: /4 at 250 and
   300MHz, /6 at 360MHz), so 250MHz keeps full flash speed.
 - **Core voltage follows the clock**: 1.20V for 250 and 300MHz, and 1.30V
-  above 300MHz. Both boards passed a `dos-boot` run at 300MHz/1.20V and
-  360MHz/1.25V (leaving 50mV margin at 1.30V); a multi-hour soak is still to
-  be run before exposing the setting in Settings.
+  above 300MHz. Both boards passed `dos-boot` and `workloads/bench.txt` at
+  360MHz/1.25V (leaving 50mV margin at 1.30V), and passed two-hour sustained
+  `speed=max` soaks on `workloads/bench.txt` at both 300MHz/1.20V and
+  360MHz/1.30V inside their closed cases with zero paging, PSRAM or disk errors
+  (die temp peaking at 29.5°C / 32.8°C on RP2040 and 37.4°C / 40.3°C on RP2350;
+  `workloads/word.txt` also passed on RP2350 at both clocks).
 - **A non-default clock (`300` or `360`) runs on a 30-second trial and reverts
   itself on failure**: the watchdog stays armed (6s timeout) through
   `PsramInit()`, peripheral init and the first 30 seconds of running, and
@@ -489,11 +487,11 @@ PICO_SDK_PATH=/usr/share/pico-sdk ./pico/picocalc/build.sh pico2
   `settings_problem`.
 - **At power on, with a card, the menu lists its VMs**, before the VM
   exists, then a separator line, Manage VMs - see below - USB mass storage -
-  see "The USB device" - and Settings (which holds Font, Display timeout and
-  Boot delay). The countdown runs on the list's bottom edge until a key is
-  pressed, then the default starts; Boot delay's `Start at once` (0) skips the
-  list from the next power on, with Power off in a VM's menu bringing it back,
-  and `Never` shows the list with no countdown, as after Power off.
+  see "The USB device" - and Settings (which holds System clock, Font, Display
+  timeout and Boot delay). The countdown runs on the list's bottom edge until a
+  key is pressed, then the default starts; Boot delay's `Start at once` (0)
+  skips the list from the next power on, with Power off in a VM's menu bringing
+  it back, and `Never` shows the list with no countdown, as after Power off.
   With no VMs the list has Manage VMs, USB mass storage and Settings, with no
   separator, and nothing counts down or starts by itself; the built-in floppy boots only without a
   card. Every page reached from the list is drawn the list's
@@ -555,11 +553,12 @@ PICO_SDK_PATH=/usr/share/pico-sdk ./pico/picocalc/build.sh pico2
   it keeps those pointers and its own state, such as the item selected, in
   statics. `main.c` holds the models, `g_vms`, `g_settings` and `g_vm`,
   and passes them to `LauncherRun()`, which passes them down; nothing
-  asks the launcher for them back. Settings, Font, Display timeout and Boot
-  delay are screens, in `src/settings_screen.c`, `src/font_screen.c`,
-  `src/display_timeout_screen.c` and `src/boot_delay_screen.c`, and so
-  are USB mass storage, the page while it exports, and the question before
-  an unsafe disconnect, in `src/usb_storage*_screen.c`; and Manage VMs and every page
+  asks the launcher for them back. Settings, System clock, Font, Display timeout
+  and Boot delay are screens, in `src/settings_screen.c`,
+  `src/system_clock_screen.c`, `src/font_screen.c`,
+  `src/display_timeout_screen.c` and `src/boot_delay_screen.c`, and so are USB
+  mass storage, the page while it exports, and the question before an unsafe
+  disconnect, in `src/usb_storage*_screen.c`; and Manage VMs and every page
   under it, in `src/vm_manager_screen.c` and `src/vm_*screen.c`; and the list
   itself, in `src/launcher_menu_screen.c`.
 - **An `on_resume` returns a result, as a key does**, so a parent can act on
@@ -1033,7 +1032,10 @@ PICO_SDK_PATH=/usr/share/pico-sdk ./pico/picocalc/build.sh pico2
   menu with an `EmulatorMenuExit`, and `src/emulator.c` carries it out.
 - **The status page's lines are the emulator's**: it fills them in on
   every pass while the menu shows, and the status screen draws them every
-  second. `Display` starts with the adapter, `CGA` or `MDA`. `Floppy` has
+  second. `System` shows the clock in use (with `(trial)` during a non-default
+  clock's 30-second trial or `(reverted)` after a revert), the LCD rate,
+  keyboard firmware, key count and guest RAM. `Display` starts with the
+  adapter, `CGA` or `MDA`. `Floppy` has
   each floppy drive with its type and the sectors it has read and written
   (`FD1 360KB: 120r 0w  FD2 1.44MB: 5931r 3018w`), and `Hard disk` the hard
   disks the same way, then the time all the drives have spent on the card
@@ -1118,7 +1120,8 @@ PICO_SDK_PATH=/usr/share/pico-sdk ./pico/picocalc/build.sh pico2
     browser, Status, and the questions before Reset and Power off. Then,
     powered off to the list: the list itself, Manage VMs, a VM's page, the
     New VM form and a drive's, the video adapter's and the memory's choices on
-    it, USB mass storage, Settings, Font, Display timeout and Boot delay.
+    it, USB mass storage, Settings, System clock, Font, Display timeout and
+    Boot delay.
   - It only looks and backs out, with Esc or Cancel, so the card is as it
     was. Pages reached only by acting, such as copying or exporting, need a
     VM or an image made for the test, and deleted after.
@@ -1230,7 +1233,9 @@ PICO_SDK_PATH=/usr/share/pico-sdk ./pico/picocalc/build.sh pico2
   ones**, the commands that mean the same in every mode: `ping`, `key` and
   `screenshot`. Each mode answers its own, `report` and `screen`, and passes
   any other to `DebugCommandRunCommon()`. A mode's report gives the
-  system's groups first, with `DebugCommandReportSystem()`: `system`,
+  system's groups first, with `DebugCommandReportSystem()`: `system` (with
+  `sys_clk_khz`, `overclock`, and either `clock_trial` or `clock_revert` and
+  `reverted_from_khz` when reverted),
   `psram`, `stack`, `usb`, `keyboard` and `speaker`, facts that hold in any
   mode. Then it gives its own. The emulator's, which `src/emulator.c`
   answers, are the VM's `paging`, `boot`, `display`, starting with
@@ -1238,7 +1243,7 @@ PICO_SDK_PATH=/usr/share/pico-sdk ./pico/picocalc/build.sh pico2
   `cycles_per_pit_tick`, `cpu_hz`, `cycles`) and `pacing`. The
   launcher's are `display` with whether it is on, its timeout and the font,
   `vm` with the number of VMs, and `menu` with whether it is open, the page
-  showing and `boot_delay`; and
+  showing, `boot_delay` and `system_clock_mhz`; and
   as no guest runs yet, its `screen` answers `no_guest`, which `debug.js`'s
   `wait` takes as no match yet.
 - **`src/init.c` initializes the system at startup**, after `main()` has

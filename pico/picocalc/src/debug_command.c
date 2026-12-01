@@ -15,7 +15,6 @@
 #include "usb_storage.h"
 
 enum {
-  kHzPerKHz = 1000,
   // The longest line taken, its terminating null byte included. Longer ones
   // are refused whole.
   kMaxLineLength = 256,
@@ -141,14 +140,31 @@ void DebugCommandInit(const InitStatus* init_status) {
 static __noinline void ReportSystem(const DebugCommand* command) {
   char version[16];
   InitFormatKeyboardVersion(g_init_status, version, sizeof(version));
-  DEBUG_COMMAND_REPLY_GROUP(
-      command, "system", Y_LOG_STRING("runtime", "yax86 picocalc"),
-      Y_LOG_UINT("sys_clk_khz", clock_get_hz(clk_sys) / kHzPerKHz),
-      Y_LOG_STRING("overclock", InitOverclockName(g_init_status->overclock)),
-      Y_LOG_UINT("lcd_spi_hz", g_init_status->lcd_spi_hz),
-      Y_LOG_UINT("sd_clock_hz", SdcardGetClockHz()),
-      Y_LOG_UINT("sd_blocks", SdcardGetNumBlocks()),
-      Y_LOG_STRING("keyboard_fw", version));
+  // Kept under Y_LOG_MAX_LINE_LENGTH (256 bytes): a reverted boot is never on
+  // trial, so clock_revert and reverted_from_khz replace clock_trial when set.
+  if (g_init_status->clock_revert != kClockRevertNone) {
+    DEBUG_COMMAND_REPLY_GROUP(
+        command, "system", Y_LOG_STRING("runtime", "yax86 picocalc"),
+        Y_LOG_UINT("sys_clk_khz", clock_get_hz(clk_sys) / KHZ),
+        Y_LOG_STRING("overclock", InitOverclockName(g_init_status->overclock)),
+        Y_LOG_STRING(
+            "clock_revert", InitClockRevertName(g_init_status->clock_revert)),
+        Y_LOG_UINT("reverted_from_khz", g_init_status->reverted_from_khz),
+        Y_LOG_UINT("lcd_spi_hz", g_init_status->lcd_spi_hz),
+        Y_LOG_UINT("sd_clock_hz", SdcardGetClockHz()),
+        Y_LOG_UINT("sd_blocks", SdcardGetNumBlocks()),
+        Y_LOG_STRING("keyboard_fw", version));
+  } else {
+    DEBUG_COMMAND_REPLY_GROUP(
+        command, "system", Y_LOG_STRING("runtime", "yax86 picocalc"),
+        Y_LOG_UINT("sys_clk_khz", clock_get_hz(clk_sys) / KHZ),
+        Y_LOG_STRING("overclock", InitOverclockName(g_init_status->overclock)),
+        Y_LOG_BOOL("clock_trial", g_init_status->is_clock_on_trial),
+        Y_LOG_UINT("lcd_spi_hz", g_init_status->lcd_spi_hz),
+        Y_LOG_UINT("sd_clock_hz", SdcardGetClockHz()),
+        Y_LOG_UINT("sd_blocks", SdcardGetNumBlocks()),
+        Y_LOG_STRING("keyboard_fw", version));
+  }
   const PsramStats psram = PsramGetStats();
   DEBUG_COMMAND_REPLY_GROUP(
       command, "psram", Y_LOG_STRING("state", PsramStateName(psram.state)),
