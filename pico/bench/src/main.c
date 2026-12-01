@@ -525,6 +525,7 @@ static Y_NOINLINE void LogPaging(void) {
   const PsramStats psram = PsramGetStats();
   BENCH_INFO(
       "psram", Y_LOG_STRING("state", PsramStateName(psram.state)),
+      Y_LOG_UINT("serial_hz", psram.serial_hz),
       Y_LOG_UINT("read_512_us", psram.read_512_us),
       Y_LOG_UINT("write_512_us", psram.write_512_us),
       Y_LOG_UINT("timeouts", psram.num_timeouts));

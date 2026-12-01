@@ -41,11 +41,12 @@ work" in the root `AGENTS.md` for what a performance PR reports and why.
   at 384KB (`pico2`), 2,396,664 and 28,669,827. The BIOS tests and DOS sizes
   more memory at larger layouts. If any count moves, behaviour changed and the
   times are not comparable.
-- **After the result come `psram`**, its state, which says why a run did not
-  page, **and `paging`**: the pager's counts, which follow from the guest and
-  repeat run to run, and `fault_us`, the time spent in the fault handler. At
-  640KB the boot zero-fills every page once as the BIOS tests it, 2,560 of
-  them, and writes back 2,574 at 128KB of frames or 1,407 at 384KB.
+- **After the result come `psram`**, its state and `serial_hz`, which say
+  which rate it ran at or why a run did not page, **and `paging`**: the
+  pager's counts, which follow from the guest and repeat run to run, and
+  `fault_us`, the time spent in the fault handler. At 640KB the boot
+  zero-fills every page once as the BIOS tests it, 2,560 of them, and writes
+  back 2,574 at 128KB of frames or 1,407 at 384KB.
 - The floppy is compiled into flash by the ROM generator, generated into the
   build directory rather than committed - at 360KB it is megabytes of C.
   Guest writes are discarded; nothing on the way to the prompt writes.
