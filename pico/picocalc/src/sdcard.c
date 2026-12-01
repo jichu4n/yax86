@@ -324,6 +324,12 @@ bool SdcardInit(void) {
 
 uint32_t SdcardGetClockHz(void) { return g_clock_hz; }
 
+void SdcardUpdateClock(void) {
+  if (g_clock_hz != 0) {
+    g_clock_hz = spi_set_baudrate(kSdcardSPI, kSdcardFastHz);
+  }
+}
+
 uint32_t SdcardGetNumBlocks(void) { return g_num_blocks; }
 
 static uint32_t Address(uint32_t block) {

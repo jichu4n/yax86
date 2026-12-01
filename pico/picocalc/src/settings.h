@@ -7,6 +7,7 @@
 //   display_timeout=120
 //   display_brightness=255
 //   keyboard_brightness=0
+//   system_clock_mhz=250
 //
 // boot_default is a VM's name. It is the VM the list highlights, and starts
 // by itself after boot_delay seconds (0 to 60) with no key pressed; 0 starts
@@ -17,7 +18,8 @@
 // display_timeout is how many seconds without a key before the display and
 // backlights turn off, or 0 to keep them on. display_brightness and
 // keyboard_brightness are the active backlight levels on keyboard controller
-// firmware v1.6 and later.
+// firmware v1.6 and later. system_clock_mhz is the system clock applied at
+// power on: 250 (the default), 300 or 360.
 #ifndef YAX86_PICOCALC_SETTINGS_H
 #define YAX86_PICOCALC_SETTINGS_H
 
@@ -51,6 +53,15 @@ enum {
   kSettingsDefaultKeyboardBrightness = 0,
 };
 
+// System clock presets applied at power on.
+typedef enum SystemClock {
+  kSystemClock250MHz = 0,
+  kSystemClock300MHz,
+  kSystemClock360MHz,
+  kNumSystemClocks,
+  kSystemClockDefault = kSystemClock250MHz,
+} SystemClock;
+
 typedef struct Settings {
   // The name of the VM to highlight and start, or empty for the first
   // listed.
@@ -64,7 +75,20 @@ typedef struct Settings {
   // set the controller from the file or adopt what the controller already has.
   bool has_display_brightness;
   bool has_keyboard_brightness;
+  SystemClock system_clock;
 } Settings;
+
+// A system clock preset in kHz, its value in yax86.cfg ("250", "300", "360"),
+// and its menu label ("250MHz", "300MHz", "360MHz").
+uint32_t SettingsSystemClockKHz(SystemClock clock);
+const char* SettingsSystemClockName(SystemClock clock);
+const char* SettingsSystemClockLabel(SystemClock clock);
+bool SettingsSystemClockFromName(const char* name, SystemClock* clock);
+
+// Read only system_clock_mhz from `yax86/yax86.cfg`, for startup before the
+// clock is raised. Returns kSystemClockDefault if there is no card, no file,
+// no system_clock_mhz key, or an unrecognized value.
+SystemClock SettingsReadSystemClock(void);
 
 // Read `yax86/yax86.cfg` into settings.
 //
@@ -119,6 +143,12 @@ bool SettingsSaveDisplayTimeout(
 // the card's file through ConfigFileUpdate().
 bool SettingsSaveBrightness(
     Settings* settings, uint8_t display_brightness, uint8_t keyboard_brightness,
+    char problem[kConfigFileProblemLength + 1]);
+
+// Set system_clock on settings (if non-NULL) and save system_clock_mhz to the
+// card's file through ConfigFileUpdate().
+bool SettingsSaveSystemClock(
+    Settings* settings, SystemClock clock,
     char problem[kConfigFileProblemLength + 1]);
 
 #endif  // YAX86_PICOCALC_SETTINGS_H

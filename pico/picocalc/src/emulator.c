@@ -781,6 +781,14 @@ static bool InitVM(void) {
   FloppyAttach(&g_platform.fdc);
   HardDiskAttach(&g_platform.hdc);
   g_is_vm_up = true;
+  if (g_init_status->clock_revert != kClockRevertNone) {
+    char message[kTextColumns + 1];
+    snprintf(
+        message, sizeof(message), "Reverted clock from %uMHz to 250MHz: %s",
+        (unsigned)(g_init_status->reverted_from_khz / 1000),
+        InitClockRevertDescription(g_init_status->clock_revert));
+    EmulatorStatusBarPostMessage(message);
+  }
   if (RequestedRAMSize() > g_guest_ram_size) {
     char message[kTextColumns + 1];
     snprintf(
@@ -1361,6 +1369,7 @@ static void RunVM(bool is_vm_ready) {
   ResetMaxSpeedWindow();
 
   for (;;) {
+    InitClockTrialTick();
     AnnounceToNewHost();
 
     const uint64_t iter_start_us = time_us_64();

@@ -22,6 +22,7 @@
 #include <stdbool.h>
 #include <stdint.h>
 
+#include "init.h"
 #include "settings.h"
 #include "southbridge.h"
 #include "vm_config.h"
@@ -54,7 +55,8 @@ typedef enum StartIntent {
 // Settings, and nothing starts by itself. A VM whose vm.cfg does not read
 // leaves the launcher menu showing its problem.
 bool LauncherRun(
-    VMList* vms, Settings* settings, uint8_t* copy_buffer, VMConfig* vm);
+    const InitStatus* init_status, VMList* vms, Settings* settings,
+    uint8_t* copy_buffer, VMConfig* vm);
 
 // Restart the board, leaving a note for the start after it, with name the
 // VM's: to start it again at once, or to show the launcher menu with it

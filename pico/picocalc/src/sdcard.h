@@ -30,6 +30,11 @@ bool SdcardSync(void);
 // The serial clock the card runs at once it is up, in Hz.
 uint32_t SdcardGetClockHz(void);
 
+// Recalculate SPI0's baud rate against the current peripheral clock if the
+// card is already up: called after changing the system clock, which moves
+// clk_peri to the 48MHz USB PLL.
+void SdcardUpdateClock(void);
+
 // The card's size in 512-byte blocks, read from its card specific data
 // register when it was brought up, or 0 if that could not be read.
 uint32_t SdcardGetNumBlocks(void);

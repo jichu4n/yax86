@@ -5,6 +5,7 @@
 #include <string.h>
 
 #include "display.h"
+#include "init.h"
 #include "launcher_status_bar.h"
 #include "list_box.h"
 #include "runtime_log.h"
@@ -35,6 +36,7 @@ void VMManagerShowProblem(
 // Show how far a copy has come, at once: the main loop, which would draw it,
 // is waiting for the copy.
 static void ShowCopyProgress(uint64_t done, uint64_t total) {
+  InitClockTrialTick();
   LauncherStatusBarUpdate("");
   DisplayBox* box = DisplayBeginBox();
   if (box == NULL) {

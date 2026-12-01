@@ -21,20 +21,21 @@ if(NOT YAX86_PICOCALC_DRAW_SCREEN MATCHES "^[01]$")
         "'${YAX86_PICOCALC_DRAW_SCREEN}'")
 endif()
 
-# The system clock, in kHz, or empty for the stock clock (125MHz on pico,
-# 150MHz on pico2). 250MHz is what the emulator needs to run faster than a real
-# PC/XT, and is what pico/bench reports at.
-set(YAX86_PICOCALC_SYS_CLK_KHZ "250000" CACHE STRING
-    "System clock in kHz, empty for stock")
-if(YAX86_PICOCALC_SYS_CLK_KHZ STREQUAL "")
-    set(sys_clk_khz 0)
-elseif(YAX86_PICOCALC_SYS_CLK_KHZ MATCHES "^[0-9]+$"
-       AND NOT YAX86_PICOCALC_SYS_CLK_KHZ GREATER 400000)
-    set(sys_clk_khz ${YAX86_PICOCALC_SYS_CLK_KHZ})
-else()
-    message(FATAL_ERROR
-        "YAX86_PICOCALC_SYS_CLK_KHZ must be empty or at most 400000, not "
-        "'${YAX86_PICOCALC_SYS_CLK_KHZ}'")
+# Optional build-time system clock override in kHz. Empty (the default) lets
+# yax86/yax86.cfg choose the clock at power on (defaulting to 250MHz); 0 runs
+# at the board's stock clock (125MHz on pico, 150MHz on pico2); any other value
+# up to 400000 forces that clock.
+set(YAX86_PICOCALC_SYS_CLK_KHZ "" CACHE STRING
+    "System clock override in kHz, empty for runtime setting, 0 for stock")
+if(NOT YAX86_PICOCALC_SYS_CLK_KHZ STREQUAL "")
+    if(YAX86_PICOCALC_SYS_CLK_KHZ MATCHES "^[0-9]+$"
+           AND NOT YAX86_PICOCALC_SYS_CLK_KHZ GREATER 400000)
+        set(sys_clk_khz_override ${YAX86_PICOCALC_SYS_CLK_KHZ})
+    else()
+        message(FATAL_ERROR
+            "YAX86_PICOCALC_SYS_CLK_KHZ must be empty or at most 400000, not "
+            "'${YAX86_PICOCALC_SYS_CLK_KHZ}'")
+    endif()
 endif()
 
 # =============================================================================
@@ -84,24 +85,12 @@ set(CMAKE_ASM_FLAGS_RELEASE "")
 # CPU's instruction handlers into deep frames.
 add_compile_definitions(PICO_STACK_SIZE=4096)
 
-# The flash's SPI divider is against clk_sys, so an overclock raises it with
-# the clock, keeping flash at or below its stock rate (62.5MHz on pico, 75MHz
-# on pico2), as in pico/bench. It goes in the second stage XIP setup, a target
-# of the SDK's own, which only add_compile_definitions() reaches; on the RP2350
-# PICO_EMBED_XIP_SETUP=1 is also required so the SDK embeds and runs boot2.
+# On the RP2350, embed and run boot2 so QMI enters QSPI continuous read mode
+# at the stock divider (2) rather than leaving the bootrom's fallback XIP
+# timing in place. The flash divider for raised clocks is updated in SRAM in
+# src/init.c right before clk_sys is raised, so 250MHz keeps full flash speed.
 if(YAX86_PICO_BOARD STREQUAL "pico2")
     add_compile_definitions(PICO_EMBED_XIP_SETUP=1)
-    if(sys_clk_khz GREATER 300000)
-        add_compile_definitions(PICO_FLASH_SPI_CLKDIV=6)
-    elseif(sys_clk_khz GREATER 150000)
-        add_compile_definitions(PICO_FLASH_SPI_CLKDIV=4)
-    endif()
-else()
-    if(sys_clk_khz GREATER 250000)
-        add_compile_definitions(PICO_FLASH_SPI_CLKDIV=6)
-    elseif(sys_clk_khz GREATER 125000)
-        add_compile_definitions(PICO_FLASH_SPI_CLKDIV=4)
-    endif()
 endif()
 
 
@@ -231,7 +220,6 @@ target_include_directories(yax86_picocalc PRIVATE
 
 target_compile_definitions(yax86_picocalc PRIVATE
     YAX86_PICOCALC_DRAW_SCREEN=${YAX86_PICOCALC_DRAW_SCREEN}
-    YAX86_PICOCALC_SYS_CLK_KHZ=${sys_clk_khz}
     # What pico_usb_reset gives a device it describes itself, and turns off for
     # one described by the application: picotool's reset interface, with the
     # Microsoft OS 2.0 descriptor Windows needs to use it without a driver, and
@@ -246,6 +234,10 @@ target_compile_definitions(yax86_picocalc PRIVATE
     PICO_STDIO_USB_ENABLE_TINYUSB_INIT=1
     PICO_STDIO_USB_ENABLE_IRQ_BACKGROUND_TASK=1
 )
+if(DEFINED sys_clk_khz_override)
+    target_compile_definitions(yax86_picocalc PRIVATE
+        YAX86_PICOCALC_SYS_CLK_KHZ=${sys_clk_khz_override})
+endif()
 
 # Place the emulator's hot path in SRAM, with the same header pico/bench
 # uses, so that the benchmark measures the placement this ships with.
