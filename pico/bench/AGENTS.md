@@ -120,7 +120,10 @@ Notes on the machinery:
   (`IOCalloutDevice`): the `tty.` one waits in `open()` for carrier detect.
   Because an RP2040 in BOOTSEL mode exposes a fixed bootrom USB serial rather
   than its flash unique ID, `serial.js` asks `picotool info -d` for its flash
-  ID when listing multiple boards.
+  ID when listing multiple boards. The macOS `ioreg` path has not yet been
+  tested on Mac hardware; when discovery finds no boards and no serial was
+  given, `waitForPort()` falls back to a single `/dev/cu.usbmodem*` (or
+  `/dev/ttyACM*`) node so single-board use keeps working.
 - A build directory reused across core roots keeps an object per root, CMake
   naming objects by absolute source path; `build.sh` spells the path out so
   `core_text` is always the core just built.

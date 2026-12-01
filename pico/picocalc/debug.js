@@ -14,7 +14,7 @@
 //   ./debug.js run SCRIPT [--timeout SECONDS]
 //
 // With more than one board connected, choose one with --serial or
-// YAX86_PICO_SERIAL. [--timeout SECONDS]
+// YAX86_PICO_SERIAL.
 //
 // The board takes a key at a time, as the PicoCalc's keyboard sends them, so
 // text to type is sent as the keys that type it: a character's own key, with

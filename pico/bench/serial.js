@@ -385,6 +385,19 @@ function formatNoPortError(serial, boards = []) {
   return message;
 }
 
+// Fallback scan of /dev for CDC nodes when USB metadata discovery finds
+// nothing (for instance, on an untested macOS ioreg layout).
+async function listDevPorts() {
+  try {
+    return (await fs.readdir('/dev'))
+      .filter((name) => name.startsWith(kPortPrefix))
+      .sort()
+      .map((name) => path.join('/dev', name));
+  } catch {
+    return [];
+  }
+}
+
 // Find a board's CDC port. Not hard-coded: the port re-enumerates after
 // every flash and after a watchdog reset, and can come back on a different
 // node than it left on.
@@ -392,12 +405,15 @@ function formatNoPortError(serial, boards = []) {
 // With serial given, waits for the board with that USB serial number (case-
 // insensitive). Without one, refuses if more than one Pico is connected,
 // listing each board's serial number and chip so the caller can choose one.
-async function waitForPort(options = {}) {
-  const {
-    serial = null,
-    timeoutMs = kPortWaitMs,
-    list = listBoards,
-  } = typeof options === 'number' ? {timeoutMs: options} : (options ?? {});
+// If discovery finds nothing and no serial was requested, falls back to a
+// single /dev/ttyACM* or /dev/cu.usbmodem* node so single-board use keeps
+// working even if USB metadata parsing fails.
+async function waitForPort({
+  serial = null,
+  timeoutMs = kPortWaitMs,
+  list = listBoards,
+  fallbackPorts = listDevPorts,
+} = {}) {
   const target = serial ? serial.toUpperCase() : null;
   const end = Date.now() + timeoutMs;
   let first = true;
@@ -423,11 +439,21 @@ async function waitForPort(options = {}) {
           formatMultipleBoardsError(populateBootselSerials(boards))
         );
       }
-      if (boards.length === 1 && boards[0].port !== null) {
-        if (!first) {
-          await delay(kPortSettleMs);
+      if (boards.length === 1) {
+        if (boards[0].port !== null) {
+          if (!first) {
+            await delay(kPortSettleMs);
+          }
+          return boards[0].port;
         }
-        return boards[0].port;
+      } else {
+        const ports = await fallbackPorts();
+        if (ports.length === 1) {
+          if (!first) {
+            await delay(kPortSettleMs);
+          }
+          return ports[0];
+        }
       }
     }
     first = false;
