@@ -11,9 +11,10 @@
 #   YAX86_PICOCALC_DRAW_SCREEN   0 to build an image that does not draw the
 #                                guest's screen, into *-no-draw, for measuring
 #                                what drawing costs. Defaults to 1.
-#   YAX86_PICOCALC_SYS_CLK_KHZ   The system clock. Defaults to 250000; empty
-#                                for the board's stock clock (125MHz on pico,
-#                                150MHz on pico2).
+#   YAX86_PICOCALC_SYS_CLK_KHZ   Optional system clock override in kHz. Empty
+#                                (the default) uses yax86/yax86.cfg at power on
+#                                (defaulting to 250MHz); 0 runs at the board's
+#                                stock clock (125MHz on pico, 150MHz on pico2).
 #
 # Flash and capture with pico/bench's run.js, which works for any image that
 # reports over USB serial and ends with a line saying "done":
@@ -29,7 +30,7 @@ if [ $# -ne 1 ]; then
 fi
 BOARD="$1"
 DRAW_SCREEN="${YAX86_PICOCALC_DRAW_SCREEN:-1}"
-SYS_CLK_KHZ="${YAX86_PICOCALC_SYS_CLK_KHZ-250000}"
+SYS_CLK_KHZ="${YAX86_PICOCALC_SYS_CLK_KHZ-}"
 case "$BOARD" in
     pico) BUILD_DIR="$(cd ../.. && pwd)/build-pico/picocalc" ;;
     pico2) BUILD_DIR="$(cd ../.. && pwd)/build-pico2/picocalc" ;;

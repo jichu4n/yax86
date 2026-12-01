@@ -5,6 +5,7 @@
 
 #include "core/platform.h"
 #include "fs.h"
+#include "pico/platform.h"
 #include "runtime_log.h"
 
 static const char kSettingsPath[] = "yax86/yax86.cfg";
@@ -15,6 +16,66 @@ static const char kFontKey[] = "font";
 static const char kDisplayTimeoutKey[] = "display_timeout";
 static const char kDisplayBrightnessKey[] = "display_brightness";
 static const char kKeyboardBrightnessKey[] = "keyboard_brightness";
+static const char kSystemClockKey[] = "system_clock_mhz";
+
+typedef struct SystemClockInfo {
+  uint32_t khz;
+  const char* name;
+  const char* label;
+} SystemClockInfo;
+
+static const SystemClockInfo kSystemClocks[kNumSystemClocks] = {
+    [kSystemClock250MHz] = {250000, "250", "250MHz"},
+    [kSystemClock300MHz] = {300000, "300", "300MHz"},
+    [kSystemClock360MHz] = {360000, "360", "360MHz"},
+};
+
+uint32_t SettingsSystemClockKHz(SystemClock clock) {
+  return clock < kNumSystemClocks ? kSystemClocks[clock].khz
+                                  : kSystemClocks[kSystemClockDefault].khz;
+}
+
+const char* SettingsSystemClockName(SystemClock clock) {
+  return clock < kNumSystemClocks ? kSystemClocks[clock].name
+                                  : kSystemClocks[kSystemClockDefault].name;
+}
+
+const char* SettingsSystemClockLabel(SystemClock clock) {
+  return clock < kNumSystemClocks ? kSystemClocks[clock].label
+                                  : kSystemClocks[kSystemClockDefault].label;
+}
+
+bool SettingsSystemClockFromName(const char* name, SystemClock* clock) {
+  for (uint8_t i = 0; i < kNumSystemClocks; ++i) {
+    if (strcmp(name, kSystemClocks[i].name) == 0) {
+      *clock = (SystemClock)i;
+      return true;
+    }
+  }
+  return false;
+}
+
+static bool TakeSystemClockOnly(
+    const char* key, const char* value, void* context,
+    char problem[kConfigFileProblemLength + 1]) {
+  (void)problem;
+  if (strcmp(key, kSystemClockKey) == 0) {
+    SystemClock parsed = kSystemClockDefault;
+    if (SettingsSystemClockFromName(value, &parsed)) {
+      *(SystemClock*)context = parsed;
+    }
+  }
+  return true;
+}
+
+// Kept out of line so its problem buffer is off core 0's stack before
+// DisplayStart() runs.
+__noinline SystemClock SettingsReadSystemClock(void) {
+  SystemClock clock = kSystemClockDefault;
+  char problem[kConfigFileProblemLength + 1];
+  ConfigFileRead(kSettingsPath, TakeSystemClockOnly, &clock, problem);
+  return clock;
+}
 
 static bool TakeSettingsPair(
     const char* key, const char* value, void* context,
@@ -103,6 +164,15 @@ static bool TakeSettingsPair(
     settings->has_keyboard_brightness = true;
     return true;
   }
+  if (strcmp(key, kSystemClockKey) == 0) {
+    if (!SettingsSystemClockFromName(value, &settings->system_clock)) {
+      snprintf(
+          problem, kConfigFileProblemLength + 1,
+          "system_clock_mhz is not 250, 300 or 360");
+      return false;
+    }
+    return true;
+  }
   // A key this firmware does not know, perhaps one a later firmware wrote,
   // is left for whatever reads it, rather than stopping the reading.
   SYSTEM_WARN("settings_key_ignored", Y_LOG_STRING("key", key));
@@ -120,6 +190,7 @@ static bool ReadFile(
   settings->keyboard_brightness = kSettingsDefaultKeyboardBrightness;
   settings->has_display_brightness = false;
   settings->has_keyboard_brightness = false;
+  settings->system_clock = kSystemClockDefault;
   const ConfigFileResult result =
       ConfigFileRead(kSettingsPath, TakeSettingsPair, settings, problem);
   if (result == kConfigFileMissing) {
@@ -213,4 +284,15 @@ bool SettingsSaveBrightness(
   };
   return ConfigFileUpdate(
       kSettingsPath, pairs, sizeof(pairs) / sizeof(pairs[0]), problem);
+}
+
+bool SettingsSaveSystemClock(
+    Settings* settings, SystemClock clock,
+    char problem[kConfigFileProblemLength + 1]) {
+  if (settings != NULL) {
+    settings->system_clock = clock;
+  }
+  const ConfigFileSetting setting = {
+      .key = kSystemClockKey, .value = SettingsSystemClockName(clock)};
+  return ConfigFileUpdate(kSettingsPath, &setting, 1, problem);
 }

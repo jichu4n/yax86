@@ -70,6 +70,7 @@ static StartNote __uninitialized_ram(g_start_note);
 // reboot - picotool's, or the power button's - never finds one left from
 // before.
 void LauncherLeaveStartNote(StartIntent intent, const char* name) {
+  InitPrepareForReboot();
   g_start_note.intent = intent;
   memcpy(g_start_note.name, name, sizeof(g_start_note.name));
   g_start_note.marker = kStartNoteMarker;
@@ -93,7 +94,8 @@ static bool TakeStartNote(StartNote* note) {
   return true;
 }
 
-// main.c's, which LauncherRun() is given: the card's VMs and settings.
+// main.c's, which LauncherRun() is given: init status, VMs and settings.
+static const InitStatus* g_init_status;
 static VMList* g_vms;
 static Settings* g_settings;
 // Why the launcher menu closed.
@@ -233,6 +235,11 @@ static __noinline StartResult Start(uint8_t* copy_buffer, VMConfig* vm) {
   const bool is_counting = !was_noted &&
                            g_settings->boot_delay != kSettingsBootDelayNever &&
                            g_settings->boot_delay > 0 && g_vms->num_vms > 0;
+  if (were_settings_read && g_init_status->clock_revert != kClockRevertNone) {
+    char message[kTextColumns + 1];
+    InitFormatClockRevert(g_init_status, message, sizeof(message));
+    StatusBarSetProblem(message);
+  }
   OpenMenu(
       copy_buffer, selected,
       is_counting ? (uint32_t)g_settings->boot_delay * kMillisecondsPerSecond
@@ -312,7 +319,9 @@ static void DrawScreen(void) {
 }
 
 bool LauncherRun(
-    VMList* vms, Settings* settings, uint8_t* copy_buffer, VMConfig* vm) {
+    const InitStatus* init_status, VMList* vms, Settings* settings,
+    uint8_t* copy_buffer, VMConfig* vm) {
+  g_init_status = init_status;
   g_vms = vms;
   g_settings = settings;
   switch (Start(copy_buffer, vm)) {
@@ -328,6 +337,7 @@ bool LauncherRun(
   }
   absolute_time_t next_status_at = get_absolute_time();
   for (;;) {
+    InitClockTrialTick();
     PollCommand();
     const bool was_display_on = DisplayPowerIsOn();
     SouthbridgeKeyEvent key;

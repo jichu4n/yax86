@@ -781,6 +781,11 @@ static bool InitVM(void) {
   FloppyAttach(&g_platform.fdc);
   HardDiskAttach(&g_platform.hdc);
   g_is_vm_up = true;
+  if (g_init_status->clock_revert != kClockRevertNone) {
+    char message[kTextColumns + 1];
+    InitFormatClockRevert(g_init_status, message, sizeof(message));
+    EmulatorStatusBarPostMessage(message);
+  }
   if (RequestedRAMSize() > g_guest_ram_size) {
     char message[kTextColumns + 1];
     snprintf(
@@ -1361,6 +1366,7 @@ static void RunVM(bool is_vm_ready) {
   ResetMaxSpeedWindow();
 
   for (;;) {
+    InitClockTrialTick();
     AnnounceToNewHost();
 
     const uint64_t iter_start_us = time_us_64();
