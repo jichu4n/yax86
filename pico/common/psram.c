@@ -18,10 +18,7 @@ enum {
   kPsramPinMOSI = 2,
   kPsramPinMISO = 3,
 
-  // The serial clock. The chip is rated to 133MHz, but the board is not:
-  // 83MHz and 125MHz read back wrong, and 62.5MHz is what the system clocks
-  // the PicoCalc runs at - 125MHz and 250MHz - divide to evenly.
-  kPsramSerialHz = 62500000,
+  // The state machine clocks one bit every two cycles.
   kPsramCyclesPerBit = 2,
 
   kPsramCommandFastRead = 0x0B,
@@ -31,8 +28,9 @@ enum {
   kPsramKnownGoodDie = 0x5D,
 
   // The most a transfer moves with chip select held low. The chip must see
-  // it raised within 8us, so that it can refresh, and 32 bytes at 62.5MHz is
-  // 4.8us with the command - where 64 would be 8.8.
+  // it raised within 8us, so that it can refresh, and 32 bytes with the
+  // command is 5.0us at 60MHz, 4.8us at 62.5MHz and 4.0us at 75MHz - where
+  // 64 would exceed 8us at 60 and 62.5MHz and leave little margin at 75MHz.
   kPsramBurstBytes = 32,
 
   // How long a transfer may take before it is given up, many times what one
@@ -51,8 +49,36 @@ static uint g_sm;
 static uint g_offset;
 static PsramStats g_stats;
 
+// Validated serial clock rates, fastest first. The chip is rated to 133MHz,
+// but the board delays its output 12-16ns and each bit is sampled one rising
+// edge late (1.5 periods, 20-25ns). At 60-75MHz that sample point lands a few
+// nanoseconds inside both ends of the bit; outside that band, 83MHz and
+// 125MHz read back wrong, and 31.25MHz flipped one bit in 128KB.
+static const uint32_t kPsramSerialRatesHz[] = {
+    75000000,
+    62500000,
+    60000000,
+};
+
 static const uint32_t kPsramTestAddresses[kPsramNumTestBlocks] = {
     0, kPsramSize / 2 - kPsramTestBytes / 2, kPsramSize - kPsramTestBytes};
+
+// Pick the fastest validated serial clock the system clock divides to evenly.
+static bool PsramSelectClock(
+    uint32_t sys_hz, uint32_t* serial_hz, uint32_t* divider) {
+  for (size_t i = 0;
+       i < sizeof(kPsramSerialRatesHz) / sizeof(kPsramSerialRatesHz[0]); ++i) {
+    const uint32_t cycles_per_bit_at_rate =
+        kPsramCyclesPerBit * kPsramSerialRatesHz[i];
+    if (sys_hz >= cycles_per_bit_at_rate &&
+        sys_hz % cycles_per_bit_at_rate == 0) {
+      *serial_hz = kPsramSerialRatesHz[i];
+      *divider = sys_hz / cycles_per_bit_at_rate;
+      return true;
+    }
+  }
+  return false;
+}
 
 const char* PsramStateName(PsramState state) {
   switch (state) {
@@ -273,18 +299,19 @@ bool PsramInit(bool should_skip) {
     return false;
   }
   const uint32_t sys_hz = clock_get_hz(clk_sys);
-  const uint32_t cycles_per_bit_at_rate = kPsramCyclesPerBit * kPsramSerialHz;
-  if (sys_hz % cycles_per_bit_at_rate != 0) {
+  uint32_t serial_hz = 0;
+  uint32_t divider = 0;
+  if (!PsramSelectClock(sys_hz, &serial_hz, &divider)) {
     g_stats.state = kPsramUnsupportedClock;
     return false;
   }
-  g_stats.serial_hz = kPsramSerialHz;
+  g_stats.serial_hz = serial_hz;
 
   gpio_init(kPsramPinCS);
   gpio_set_dir(kPsramPinCS, GPIO_OUT);
   gpio_put(kPsramPinCS, 1);
   busy_wait_us(kPsramPowerUpUs);
-  PsramInitSerial(sys_hz / cycles_per_bit_at_rate);
+  PsramInitSerial(divider);
 
   // The ID follows the address with no dummy cycles, so the nine cycles a
   // read skips take its first byte, the manufacturer's, and leave the known

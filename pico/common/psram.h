@@ -21,7 +21,7 @@ typedef enum PsramState {
   kPsramOff,
   // Answered and kept what was written to it.
   kPsramOk,
-  // The system clock does not divide to the serial clock.
+  // The system clock does not divide evenly to a validated serial clock.
   kPsramUnsupportedClock,
   // The ID read back was not the chip's.
   kPsramNoChip,

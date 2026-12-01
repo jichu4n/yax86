@@ -786,31 +786,44 @@ PICO_SDK_PATH=/usr/share/pico-sdk ./pico/picocalc/build.sh pico2
   `0x5D`. It holds the guest RAM SRAM does not - see "Paging guest RAM".
   The report's `psram` group has its state, the self-test's times and what
   has moved.
-- **The serial clock is 62.5MHz**, from 250MHz or 125MHz divided evenly; any
-  other system clock leaves it off as `unsupported_clock`. 83MHz and 125MHz
-  read back wrong.
+- **The serial clock is the fastest validated rate the system clock divides to
+  evenly: 75MHz, 62.5MHz or 60MHz** (150 and 300MHz give 75MHz; 125, 250 and
+  375MHz give 62.5MHz; 240 and 360MHz give 60MHz); any other system clock
+  leaves it off as `unsupported_clock`. 83MHz and 125MHz read back wrong.
+  75MHz (at 300MHz on both boards and 150MHz stock on the Pico 2) and 60MHz
+  (at 360MHz on both boards) passed the self-test, two full-8MB write/readback
+  passes (16MB each, zero mismatches), `dos-boot` and `workloads/bench.txt` on
+  both a Pico and a Pico 2.
 - **Each bit is taken one rising edge late**: the board delays the chip's
-  output 12-16ns past the falling edge it changes on, which at 62.5MHz is
-  after the next rising edge, 8ns on. So a read clocks nine cycles before the
-  first bit it keeps - Fast Read's eight dummy cycles and one more - with the
-  input synchronizer bypassed, which would add two more cycles. At 31.25MHz
-  the bit is valid at its own edge, but only just: one in 128KB flipped.
+  output 12-16ns past the falling edge it changes on, which at 60-75MHz is
+  after the next rising edge (6.7-8.3ns on). So a read clocks nine cycles
+  before the first bit it keeps (Fast Read's eight dummy cycles and one more),
+  with the input synchronizer bypassed, which would add two more cycles. At
+  31.25MHz the bit is valid at its own edge, but only just: one in 128KB
+  flipped.
 - **The state machine moves whole words**, header and data, so the output
   shift register is empty between transactions: a part word left over is
   taken for the next header, desynchronizing every transaction after it.
   Memory's little-endian words are swapped on the way through. Words are
-  what let the CPU keep up with the wire without DMA - a 512-byte block reads
-  in 94us and writes in 83us, against 76us and 74us on the wire. Shifting a
-  byte at a time and realigning it in software took 120us.
+  what let the CPU keep up with the wire without DMA - shifting a byte at a
+  time and realigning it in software took 120us for 512 bytes at 62.5MHz
+  (against 76us read and 74us write on the wire). 512-byte self-test times:
+
+  | serial clock (sys_clk) | Pico read / write | Pico 2 read / write |
+  | --- | --- | --- |
+  | 75MHz (300MHz) | 81 / 71us | 72 / 65us |
+  | 62.5MHz (250MHz) | 94 / 83us | 86 / 78us |
+  | 60MHz (360MHz) | 94 / 85us | 87 / 80us |
 - **Interrupts are off for each burst.** One taken part way through holds
   chip select low past 8us while the state machine stalls on its FIFO: with
   them on, writing 2MB of noise and reading it back found 66 bad words and
   ran a transfer past its timeout, USB's interrupt the likely one. With them
-  off, two runs of 4MB each found none. A burst is about 5us, which is the
+  off, two runs of 4MB each found none. A burst is at most 5us, which is the
   most an interrupt waits.
-- **A transfer holds chip select at most 32 bytes**, 4.8us with the command:
-  the chip must see it raised within 8us to refresh itself. Bursts are
-  aligned to 32 bytes, so none crosses the chip's 1KB pages.
+- **A transfer holds chip select at most 32 bytes**, 4.0us at 75MHz, 4.8us at
+  62.5MHz and 5.0us at 60MHz with the command: the chip must see it raised
+  within 8us to refresh itself. Bursts are aligned to 32 bytes, so none
+  crosses the chip's 1KB pages.
 - **Every wait is bounded**, 100us a transfer; a timeout restarts the state
   machine and turns the PSRAM off as `timed_out`. Bringing it up is the
   overclock's pattern besides, with the watchdog armed and a marker in RAM
