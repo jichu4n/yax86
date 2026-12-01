@@ -492,8 +492,8 @@ PICO_SDK_PATH=/usr/share/pico-sdk ./pico/picocalc/build.sh pico2
   `settings_problem`.
 - **At power on, with a card, the menu lists its VMs**, before the VM
   exists, then a separator line, Manage VMs - see below - USB mass storage -
-  see "The USB device" - and Settings (which holds Font, Display timeout, Boot
-  delay and System clock). The countdown runs on the list's bottom edge until a key is
+  see "The USB device" - and Settings (which holds System clock, Font, Display
+  timeout and Boot delay). The countdown runs on the list's bottom edge until a key is
   pressed, then the default starts; Boot delay's `Start at once` (0) skips the
   list from the next power on, with Power off in a VM's menu bringing it back,
   and `Never` shows the list with no countdown, as after Power off.
@@ -1125,8 +1125,8 @@ PICO_SDK_PATH=/usr/share/pico-sdk ./pico/picocalc/build.sh pico2
     browser, Status, and the questions before Reset and Power off. Then,
     powered off to the list: the list itself, Manage VMs, a VM's page, the
     New VM form and a drive's, the video adapter's and the memory's choices on
-    it, USB mass storage, Settings, Font, Display timeout, Boot delay and
-    System clock.
+    it, USB mass storage, Settings, System clock, Font, Display timeout and
+    Boot delay.
   - It only looks and backs out, with Esc or Cancel, so the card is as it
     was. Pages reached only by acting, such as copying or exporting, need a
     VM or an image made for the test, and deleted after.

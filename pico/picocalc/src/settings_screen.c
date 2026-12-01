@@ -12,18 +12,18 @@
 #include "system_clock_screen.h"
 
 typedef enum SettingsItem {
-  kSettingsItemFont = 0,
+  kSettingsItemSystemClock = 0,
+  kSettingsItemFont,
   kSettingsItemDisplayTimeout,
   kSettingsItemBootDelay,
-  kSettingsItemSystemClock,
   kNumSettingsItems,
 } SettingsItem;
 
 static const BoxItem kSettingsItems[kNumSettingsItems] = {
+    [kSettingsItemSystemClock] = {"System clock", true},
     [kSettingsItemFont] = {"Font", true},
     [kSettingsItemDisplayTimeout] = {"Display timeout", true},
     [kSettingsItemBootDelay] = {"Boot delay", true},
-    [kSettingsItemSystemClock] = {"System clock", true},
 };
 
 extern const Screen kSettingsScreen;
@@ -42,15 +42,15 @@ static ScreenResult OnKey(SouthbridgeKeyEvent event) {
   switch (ListBoxHandleKeyEvent(&g_list_box, event, kNumSettingsItems)) {
     case kListBoxActionSelect:
       switch ((SettingsItem)g_list_box.selected) {
+        case kSettingsItemFont:
+          return FontScreenOpen(g_settings);
         case kSettingsItemDisplayTimeout:
           return DisplayTimeoutScreenOpen(g_settings);
         case kSettingsItemBootDelay:
           return BootDelayScreenOpen(g_settings);
         case kSettingsItemSystemClock:
-          return SystemClockScreenOpen(g_settings);
-        case kSettingsItemFont:
         default:
-          return FontScreenOpen(g_settings);
+          return SystemClockScreenOpen(g_settings);
       }
     case kListBoxActionBack:
       return ScreenBack();
