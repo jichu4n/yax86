@@ -1,4 +1,5 @@
 #include <SDL3/SDL.h>
+#include <stdint.h>
 #include <stdio.h>
 #include <string.h>
 #include <strings.h>
@@ -68,14 +69,25 @@ enum {
 
   // Wall-clock window over which --speed max measures sustained throughput.
   kMaxSpeedWindowNs = kNanosecondsPerSecond / 4,
+  // Default upper cap for --speed max: 16x 4.77MHz (~76MHz), matching the
+  // fastest fixed preset.
+  kMaxSpeedDefaultCapCyclesPerPITTick = 16 * Y_PLATFORM_CYCLES_PER_PIT_TICK,
+  // Target host utilization (80%) and window step-down threshold (85%) for
+  // --speed max. The 5% deadband avoids oscillating on small timing jitter
+  // while leaving headroom for rendering.
+  kMaxSpeedTargetUtilizationPercent = 80,
+  kMaxSpeedStepDownUtilizationPercent = 85,
   // Batches averaging more than this many CPU cycles per retired instruction
-  // are dominated by HLT waits or bulk REP runs, so --speed max holds its
-  // current ratio across them.
+  // are dominated by HLT waits or bulk REP runs, so --speed max excludes them
+  // from throughput window measurements (per-frame overruns still step down
+  // immediately regardless of instruction mix).
   kMaxCyclesPerBusyInstruction = 64,
 };
 
-// Whether --speed max is active, and its controller window state.
+// Whether --speed max is active, its configured upper cap, and its throughput
+// window state.
 static bool g_is_max_speed = false;
+static uint32_t g_max_speed_cap = kMaxSpeedDefaultCapCyclesPerPITTick;
 static uint64_t g_max_speed_window_wall_ns = 0;
 static uint64_t g_max_speed_window_busy_ns = 0;
 static uint64_t g_max_speed_window_cycles = 0;
@@ -105,31 +117,60 @@ static void MainSetPCSpeakerFrequency(
   AudioSetFrequency(frequency_hz);
 }
 
+static void MainResetMaxSpeedWindow(void) {
+  g_max_speed_window_wall_ns = 0;
+  g_max_speed_window_busy_ns = 0;
+  g_max_speed_window_cycles = 0;
+}
+
+static void MainSetMaxSpeedRatio(
+    uint32_t new_ratio, const char* reason, uint32_t measured_ratio) {
+  if (new_ratio < Y_PLATFORM_CYCLES_PER_PIT_TICK) {
+    new_ratio = Y_PLATFORM_CYCLES_PER_PIT_TICK;
+  } else if (new_ratio > g_max_speed_cap) {
+    new_ratio = g_max_speed_cap;
+  }
+  const uint32_t old_ratio = g_platform.cycles_per_pit_tick;
+  if (new_ratio == old_ratio) {
+    return;
+  }
+  YPlatformSetCyclesPerPITTick(&g_platform, new_ratio);
+  APP_DEBUG(
+      "speed_ratio_changed", Y_LOG_UINT("old", old_ratio),
+      Y_LOG_UINT("new", g_platform.cycles_per_pit_tick),
+      Y_LOG_UINT("measured", measured_ratio), Y_LOG_STRING("reason", reason));
+}
+
 // Adjust cycles_per_pit_tick under --speed max from recent non-idle throughput,
-// leaving headroom for rendering and capping at
-// Y_PLATFORM_MAX_CYCLES_PER_PIT_TICK (64x 4.77MHz).
+// leaving headroom for rendering and capping at g_max_speed_cap (16x by
+// default). Stepping up jumps directly to the measured target in one window;
+// on a desktop that is harmless because the per-frame overrun check catches
+// any overshoot on the very next frame, regardless of instruction mix.
 static void MainUpdateMaxSpeed(
-    uint64_t wall_ns, uint64_t busy_ns, uint32_t active_cycles,
-    uint64_t run_instructions) {
-  if (active_cycles == 0 || busy_ns == 0 ||
-      run_instructions * kMaxCyclesPerBusyInstruction < active_cycles) {
+    uint64_t wall_ns, uint64_t busy_ns, uint32_t run_cycles,
+    uint32_t active_cycles, uint64_t run_instructions) {
+  if (active_cycles == 0 || busy_ns == 0) {
     return;
   }
   const uint32_t current = g_platform.cycles_per_pit_tick;
-  // If a single frame took longer to emulate than its wall-clock slice, step
-  // down immediately so guest time does not fall behind.
+  // Step down immediately whenever a frame's emulation time exceeds its
+  // wall-clock slice, regardless of instruction mix (so REP-heavy or slow
+  // frames react before guest time falls behind).
   if (busy_ns > wall_ns && current > Y_PLATFORM_CYCLES_PER_PIT_TICK) {
-    uint32_t reduced = (uint32_t)((uint64_t)current * wall_ns / busy_ns);
+    const uint32_t measured = (uint32_t)((uint64_t)current * wall_ns / busy_ns);
+    uint32_t reduced = measured * kMaxSpeedTargetUtilizationPercent / 100;
     if (reduced >= current) {
       reduced = current - 1;
     }
-    if (reduced < Y_PLATFORM_CYCLES_PER_PIT_TICK) {
-      reduced = Y_PLATFORM_CYCLES_PER_PIT_TICK;
-    }
-    YPlatformSetCyclesPerPITTick(&g_platform, reduced);
-    g_max_speed_window_wall_ns = 0;
-    g_max_speed_window_busy_ns = 0;
-    g_max_speed_window_cycles = 0;
+    MainSetMaxSpeedRatio(reduced, "overrun", measured);
+    MainResetMaxSpeedWindow();
+    return;
+  }
+  // Ignore mostly-idle frames (where idle-skip sync overhead dominates busy_ns)
+  // and HLT/bulk-REP frames whose cycle rate does not reflect sustained CPU
+  // execution.
+  if (active_cycles < run_cycles / 2 ||
+      run_instructions * kMaxCyclesPerBusyInstruction < active_cycles) {
     return;
   }
   g_max_speed_window_wall_ns += wall_ns;
@@ -144,18 +185,24 @@ static void MainUpdateMaxSpeed(
       (double)g_max_speed_window_cycles * Y_PLATFORM_CYCLES_PER_PIT_TICK *
       kNanosecondsPerSecond /
       ((double)g_max_speed_window_busy_ns * Y_PLATFORM_CPU_CYCLES_PER_SECOND);
-  const double target_double = measured_ratio * 0.80;
-  uint32_t target = target_double >= Y_PLATFORM_MAX_CYCLES_PER_PIT_TICK
-                        ? Y_PLATFORM_MAX_CYCLES_PER_PIT_TICK
-                    : target_double <= Y_PLATFORM_CYCLES_PER_PIT_TICK
-                        ? Y_PLATFORM_CYCLES_PER_PIT_TICK
-                        : (uint32_t)target_double;
-  if (target != current) {
-    YPlatformSetCyclesPerPITTick(&g_platform, target);
+  const double target_double =
+      measured_ratio * kMaxSpeedTargetUtilizationPercent / 100.0;
+  const uint32_t target = target_double >= g_max_speed_cap ? g_max_speed_cap
+                          : target_double <= Y_PLATFORM_CYCLES_PER_PIT_TICK
+                              ? Y_PLATFORM_CYCLES_PER_PIT_TICK
+                              : (uint32_t)target_double;
+  const uint32_t measured_uint = measured_ratio >= (double)UINT32_MAX
+                                     ? UINT32_MAX
+                                     : (uint32_t)measured_ratio;
+  if (target > current) {
+    MainSetMaxSpeedRatio(target, "throughput", measured_uint);
+  } else if (
+      target < current &&
+      g_max_speed_window_busy_ns * 100 >
+          g_max_speed_window_wall_ns * kMaxSpeedStepDownUtilizationPercent) {
+    MainSetMaxSpeedRatio(target, "utilization", measured_uint);
   }
-  g_max_speed_window_wall_ns = 0;
-  g_max_speed_window_busy_ns = 0;
-  g_max_speed_window_cycles = 0;
+  MainResetMaxSpeedWindow();
 }
 
 void MainTick(void) {
@@ -244,7 +291,8 @@ void MainTick(void) {
         run_cycles > skipped_cycles ? run_cycles - skipped_cycles : 0;
     const uint64_t run_instructions =
         YCPUNumInstructionsRetired(&g_platform.cpu) - run_start_instructions;
-    MainUpdateMaxSpeed(elapsed_ns, run_ns, active_cycles, run_instructions);
+    MainUpdateMaxSpeed(
+        elapsed_ns, run_ns, run_cycles, active_cycles, run_instructions);
   }
 
   // 3. Render
@@ -263,20 +311,40 @@ static const struct {
     {"1x", 1}, {"2x", 2}, {"4x", 4}, {"8x", 8}, {"16x", 16},
 };
 
-static bool MainParseSpeed(
-    const char* value, uint32_t* cycles_per_pit_tick, bool* is_max_speed) {
-  if (strcasecmp(value, "max") == 0) {
-    *cycles_per_pit_tick = Y_PLATFORM_CYCLES_PER_PIT_TICK;
-    *is_max_speed = true;
-    return true;
-  }
+static bool MainParseFixedSpeed(
+    const char* value, uint32_t* cycles_per_pit_tick) {
   for (size_t i = 0; i < sizeof(kSpeeds) / sizeof(kSpeeds[0]); ++i) {
     if (strcasecmp(value, kSpeeds[i].name) == 0) {
       *cycles_per_pit_tick =
           kSpeeds[i].multiplier * Y_PLATFORM_CYCLES_PER_PIT_TICK;
-      *is_max_speed = false;
       return true;
     }
+  }
+  return false;
+}
+
+static bool MainParseSpeed(
+    const char* value, uint32_t* cycles_per_pit_tick, bool* is_max_speed,
+    uint32_t* max_speed_cap) {
+  if (strcasecmp(value, "max") == 0) {
+    *cycles_per_pit_tick = Y_PLATFORM_CYCLES_PER_PIT_TICK;
+    *is_max_speed = true;
+    *max_speed_cap = kMaxSpeedDefaultCapCyclesPerPITTick;
+    return true;
+  }
+  if (strncasecmp(value, "max:", 4) == 0) {
+    uint32_t cap = 0;
+    if (!MainParseFixedSpeed(value + 4, &cap)) {
+      return false;
+    }
+    *cycles_per_pit_tick = Y_PLATFORM_CYCLES_PER_PIT_TICK;
+    *is_max_speed = true;
+    *max_speed_cap = cap;
+    return true;
+  }
+  if (MainParseFixedSpeed(value, cycles_per_pit_tick)) {
+    *is_max_speed = false;
+    return true;
   }
   return false;
 }
@@ -285,8 +353,8 @@ static void MainPrintUsage(const char* program_name) {
   fprintf(
       stderr,
       "Usage: %s [floppy image] [--fd-type 360k|720k|1.2m|1.44m (default: "
-      "360k)] [--speed 1x|2x|4x|8x|16x|max (default: 1x)] [--mda|--cga] "
-      "[--hdd [image]] [--no-hdd]\n",
+      "360k)] [--speed 1x|2x|4x|8x|16x|max[:cap] (default: 1x, max cap: "
+      "16x)] [--mda|--cga] [--hdd [image]] [--no-hdd]\n",
       program_name);
 }
 
@@ -323,7 +391,8 @@ int main(int argc, char* argv[]) {
       }
     } else if (strcmp(argv[i], "--speed") == 0 && i + 1 < argc) {
       const char* value = argv[++i];
-      if (!MainParseSpeed(value, &cycles_per_pit_tick, &g_is_max_speed)) {
+      if (!MainParseSpeed(
+              value, &cycles_per_pit_tick, &g_is_max_speed, &g_max_speed_cap)) {
         APP_ERROR("invalid_speed", Y_LOG_STRING("speed", value));
         MainPrintUsage(argv[0]);
         return 1;
@@ -392,7 +461,11 @@ int main(int argc, char* argv[]) {
 
   APP_DEBUG(
       "started", Y_LOG_UINT("memory_kb", config->direct_memory_size / 1024),
-      Y_LOG_UINT("cycles_per_pit_tick", g_platform.cycles_per_pit_tick));
+      Y_LOG_UINT("cycles_per_pit_tick", g_platform.cycles_per_pit_tick),
+      Y_LOG_BOOL("max_speed", g_is_max_speed),
+      Y_LOG_UINT(
+          "max_cycles_per_pit_tick",
+          g_is_max_speed ? g_max_speed_cap : g_platform.cycles_per_pit_tick));
 
   // Mount the boot floppy. Without one the BIOS still runs, so a failure here
   // is reported but not fatal.
