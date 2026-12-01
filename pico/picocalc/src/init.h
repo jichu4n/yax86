@@ -18,11 +18,9 @@
 #include <stddef.h>
 #include <stdint.h>
 
-// What became of the request to raise the system clock.
+// What became of raising the system clock.
 typedef enum OverclockResult {
-  // Built for the stock clock, so none was asked for.
-  kOverclockNotRequested = 0,
-  kOverclockApplied,
+  kOverclockApplied = 0,
   // The PLL cannot make the clock asked for, so the stock one stays.
   kOverclockPLLCannot,
   // The last start hung raising it, so this one runs at the stock clock.

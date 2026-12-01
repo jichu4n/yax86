@@ -73,11 +73,7 @@ static void OnDraw(DisplayBox* box) {
       (unsigned long)(clock_get_hz(clk_sys) / MHZ));
   const char* const lines[] = {
       running,
-#ifdef YAX86_PICOCALC_SYS_CLK_KHZ
-      "Fixed at build time.",
-#else
       "Takes effect at next power on.",
-#endif
   };
   BoxItem items[kNumSystemClocks];
   for (uint8_t i = 0; i < kNumSystemClocks; ++i) {

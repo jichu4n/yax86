@@ -84,11 +84,6 @@ PICO_SDK_PATH=/usr/share/pico-sdk ./pico/picocalc/build.sh pico2
   not draw the guest's screen, into `build-pico/picocalc-no-draw` (or
   `build-pico2/picocalc-no-draw` for `pico2`), which is how drawing's cost
   is measured.
-- `YAX86_PICOCALC_SYS_CLK_KHZ` optionally overrides the system clock at build
-  time (empty by default, letting `yax86/yax86.cfg`'s `system_clock_mhz`
-  choose 250, 300 or 360MHz at power on, defaulting to 250MHz); `0` runs at
-  the board's stock clock (125MHz on `pico`, 150MHz on `pico2`), and past
-  400000 is refused.
 - **The Pico is powered by its USB cable**: a crashed board needs the cable
   replugged, not the PicoCalc's power button. The PicoCalc's own power must be
   on for the keyboard controller and SD card.
