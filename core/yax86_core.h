@@ -4199,12 +4199,46 @@ YCPUReadImmediate(const YCPUInstructionContext* ctx) {
 // Helpers - instructions_helpers.h
 // ============================================================================
 
-// Set common CPU flags after an instruction. This includes:
-// - Zero flag (ZF)
-// - Sign flag (SF)
-// - Parity Flag (PF)
-Y_MODULE_PRIVATE void YCPUSetCommonFlagsAfterInstruction(
-    const YCPUInstructionContext* ctx, uint32_t result);
+// Set common CPU flags (ZF, SF, PF) after an instruction.
+Y_MODULE_PRIVATE void YCPUSetCommonFlags(
+    YCPUState* cpu, YCPUWidth width, uint32_t result);
+
+// Set CPU flags after a boolean instruction (AND, OR, XOR, TEST): ZF, SF, PF
+// from result, CF and OF cleared.
+Y_MODULE_PRIVATE void YCPUSetFlagsAfterBoolean(
+    YCPUState* cpu, YCPUWidth width, uint32_t result);
+
+// Set CPU flags after an ADD or ADC instruction (ZF, SF, PF, AF, OF, CF).
+Y_MODULE_PRIVATE void YCPUSetFlagsAfterAdd(
+    YCPUState* cpu, YCPUWidth width, uint32_t op1, uint32_t op2,
+    uint32_t result);
+
+// Set CPU flags after an INC instruction (ZF, SF, PF, AF, OF; preserves CF).
+Y_MODULE_PRIVATE void YCPUSetFlagsAfterInc(
+    YCPUState* cpu, YCPUWidth width, uint32_t op1, uint32_t result);
+
+// Set CPU flags after a SUB, SBB, CMP, or NEG instruction (ZF, SF, PF, AF, OF,
+// CF).
+Y_MODULE_PRIVATE void YCPUSetFlagsAfterSub(
+    YCPUState* cpu, YCPUWidth width, uint32_t op1, uint32_t op2,
+    uint32_t result);
+
+// Set CPU flags after a DEC instruction (ZF, SF, PF, AF, OF; preserves CF).
+Y_MODULE_PRIVATE void YCPUSetFlagsAfterDec(
+    YCPUState* cpu, YCPUWidth width, uint32_t op1, uint32_t result);
+
+// Set CPU flags after a shift instruction (SHL, SHR, SAR): ZF, SF, PF, CF, OF.
+Y_MODULE_PRIVATE void YCPUSetFlagsAfterShift(
+    YCPUState* cpu, YCPUWidth width, uint32_t result, bool carry,
+    bool overflow);
+
+// Set carry and overflow flags (ROL, ROR, RCL, RCR, MUL, IMUL).
+Y_MODULE_PRIVATE void YCPUSetCarryAndOverflowFlags(
+    YCPUState* cpu, bool carry, bool overflow);
+
+// Replace all six arithmetic flags (CF, PF, AF, ZF, SF, OF) with a constant
+// combination of flag bits (SETMO, AAM divide by zero).
+Y_MODULE_PRIVATE void YCPUSetArithmeticFlags(YCPUState* cpu, uint16_t flags);
 
 // Apply the bits that are not flags to a value on its way into the flags
 // register. POPF, IRET and SAHF all load flags from somewhere the guest
@@ -4350,11 +4384,6 @@ YCPUExecuteIncRegister(const YCPUInstructionContext* ctx);
 // Subtraction instructions - instructions_sub.c
 // ============================================================================
 
-// Set CPU flags after a SUB, SBB, CMP, or NEG instruction.
-Y_MODULE_PRIVATE void YCPUSetFlagsAfterSub(
-    const YCPUInstructionContext* ctx, uint32_t op1, uint32_t op2,
-    uint32_t result, bool did_borrow);
-
 // Common logic for SUB instructions
 Y_MODULE_PRIVATE YCPUInstructionResult YCPUExecuteSub(
     const YCPUInstructionContext* ctx, YCPUOperand* dest,
@@ -4434,8 +4463,6 @@ YCPUExecuteCmpImmediateToALOrAX(const YCPUInstructionContext* ctx);
 // Boolean instructions - instructions_bool.c
 // ============================================================================
 
-Y_MODULE_PRIVATE void YCPUSetFlagsAfterBooleanInstruction(
-    const YCPUInstructionContext* ctx, uint32_t result);
 // Common logic for AND instructions.
 Y_MODULE_PRIVATE YCPUInstructionResult YCPUExecuteBooleanAnd(
     const YCPUInstructionContext* ctx, YCPUOperand* dest,
@@ -4758,25 +4785,188 @@ YCPUExecuteGroup5Instruction(const YCPUInstructionContext* ctx);
 #include "types.h"
 #endif  // YAX86_IMPLEMENTATION
 
-// Set common CPU flags after an instruction. This includes:
-// - Zero flag (ZF)
-// - Sign flag (SF)
-// - Parity Flag (PF)
-Y_MODULE_PRIVATE Y_HOT void YCPUSetCommonFlagsAfterInstruction(
-    const YCPUInstructionContext* ctx, uint32_t result) {
-  YCPUWidth width = ctx->metadata->width;
-  result &= YCPUMaxValue[width];
-  // Zero flag (ZF)
-  YCPUSetFlag(ctx->cpu, Y_CPU_ZF, result == 0);
-  // Sign flag (SF)
-  YCPUSetFlag(ctx->cpu, Y_CPU_SF, result & YCPUSignBit[width]);
-  // Parity flag (PF)
-  // Set if the number of set bits in the least significant byte is even
-  uint8_t parity = result & 0xFF;  // Check only the low byte for parity
-  parity ^= parity >> 4;
-  parity ^= parity >> 2;
-  parity ^= parity >> 1;
-  YCPUSetFlag(ctx->cpu, Y_CPU_PF, (parity & 1) == 0);
+enum {
+  // Bit positions within the FLAGS register, derived from YCPUFlag so they
+  // cannot drift from cpu/public.h. Multiplying (x >> 31) by Y_CPU_SF or
+  // Y_CPU_OF instead causes GCC on Cortex-M0+ to lower to asrs/movs/lsls/ands
+  // rather than lsrs/lsls (+212 bytes of core .text, 0.24% slower).
+  Y_CPU_CF_BIT = (Y_CPU_CF & 0xAAAA ? 1 : 0) | (Y_CPU_CF & 0xCCCC ? 2 : 0) |
+      (Y_CPU_CF & 0xF0F0 ? 4 : 0) | (Y_CPU_CF & 0xFF00 ? 8 : 0),
+  Y_CPU_ZF_BIT = (Y_CPU_ZF & 0xAAAA ? 1 : 0) | (Y_CPU_ZF & 0xCCCC ? 2 : 0) |
+      (Y_CPU_ZF & 0xF0F0 ? 4 : 0) | (Y_CPU_ZF & 0xFF00 ? 8 : 0),
+  Y_CPU_SF_BIT = (Y_CPU_SF & 0xAAAA ? 1 : 0) | (Y_CPU_SF & 0xCCCC ? 2 : 0) |
+      (Y_CPU_SF & 0xF0F0 ? 4 : 0) | (Y_CPU_SF & 0xFF00 ? 8 : 0),
+  Y_CPU_OF_BIT = (Y_CPU_OF & 0xAAAA ? 1 : 0) | (Y_CPU_OF & 0xCCCC ? 2 : 0) |
+      (Y_CPU_OF & 0xF0F0 ? 4 : 0) | (Y_CPU_OF & 0xFF00 ? 8 : 0),
+
+  // Masks of flags updated together by each instruction group.
+  Y_CPU_COMMON_FLAGS_MASK = Y_CPU_PF | Y_CPU_ZF | Y_CPU_SF,
+  Y_CPU_BOOLEAN_FLAGS_MASK = Y_CPU_COMMON_FLAGS_MASK | Y_CPU_CF | Y_CPU_OF,
+  Y_CPU_INC_DEC_FLAGS_MASK = Y_CPU_COMMON_FLAGS_MASK | Y_CPU_AF | Y_CPU_OF,
+  Y_CPU_ARITHMETIC_FLAGS_MASK = Y_CPU_INC_DEC_FLAGS_MASK | Y_CPU_CF,
+  Y_CPU_SHIFT_FLAGS_MASK = Y_CPU_COMMON_FLAGS_MASK | Y_CPU_CF | Y_CPU_OF,
+  Y_CPU_ROTATE_FLAGS_MASK = Y_CPU_CF | Y_CPU_OF,
+};
+
+// Precomputed parity flag bit (Y_CPU_PF when the byte has an even number of
+// set bits, 0 otherwise), indexed by the low byte of a result.
+Y_FILE_PRIVATE const uint8_t YCPUParityFlag[256] = {
+    Y_CPU_PF, 0,        0,        Y_CPU_PF, 0,        Y_CPU_PF, Y_CPU_PF,
+    0,        0,        Y_CPU_PF, Y_CPU_PF, 0,        Y_CPU_PF, 0,
+    0,        Y_CPU_PF, 0,        Y_CPU_PF, Y_CPU_PF, 0,        Y_CPU_PF,
+    0,        0,        Y_CPU_PF, Y_CPU_PF, 0,        0,        Y_CPU_PF,
+    0,        Y_CPU_PF, Y_CPU_PF, 0,        0,        Y_CPU_PF, Y_CPU_PF,
+    0,        Y_CPU_PF, 0,        0,        Y_CPU_PF, Y_CPU_PF, 0,
+    0,        Y_CPU_PF, 0,        Y_CPU_PF, Y_CPU_PF, 0,        Y_CPU_PF,
+    0,        0,        Y_CPU_PF, 0,        Y_CPU_PF, Y_CPU_PF, 0,
+    0,        Y_CPU_PF, Y_CPU_PF, 0,        Y_CPU_PF, 0,        0,
+    Y_CPU_PF, 0,        Y_CPU_PF, Y_CPU_PF, 0,        Y_CPU_PF, 0,
+    0,        Y_CPU_PF, Y_CPU_PF, 0,        0,        Y_CPU_PF, 0,
+    Y_CPU_PF, Y_CPU_PF, 0,        Y_CPU_PF, 0,        0,        Y_CPU_PF,
+    0,        Y_CPU_PF, Y_CPU_PF, 0,        0,        Y_CPU_PF, Y_CPU_PF,
+    0,        Y_CPU_PF, 0,        0,        Y_CPU_PF, Y_CPU_PF, 0,
+    0,        Y_CPU_PF, 0,        Y_CPU_PF, Y_CPU_PF, 0,        0,
+    Y_CPU_PF, Y_CPU_PF, 0,        Y_CPU_PF, 0,        0,        Y_CPU_PF,
+    0,        Y_CPU_PF, Y_CPU_PF, 0,        Y_CPU_PF, 0,        0,
+    Y_CPU_PF, Y_CPU_PF, 0,        0,        Y_CPU_PF, 0,        Y_CPU_PF,
+    Y_CPU_PF, 0,        0,        Y_CPU_PF, Y_CPU_PF, 0,        Y_CPU_PF,
+    0,        0,        Y_CPU_PF, Y_CPU_PF, 0,        0,        Y_CPU_PF,
+    0,        Y_CPU_PF, Y_CPU_PF, 0,        Y_CPU_PF, 0,        0,
+    Y_CPU_PF, 0,        Y_CPU_PF, Y_CPU_PF, 0,        0,        Y_CPU_PF,
+    Y_CPU_PF, 0,        Y_CPU_PF, 0,        0,        Y_CPU_PF, Y_CPU_PF,
+    0,        0,        Y_CPU_PF, 0,        Y_CPU_PF, Y_CPU_PF, 0,
+    0,        Y_CPU_PF, Y_CPU_PF, 0,        Y_CPU_PF, 0,        0,
+    Y_CPU_PF, 0,        Y_CPU_PF, Y_CPU_PF, 0,        Y_CPU_PF, 0,
+    0,        Y_CPU_PF, Y_CPU_PF, 0,        0,        Y_CPU_PF, 0,
+    Y_CPU_PF, Y_CPU_PF, 0,        Y_CPU_PF, 0,        0,        Y_CPU_PF,
+    0,        Y_CPU_PF, Y_CPU_PF, 0,        0,        Y_CPU_PF, Y_CPU_PF,
+    0,        Y_CPU_PF, 0,        0,        Y_CPU_PF, 0,        Y_CPU_PF,
+    Y_CPU_PF, 0,        Y_CPU_PF, 0,        0,        Y_CPU_PF, Y_CPU_PF,
+    0,        0,        Y_CPU_PF, 0,        Y_CPU_PF, Y_CPU_PF, 0,
+    0,        Y_CPU_PF, Y_CPU_PF, 0,        Y_CPU_PF, 0,        0,
+    Y_CPU_PF, Y_CPU_PF, 0,        0,        Y_CPU_PF, 0,        Y_CPU_PF,
+    Y_CPU_PF, 0,        Y_CPU_PF, 0,        0,        Y_CPU_PF, 0,
+    Y_CPU_PF, Y_CPU_PF, 0,        0,        Y_CPU_PF, Y_CPU_PF, 0,
+    Y_CPU_PF, 0,        0,        Y_CPU_PF,
+};
+
+// Left shift that moves the sign bit of a value of the given width to bit 31
+// (24 for Y_CPU_BYTE, 16 for Y_CPU_WORD), clearing any bits above the width.
+Y_FILE_PRIVATE uint32_t YCPUShiftToSignBit(YCPUWidth width) {
+  return (3u - (uint32_t)width) << 3;
+}
+
+// Compute ZF, SF and PF in their FLAGS register positions.
+Y_FILE_PRIVATE uint16_t
+YCPUComputeCommonFlags(uint32_t result, uint32_t shift_to_top) {
+  const uint32_t top = result << shift_to_top;
+  return (uint16_t)(((uint32_t)(top == 0) << Y_CPU_ZF_BIT) |
+                    ((top >> 31) << Y_CPU_SF_BIT) |
+                    YCPUParityFlag[result & 0xFFu]);
+}
+
+Y_MODULE_PRIVATE void YCPUSetCommonFlags(
+    YCPUState* cpu, YCPUWidth width, uint32_t result) {
+  const uint16_t bits =
+      YCPUComputeCommonFlags(result, YCPUShiftToSignBit(width));
+  cpu->flags = (uint16_t)((cpu->flags & ~Y_CPU_COMMON_FLAGS_MASK) | bits);
+}
+
+// Boolean instructions (AND, OR, XOR, TEST) combine YCPUOperandValues whose
+// high bytes are already zero for Y_CPU_BYTE, so result == 0 needs no width
+// mask.
+Y_MODULE_PRIVATE void YCPUSetFlagsAfterBoolean(
+    YCPUState* cpu, YCPUWidth width, uint32_t result) {
+  const uint16_t bits =
+      (uint16_t)(((uint32_t)(result == 0) << Y_CPU_ZF_BIT) |
+                 ((result >> ((uint32_t)width << 3)) & Y_CPU_SF) |
+                 YCPUParityFlag[result & 0xFFu]);
+  cpu->flags = (uint16_t)((cpu->flags & ~Y_CPU_BOOLEAN_FLAGS_MASK) | bits);
+}
+
+// Addition flags for result = op1 + op2 + carry with op1 and op2 zero-extended
+// to width: bit 4 of (op1 ^ op2 ^ result) is the carry into bit 4 (AF),
+// (~(op1 ^ op2) & (op1 ^ result)) holds signed overflow at the sign bit (OF),
+// and bit 8 (byte) or 16 (word) of result is the carry out (CF).
+Y_MODULE_PRIVATE void YCPUSetFlagsAfterAdd(
+    YCPUState* cpu, YCPUWidth width, uint32_t op1, uint32_t op2,
+    uint32_t result) {
+  const uint32_t shift_to_top = YCPUShiftToSignBit(width);
+  const uint32_t xor_ops = op1 ^ op2;
+  const uint32_t of_raw = ~xor_ops & (op1 ^ result);
+  const uint16_t bits =
+      (uint16_t)(YCPUComputeCommonFlags(result, shift_to_top) |
+                 ((xor_ops ^ result) & Y_CPU_AF) |
+                 (((of_raw << shift_to_top) >> 31) << Y_CPU_OF_BIT) |
+                 ((((result >> 1) << shift_to_top) >> 31) << Y_CPU_CF_BIT));
+  cpu->flags = (uint16_t)((cpu->flags & ~Y_CPU_ARITHMETIC_FLAGS_MASK) | bits);
+}
+
+// Increment flags for result = op1 + 1 (preserves CF). Bit 4 of 1 is 0 so AF
+// is bit 4 of (op1 ^ result), and signed overflow occurs only when the sign bit
+// flips from 0 to 1 (~op1 & result).
+Y_MODULE_PRIVATE void YCPUSetFlagsAfterInc(
+    YCPUState* cpu, YCPUWidth width, uint32_t op1, uint32_t result) {
+  const uint32_t shift_to_top = YCPUShiftToSignBit(width);
+  const uint32_t of_raw = ~op1 & result;
+  const uint16_t bits =
+      (uint16_t)(YCPUComputeCommonFlags(result, shift_to_top) |
+                 ((op1 ^ result) & Y_CPU_AF) |
+                 (((of_raw << shift_to_top) >> 31) << Y_CPU_OF_BIT));
+  cpu->flags = (uint16_t)((cpu->flags & ~Y_CPU_INC_DEC_FLAGS_MASK) | bits);
+}
+
+// Subtraction flags for result = op1 - op2 - borrow with op1 and op2
+// zero-extended to width: bit 4 of (op1 ^ op2 ^ result) is the borrow from bit
+// 4 (AF), ((op1 ^ op2) & (op1 ^ result)) holds signed overflow at the sign bit
+// (OF, independent of borrow), and uint32_t underflow sets bit 31 (CF).
+Y_MODULE_PRIVATE void YCPUSetFlagsAfterSub(
+    YCPUState* cpu, YCPUWidth width, uint32_t op1, uint32_t op2,
+    uint32_t result) {
+  const uint32_t shift_to_top = YCPUShiftToSignBit(width);
+  const uint32_t xor_ops = op1 ^ op2;
+  const uint32_t of_raw = xor_ops & (op1 ^ result);
+  const uint16_t bits =
+      (uint16_t)(YCPUComputeCommonFlags(result, shift_to_top) |
+                 ((xor_ops ^ result) & Y_CPU_AF) |
+                 (((of_raw << shift_to_top) >> 31) << Y_CPU_OF_BIT) |
+                 ((result >> 31) << Y_CPU_CF_BIT));
+  cpu->flags = (uint16_t)((cpu->flags & ~Y_CPU_ARITHMETIC_FLAGS_MASK) | bits);
+}
+
+// Decrement flags for result = op1 - 1 (preserves CF). Bit 4 of 1 is 0 so AF
+// is bit 4 of (op1 ^ result), and signed overflow occurs only when the sign bit
+// flips from 1 to 0 (op1 & ~result).
+Y_MODULE_PRIVATE void YCPUSetFlagsAfterDec(
+    YCPUState* cpu, YCPUWidth width, uint32_t op1, uint32_t result) {
+  const uint32_t shift_to_top = YCPUShiftToSignBit(width);
+  const uint32_t of_raw = op1 & ~result;
+  const uint16_t bits =
+      (uint16_t)(YCPUComputeCommonFlags(result, shift_to_top) |
+                 ((op1 ^ result) & Y_CPU_AF) |
+                 (((of_raw << shift_to_top) >> 31) << Y_CPU_OF_BIT));
+  cpu->flags = (uint16_t)((cpu->flags & ~Y_CPU_INC_DEC_FLAGS_MASK) | bits);
+}
+
+Y_MODULE_PRIVATE void YCPUSetFlagsAfterShift(
+    YCPUState* cpu, YCPUWidth width, uint32_t result, bool carry,
+    bool overflow) {
+  const uint16_t bits =
+      (uint16_t)(YCPUComputeCommonFlags(result, YCPUShiftToSignBit(width)) |
+                 ((uint16_t)carry << Y_CPU_CF_BIT) |
+                 ((uint16_t)overflow << Y_CPU_OF_BIT));
+  cpu->flags = (uint16_t)((cpu->flags & ~Y_CPU_SHIFT_FLAGS_MASK) | bits);
+}
+
+Y_MODULE_PRIVATE void YCPUSetCarryAndOverflowFlags(
+    YCPUState* cpu, bool carry, bool overflow) {
+  const uint16_t bits = (uint16_t)(((uint16_t)carry << Y_CPU_CF_BIT) |
+                                   ((uint16_t)overflow << Y_CPU_OF_BIT));
+  cpu->flags = (uint16_t)((cpu->flags & ~Y_CPU_ROTATE_FLAGS_MASK) | bits);
+}
+
+Y_MODULE_PRIVATE void YCPUSetArithmeticFlags(YCPUState* cpu, uint16_t flags) {
+  cpu->flags = (uint16_t)((cpu->flags & ~Y_CPU_ARITHMETIC_FLAGS_MASK) | flags);
 }
 
 Y_MODULE_PRIVATE uint16_t YCPUToFlagsRegisterValue(uint16_t value) {
@@ -5148,68 +5338,16 @@ YCPUExecuteLoadDSWithPointer(const YCPUInstructionContext* ctx) {
 // ADD, ADC, and INC instructions
 // ============================================================================
 
-// Set CPU flags after an INC instruction.
-// Other than common flags, the INC instruction sets the following flags:
-// - Overflow Flag (OF) - Set when result has wrong sign
-// - Auxiliary Carry Flag (AF) - carry from bit 3 to bit 4
-Y_FILE_PRIVATE void YCPUSetFlagsAfterInc(
-    const YCPUInstructionContext* ctx, uint32_t op1, uint32_t op2,
-    uint32_t result, bool did_carry) {
-  YCPUSetCommonFlagsAfterInstruction(ctx, result);
-
-  // Overflow Flag (OF) Set when result has wrong sign (both operands have same
-  // sign but result has different sign)
-  uint32_t sign_bit = YCPUSignBit[ctx->metadata->width];
-  bool op1_sign = (op1 & sign_bit) != 0;
-  bool op2_sign = (op2 & sign_bit) != 0;
-  bool result_sign = (result & sign_bit) != 0;
-  YCPUSetFlag(
-      ctx->cpu, Y_CPU_OF, (op1_sign == op2_sign) && (result_sign != op1_sign));
-
-  // Auxiliary Carry Flag (AF) - carry from bit 3 to bit 4
-  YCPUSetFlag(
-      ctx->cpu, Y_CPU_AF,
-      ((op1 & 0xF) + (op2 & 0xF) + (did_carry ? 1 : 0)) > 0xF);
-}
-
-// Set CPU flags after an ADD or ADC instruction.
-// Other than the flags set by the INC instruction, the ADD instruction sets the
-// following flags:
-// - Carry Flag (CF) - Set when result overflows the maximum width
-Y_FILE_PRIVATE void YCPUSetFlagsAfterAdd(
-    const YCPUInstructionContext* ctx, uint32_t op1, uint32_t op2,
-    uint32_t result, bool did_carry) {
-  YCPUSetFlagsAfterInc(ctx, op1, op2, result, did_carry);
-  // Carry Flag (CF)
-  YCPUSetFlag(ctx->cpu, Y_CPU_CF, result > YCPUMaxValue[ctx->metadata->width]);
-}
-
-// Common signature of YCPUSetFlagsAfterAdd and YCPUSetFlagsAfterInc.
-typedef void (*YCPUSetFlagsAfterAddFn)(
-    const YCPUInstructionContext* ctx, uint32_t op1, uint32_t op2,
-    uint32_t result, bool did_carry);
-
-// Common logic for ADD, ADC, and INC instructions.
-Y_FILE_PRIVATE YCPUInstructionResult YCPUExecuteAddCommon(
-    const YCPUInstructionContext* ctx, YCPUOperand* dest,
-    YCPUOperandValue src_value, bool uses_carry,
-    YCPUSetFlagsAfterAddFn set_flags_after_fn) {
-  uint32_t raw_dest_value = YCPUFromOperand(dest);
-  uint32_t raw_src_value = YCPUFromOperandValue(src_value);
-  bool should_carry = uses_carry && YCPUGetFlag(ctx->cpu, Y_CPU_CF);
-  uint32_t result = raw_dest_value + raw_src_value + (should_carry ? 1 : 0);
-  YCPUWriteOperand(ctx, dest, result);
-  (*set_flags_after_fn)(
-      ctx, raw_dest_value, raw_src_value, result, should_carry);
-  return Y_CPU_INSTRUCTION_EXECUTED;
-}
-
 // Common logic for ADD instructions
 Y_MODULE_PRIVATE YCPUInstructionResult YCPUExecuteAdd(
     const YCPUInstructionContext* ctx, YCPUOperand* dest,
     YCPUOperandValue src_value) {
-  return YCPUExecuteAddCommon(
-      ctx, dest, src_value, /* uses_carry */ false, YCPUSetFlagsAfterAdd);
+  const uint32_t op1 = YCPUFromOperand(dest);
+  const uint32_t op2 = YCPUFromOperandValue(src_value);
+  const uint32_t result = op1 + op2;
+  YCPUWriteOperand(ctx, dest, result);
+  YCPUSetFlagsAfterAdd(ctx->cpu, ctx->metadata->width, op1, op2, result);
+  return Y_CPU_INSTRUCTION_EXECUTED;
 }
 
 // ADD r/m8, r8
@@ -5248,8 +5386,13 @@ YCPUExecuteAddImmediateToALOrAX(const YCPUInstructionContext* ctx) {
 Y_MODULE_PRIVATE Y_HOT YCPUInstructionResult YCPUExecuteAddWithCarry(
     const YCPUInstructionContext* ctx, YCPUOperand* dest,
     YCPUOperandValue src_value) {
-  return YCPUExecuteAddCommon(
-      ctx, dest, src_value, /* uses_carry */ true, YCPUSetFlagsAfterAdd);
+  const uint32_t op1 = YCPUFromOperand(dest);
+  const uint32_t op2 = YCPUFromOperandValue(src_value);
+  const uint32_t carry = (uint32_t)YCPUGetFlag(ctx->cpu, Y_CPU_CF);
+  const uint32_t result = op1 + op2 + carry;
+  YCPUWriteOperand(ctx, dest, result);
+  YCPUSetFlagsAfterAdd(ctx->cpu, ctx->metadata->width, op1, op2, result);
+  return Y_CPU_INSTRUCTION_EXECUTED;
 }
 
 // ADC r/m8, r8
@@ -5288,19 +5431,23 @@ YCPUExecuteAddImmediateToALOrAXWithCarry(const YCPUInstructionContext* ctx) {
 // Common logic for INC instructions
 Y_MODULE_PRIVATE YCPUInstructionResult
 YCPUExecuteInc(const YCPUInstructionContext* ctx, YCPUOperand* dest) {
-  YCPUOperandValue src_value = 1;
-  return YCPUExecuteAddCommon(
-      ctx, dest, src_value, /* uses_carry */ false, YCPUSetFlagsAfterInc);
+  const uint32_t op1 = YCPUFromOperand(dest);
+  const uint32_t result = op1 + 1u;
+  YCPUWriteOperand(ctx, dest, result);
+  YCPUSetFlagsAfterInc(ctx->cpu, ctx->metadata->width, op1, result);
+  return Y_CPU_INSTRUCTION_EXECUTED;
 }
 
 // INC AX/CX/DX/BX/SP/BP/SI/DI
 Y_MODULE_PRIVATE YCPUInstructionResult
 YCPUExecuteIncRegister(const YCPUInstructionContext* ctx) {
-  YCPURegisterIndex register_index =
+  const YCPURegisterIndex register_index =
       (YCPURegisterIndex)(ctx->instruction->opcode - 0x40);
-  YCPUOperand dest;
-  YCPUReadRegisterOperandForRegisterIndex(ctx, register_index, &dest);
-  return YCPUExecuteInc(ctx, &dest);
+  const uint32_t op1 = ctx->cpu->registers[register_index];
+  const uint32_t result = op1 + 1u;
+  ctx->cpu->registers[register_index] = (uint16_t)result;
+  YCPUSetFlagsAfterInc(ctx->cpu, Y_CPU_WORD, op1, result);
+  return Y_CPU_INSTRUCTION_EXECUTED;
 }
 
 
@@ -5324,76 +5471,16 @@ YCPUExecuteIncRegister(const YCPUInstructionContext* ctx) {
 // SUB, SBB, and DEC instructions
 // ============================================================================
 
-// Set CPU flags after a DEC or SUB/SBB operation (base function).
-// This function sets ZF, SF, PF, OF, AF. It does NOT affect CF.
-// - OF is for the full operation op1 - (op2 + did_borrow).
-// - AF is for the full operation op1 - (op2 + did_borrow).
-Y_FILE_PRIVATE void YCPUSetFlagsAfterDec(
-    const YCPUInstructionContext* ctx, uint32_t op1, uint32_t op2,
-    uint32_t result, bool did_borrow) {
-  YCPUSetCommonFlagsAfterInstruction(ctx, result);
-
-  uint32_t sign_bit = YCPUSignBit[ctx->metadata->width];
-  uint32_t max_val = YCPUMaxValue[ctx->metadata->width];
-
-  // Overflow Flag (OF)
-  // A subtraction overflows when the operands have different signs and the
-  // result takes the sign of the subtrahend rather than the minuend. The
-  // borrow does not enter into it: it shifts the result by one, and the result
-  // is already what the test looks at. Folding the borrow into the subtrahend
-  // instead would change that operand's sign whenever it is 0x7F or 0x7FFF,
-  // and give the wrong answer for exactly those values.
-  bool op1_sign = (op1 & sign_bit) != 0;
-  bool op2_sign = ((op2 & max_val) & sign_bit) != 0;
-  bool result_sign = (result & sign_bit) != 0;
-  YCPUSetFlag(
-      ctx->cpu, Y_CPU_OF, (op1_sign != op2_sign) && (result_sign != op1_sign));
-
-  // Auxiliary Carry Flag (AF) - borrow from bit 3 to bit 4
-  YCPUSetFlag(
-      ctx->cpu, Y_CPU_AF, (op1 & 0xF) < ((op2 & 0xF) + (did_borrow ? 1 : 0)));
-}
-
-// Set CPU flags after a SUB, SBB, CMP or NEG instruction.
-// This calls YCPUSetFlagsAfterDec and then sets the Carry Flag (CF).
-Y_MODULE_PRIVATE void YCPUSetFlagsAfterSub(
-    const YCPUInstructionContext* ctx, uint32_t op1, uint32_t op2,
-    uint32_t result, bool did_borrow) {
-  YCPUSetFlagsAfterDec(ctx, op1, op2, result, did_borrow);
-
-  // Carry Flag (CF) - Set when a borrow is generated
-  // CF is set if op1 < (op2 + did_borrow) (unsigned comparison)
-  uint32_t val_being_subtracted =
-      (op2 & YCPUMaxValue[ctx->metadata->width]) + (did_borrow ? 1 : 0);
-  YCPUSetFlag(ctx->cpu, Y_CPU_CF, op1 < val_being_subtracted);
-}
-
-// Common signature of YCPUSetFlagsAfterSub and YCPUSetFlagsAfterDec.
-typedef void (*YCPUSetFlagsAfterSubFn)(
-    const YCPUInstructionContext* ctx, uint32_t op1, uint32_t op2,
-    uint32_t result, bool did_borrow);
-
-// Common logic for SUB, SBB, and DEC instructions.
-Y_FILE_PRIVATE Y_HOT YCPUInstructionResult YCPUExecuteSubCommon(
-    const YCPUInstructionContext* ctx, YCPUOperand* dest,
-    YCPUOperandValue src_value, bool uses_borrow,
-    YCPUSetFlagsAfterSubFn set_flags_after_fn) {
-  uint32_t raw_dest_value = YCPUFromOperand(dest);
-  uint32_t raw_src_value = YCPUFromOperandValue(src_value);
-  bool should_borrow = uses_borrow && YCPUGetFlag(ctx->cpu, Y_CPU_CF);
-  uint32_t result = raw_dest_value - raw_src_value - (should_borrow ? 1 : 0);
-  YCPUWriteOperand(ctx, dest, result);
-  (*set_flags_after_fn)(
-      ctx, raw_dest_value, raw_src_value, result, should_borrow);
-  return Y_CPU_INSTRUCTION_EXECUTED;
-}
-
 // Common logic for SUB instructions
 Y_MODULE_PRIVATE YCPUInstructionResult YCPUExecuteSub(
     const YCPUInstructionContext* ctx, YCPUOperand* dest,
     YCPUOperandValue src_value) {
-  return YCPUExecuteSubCommon(
-      ctx, dest, src_value, /* uses_borrow */ false, YCPUSetFlagsAfterSub);
+  const uint32_t op1 = YCPUFromOperand(dest);
+  const uint32_t op2 = YCPUFromOperandValue(src_value);
+  const uint32_t result = op1 - op2;
+  YCPUWriteOperand(ctx, dest, result);
+  YCPUSetFlagsAfterSub(ctx->cpu, ctx->metadata->width, op1, op2, result);
+  return Y_CPU_INSTRUCTION_EXECUTED;
 }
 
 // SUB r/m8, r8
@@ -5432,8 +5519,13 @@ YCPUExecuteSubImmediateFromALOrAX(const YCPUInstructionContext* ctx) {
 Y_MODULE_PRIVATE YCPUInstructionResult YCPUExecuteSubWithBorrow(
     const YCPUInstructionContext* ctx, YCPUOperand* dest,
     YCPUOperandValue src_value) {
-  return YCPUExecuteSubCommon(
-      ctx, dest, src_value, /* uses_borrow */ true, YCPUSetFlagsAfterSub);
+  const uint32_t op1 = YCPUFromOperand(dest);
+  const uint32_t op2 = YCPUFromOperandValue(src_value);
+  const uint32_t borrow = (uint32_t)YCPUGetFlag(ctx->cpu, Y_CPU_CF);
+  const uint32_t result = op1 - op2 - borrow;
+  YCPUWriteOperand(ctx, dest, result);
+  YCPUSetFlagsAfterSub(ctx->cpu, ctx->metadata->width, op1, op2, result);
+  return Y_CPU_INSTRUCTION_EXECUTED;
 }
 
 // SBB r/m8, r8
@@ -5473,19 +5565,23 @@ YCPUExecuteSubImmediateFromALOrAXWithBorrow(const YCPUInstructionContext* ctx) {
 // Common logic for DEC instructions
 Y_MODULE_PRIVATE YCPUInstructionResult
 YCPUExecuteDec(const YCPUInstructionContext* ctx, YCPUOperand* dest) {
-  YCPUOperandValue src_value = 1;
-  return YCPUExecuteSubCommon(
-      ctx, dest, src_value, /* uses_borrow */ false, YCPUSetFlagsAfterDec);
+  const uint32_t op1 = YCPUFromOperand(dest);
+  const uint32_t result = op1 - 1u;
+  YCPUWriteOperand(ctx, dest, result);
+  YCPUSetFlagsAfterDec(ctx->cpu, ctx->metadata->width, op1, result);
+  return Y_CPU_INSTRUCTION_EXECUTED;
 }
 
 // DEC AX/CX/DX/BX/SP/BP/SI/DI
 Y_MODULE_PRIVATE YCPUInstructionResult
 YCPUExecuteDecRegister(const YCPUInstructionContext* ctx) {
-  YCPURegisterIndex register_index =
+  const YCPURegisterIndex register_index =
       (YCPURegisterIndex)(ctx->instruction->opcode - 0x48);
-  YCPUOperand dest;
-  YCPUReadRegisterOperandForRegisterIndex(ctx, register_index, &dest);
-  return YCPUExecuteDec(ctx, &dest);
+  const uint32_t op1 = ctx->cpu->registers[register_index];
+  const uint32_t result = op1 - 1u;
+  ctx->cpu->registers[register_index] = (uint16_t)result;
+  YCPUSetFlagsAfterDec(ctx->cpu, Y_CPU_WORD, op1, result);
+  return Y_CPU_INSTRUCTION_EXECUTED;
 }
 
 
@@ -5552,10 +5648,10 @@ YCPUExecuteCwd(const YCPUInstructionContext* ctx) {
 Y_MODULE_PRIVATE Y_HOT YCPUInstructionResult YCPUExecuteCmp(
     const YCPUInstructionContext* ctx, YCPUOperand* dest,
     YCPUOperandValue src_value) {
-  uint32_t raw_dest_value = YCPUFromOperand(dest);
-  uint32_t raw_src_value = YCPUFromOperandValue(src_value);
-  uint32_t result = raw_dest_value - raw_src_value;
-  YCPUSetFlagsAfterSub(ctx, raw_dest_value, raw_src_value, result, false);
+  const uint32_t op1 = YCPUFromOperand(dest);
+  const uint32_t op2 = YCPUFromOperandValue(src_value);
+  const uint32_t result = op1 - op2;
+  YCPUSetFlagsAfterSub(ctx->cpu, ctx->metadata->width, op1, op2, result);
   return Y_CPU_INSTRUCTION_EXECUTED;
 }
 
@@ -5612,22 +5708,13 @@ YCPUExecuteCmpImmediateToALOrAX(const YCPUInstructionContext* ctx) {
 // Boolean AND, OR and XOR instructions
 // ============================================================================
 
-Y_MODULE_PRIVATE void YCPUSetFlagsAfterBooleanInstruction(
-    const YCPUInstructionContext* ctx, uint32_t result) {
-  YCPUSetCommonFlagsAfterInstruction(ctx, result);
-  // Carry Flag (CF) should be cleared
-  YCPUSetFlag(ctx->cpu, Y_CPU_CF, false);
-  // Overflow Flag (OF) should be cleared
-  YCPUSetFlag(ctx->cpu, Y_CPU_OF, false);
-}
-
 // Common logic for AND instructions.
 Y_MODULE_PRIVATE YCPUInstructionResult YCPUExecuteBooleanAnd(
     const YCPUInstructionContext* ctx, YCPUOperand* dest,
     YCPUOperandValue src_value) {
   uint32_t result = YCPUFromOperand(dest) & YCPUFromOperandValue(src_value);
   YCPUWriteOperand(ctx, dest, result);
-  YCPUSetFlagsAfterBooleanInstruction(ctx, result);
+  YCPUSetFlagsAfterBoolean(ctx->cpu, ctx->metadata->width, result);
   return Y_CPU_INSTRUCTION_EXECUTED;
 }
 
@@ -5671,7 +5758,7 @@ Y_MODULE_PRIVATE YCPUInstructionResult YCPUExecuteBooleanOr(
     YCPUOperandValue src_value) {
   uint32_t result = YCPUFromOperand(dest) | YCPUFromOperandValue(src_value);
   YCPUWriteOperand(ctx, dest, result);
-  YCPUSetFlagsAfterBooleanInstruction(ctx, result);
+  YCPUSetFlagsAfterBoolean(ctx->cpu, ctx->metadata->width, result);
   return Y_CPU_INSTRUCTION_EXECUTED;
 }
 
@@ -5715,7 +5802,7 @@ Y_MODULE_PRIVATE YCPUInstructionResult YCPUExecuteBooleanXor(
     YCPUOperandValue src_value) {
   uint32_t result = YCPUFromOperand(dest) ^ YCPUFromOperandValue(src_value);
   YCPUWriteOperand(ctx, dest, result);
-  YCPUSetFlagsAfterBooleanInstruction(ctx, result);
+  YCPUSetFlagsAfterBoolean(ctx->cpu, ctx->metadata->width, result);
   return Y_CPU_INSTRUCTION_EXECUTED;
 }
 
@@ -5762,7 +5849,7 @@ Y_MODULE_PRIVATE YCPUInstructionResult YCPUExecuteTest(
     const YCPUInstructionContext* ctx, YCPUOperand* dest,
     YCPUOperandValue src_value) {
   uint32_t result = YCPUFromOperand(dest) & YCPUFromOperandValue(src_value);
-  YCPUSetFlagsAfterBooleanInstruction(ctx, result);
+  YCPUSetFlagsAfterBoolean(ctx->cpu, ctx->metadata->width, result);
   return Y_CPU_INSTRUCTION_EXECUTED;
 }
 
@@ -6956,17 +7043,15 @@ YCPUExecuteAam(const YCPUInstructionContext* ctx) {
     // error just like DIV by zero does, rather than being an invalid encoding.
     // The division never produces a result, and the flags are left set as
     // though it had produced zero.
-    YCPUSetCommonFlagsAfterInstruction(ctx, 0);
-    YCPUSetFlag(ctx->cpu, Y_CPU_CF, false);
-    YCPUSetFlag(ctx->cpu, Y_CPU_AF, false);
-    YCPUSetFlag(ctx->cpu, Y_CPU_OF, false);
+    // Zero result: ZF and PF (even parity) set; SF, CF, AF and OF cleared.
+    YCPUSetArithmeticFlags(ctx->cpu, Y_CPU_ZF | Y_CPU_PF);
     YCPURaiseInternalInterrupt(ctx->cpu, Y_CPU_INTERRUPT_DIVIDE_ERROR);
     return Y_CPU_INSTRUCTION_EXECUTED;
   }
   uint8_t ah = al / base_value;
   al %= base_value;
   ctx->cpu->registers[Y_CPU_AX] = (ah << 8) | al;
-  YCPUSetCommonFlagsAfterInstruction(ctx, al);
+  YCPUSetCommonFlags(ctx->cpu, Y_CPU_BYTE, al);
   return Y_CPU_INSTRUCTION_EXECUTED;
 }
 
@@ -6980,7 +7065,7 @@ YCPUExecuteAad(const YCPUInstructionContext* ctx) {
   al += ah * base_value;
   ah = 0;
   ctx->cpu->registers[Y_CPU_AX] = (ah << 8) | al;
-  YCPUSetCommonFlagsAfterInstruction(ctx, al);
+  YCPUSetCommonFlags(ctx->cpu, Y_CPU_BYTE, al);
   return Y_CPU_INSTRUCTION_EXECUTED;
 }
 
@@ -7007,7 +7092,7 @@ YCPUExecuteDaa(const YCPUInstructionContext* ctx) {
     YCPUSetFlag(ctx->cpu, Y_CPU_CF, false);
   }
   ctx->cpu->registers[Y_CPU_AX] = (ah << 8) | al;
-  YCPUSetCommonFlagsAfterInstruction(ctx, al);
+  YCPUSetCommonFlags(ctx->cpu, Y_CPU_BYTE, al);
   return Y_CPU_INSTRUCTION_EXECUTED;
 }
 
@@ -7034,7 +7119,7 @@ YCPUExecuteDas(const YCPUInstructionContext* ctx) {
     YCPUSetFlag(ctx->cpu, Y_CPU_CF, false);
   }
   ctx->cpu->registers[Y_CPU_AX] = (ah << 8) | al;
-  YCPUSetCommonFlagsAfterInstruction(ctx, al);
+  YCPUSetCommonFlags(ctx->cpu, Y_CPU_BYTE, al);
   return Y_CPU_INSTRUCTION_EXECUTED;
 }
 
@@ -7133,24 +7218,32 @@ typedef YCPUInstructionResult (*YCPUGroup2ExecuteInstructionFn)(
 // rather than an undefined value. Each rule below is that last pass written in
 // closed form.
 
+enum {
+  // Sign bit of a byte (and of a word once shifted right by 8).
+  Y_CPU_BYTE_SIGN_BIT = 0x80,
+};
+
+// Whether the sign bit of value at width (bit 7 for byte, bit 15 for word) is
+// set.
+Y_FILE_PRIVATE bool YCPUIsSignBitSet(YCPUWidth width, uint32_t value) {
+  return ((value >> ((uint32_t)width << 3)) & Y_CPU_BYTE_SIGN_BIT) != 0;
+}
+
 // Overflow after a left shift or rotate: the bit shifted out of the top
 // differs from the sign bit left behind, which is to say the last pass changed
 // the sign of the value.
-Y_FILE_PRIVATE void YCPUSetOverflowFlagAfterLeftShift(
-    const YCPUInstructionContext* ctx, uint32_t result, bool did_carry) {
-  const bool result_sign = (result & YCPUSignBit[ctx->metadata->width]) != 0;
-  YCPUSetFlag(ctx->cpu, Y_CPU_OF, did_carry != result_sign);
+Y_FILE_PRIVATE bool YCPUOverflowAfterLeftShift(
+    YCPUWidth width, uint32_t result, bool did_carry) {
+  return did_carry != YCPUIsSignBitSet(width, result);
 }
 
 // Overflow after a right rotate: the top two bits of the result differ. The
 // bit rotated into the top came from the bottom, so this again says the last
 // pass changed the sign of the value.
-Y_FILE_PRIVATE void YCPUSetOverflowFlagAfterRightRotate(
-    const YCPUInstructionContext* ctx, uint32_t result) {
-  const uint32_t sign_bit = YCPUSignBit[ctx->metadata->width];
-  const bool result_sign = (result & sign_bit) != 0;
-  const bool below_sign = (result & (sign_bit >> 1)) != 0;
-  YCPUSetFlag(ctx->cpu, Y_CPU_OF, result_sign != below_sign);
+Y_FILE_PRIVATE bool YCPUOverflowAfterRightRotate(
+    YCPUWidth width, uint32_t result) {
+  const uint32_t top = result >> ((uint32_t)width << 3);
+  return ((top ^ (top << 1)) & Y_CPU_BYTE_SIGN_BIT) != 0;
 }
 
 // The 8086/8088 does not mask the shift count the way the 80186 and later do,
@@ -7175,15 +7268,15 @@ Y_FILE_PRIVATE YCPUInstructionResult YCPUExecuteGroup2Shl(
   if (count == 0) {
     return Y_CPU_INSTRUCTION_EXECUTED;
   }
+  const YCPUWidth width = ctx->metadata->width;
   count = YCPUClampShiftCount(ctx, count);
   uint32_t value = YCPUFromOperand(op);
-  uint32_t result = (value << count) & YCPUMaxValue[ctx->metadata->width];
+  uint32_t result = (value << count) & YCPUMaxValue[width];
   YCPUWriteOperand(ctx, op, result);
-  bool last_msb =
-      ((value << (count - 1)) & YCPUSignBit[ctx->metadata->width]) != 0;
-  YCPUSetFlag(ctx->cpu, Y_CPU_CF, last_msb);
-  YCPUSetOverflowFlagAfterLeftShift(ctx, result, last_msb);
-  YCPUSetCommonFlagsAfterInstruction(ctx, result);
+  const bool last_msb = YCPUIsSignBitSet(width, value << (count - 1));
+  YCPUSetFlagsAfterShift(
+      ctx->cpu, width, result, last_msb,
+      YCPUOverflowAfterLeftShift(width, result, last_msb));
   return Y_CPU_INSTRUCTION_EXECUTED;
 }
 
@@ -7197,17 +7290,17 @@ Y_FILE_PRIVATE Y_HOT YCPUInstructionResult YCPUExecuteGroup2Shr(
   if (count == 0) {
     return Y_CPU_INSTRUCTION_EXECUTED;
   }
+  const YCPUWidth width = ctx->metadata->width;
   count = YCPUClampShiftCount(ctx, count);
   uint32_t value = YCPUFromOperand(op);
   uint32_t result = value >> count;
   YCPUWriteOperand(ctx, op, result);
-  bool last_lsb = ((value >> (count - 1)) & 1) != 0;
-  YCPUSetFlag(ctx->cpu, Y_CPU_CF, last_lsb);
+  const bool last_lsb = ((value >> (count - 1)) & 1u) != 0;
   // A right shift clears the sign bit on its first pass, so only a shift by
   // one can leave a sign change behind.
-  bool original_msb = ((value & YCPUSignBit[ctx->metadata->width]) != 0);
-  YCPUSetFlag(ctx->cpu, Y_CPU_OF, count == 1 && original_msb);
-  YCPUSetCommonFlagsAfterInstruction(ctx, result);
+  const bool original_msb = YCPUIsSignBitSet(width, value);
+  YCPUSetFlagsAfterShift(
+      ctx->cpu, width, result, last_lsb, (count == 1) & original_msb);
   return Y_CPU_INSTRUCTION_EXECUTED;
 }
 
@@ -7221,16 +7314,15 @@ Y_FILE_PRIVATE YCPUInstructionResult YCPUExecuteGroup2Sar(
   if (count == 0) {
     return Y_CPU_INSTRUCTION_EXECUTED;
   }
+  const YCPUWidth width = ctx->metadata->width;
   count = YCPUClampShiftCount(ctx, count);
-  int32_t value = YCPUFromSignedOperand(ctx->metadata->width, op);
+  int32_t value = YCPUFromSignedOperand(width, op);
   int32_t result = value >> count;
-  YCPUWriteOperand(ctx, op, result);
-  bool last_lsb = ((value >> (count - 1)) & 1) != 0;
-  YCPUSetFlag(ctx->cpu, Y_CPU_CF, last_lsb);
+  YCPUWriteOperand(ctx, op, (uint32_t)result);
+  const bool last_lsb = ((value >> (count - 1)) & 1) != 0;
   // An arithmetic right shift preserves the sign bit, so it can never
   // overflow.
-  YCPUSetFlag(ctx->cpu, Y_CPU_OF, false);
-  YCPUSetCommonFlagsAfterInstruction(ctx, result);
+  YCPUSetFlagsAfterShift(ctx->cpu, width, (uint32_t)result, last_lsb, false);
   return Y_CPU_INSTRUCTION_EXECUTED;
 }
 
@@ -7244,17 +7336,17 @@ Y_FILE_PRIVATE YCPUInstructionResult YCPUExecuteGroup2Rol(
   if (count == 0) {
     return Y_CPU_INSTRUCTION_EXECUTED;
   }
+  const YCPUWidth width = ctx->metadata->width;
   // The 8086 computes the modulus of the count after the zero check, which is
   // different than the 80286 and later processors.
-  uint8_t effective_count = count % YCPUNumBits[ctx->metadata->width];
+  uint8_t effective_count = count % YCPUNumBits[width];
   uint32_t value = YCPUFromOperand(op);
-  uint32_t result =
-      (value << effective_count) |
-      (value >> (YCPUNumBits[ctx->metadata->width] - effective_count));
+  uint32_t result = (value << effective_count) |
+                    (value >> (YCPUNumBits[width] - effective_count));
   YCPUWriteOperand(ctx, op, result);
-  bool last_msb = (result & 1) != 0;
-  YCPUSetFlag(ctx->cpu, Y_CPU_CF, last_msb);
-  YCPUSetOverflowFlagAfterLeftShift(ctx, result, last_msb);
+  const bool last_msb = (result & 1u) != 0;
+  YCPUSetCarryAndOverflowFlags(
+      ctx->cpu, last_msb, YCPUOverflowAfterLeftShift(width, result, last_msb));
   return Y_CPU_INSTRUCTION_EXECUTED;
 }
 
@@ -7268,17 +7360,17 @@ Y_FILE_PRIVATE YCPUInstructionResult YCPUExecuteGroup2Ror(
   if (count == 0) {
     return Y_CPU_INSTRUCTION_EXECUTED;
   }
+  const YCPUWidth width = ctx->metadata->width;
   // The 8086 computes the modulus of the count after the zero check, which is
   // different than the 80286 and later processors.
-  uint8_t effective_count = count % YCPUNumBits[ctx->metadata->width];
+  uint8_t effective_count = count % YCPUNumBits[width];
   uint32_t value = YCPUFromOperand(op);
-  uint32_t result =
-      (value >> effective_count) |
-      (value << (YCPUNumBits[ctx->metadata->width] - effective_count));
+  uint32_t result = (value >> effective_count) |
+                    (value << (YCPUNumBits[width] - effective_count));
   YCPUWriteOperand(ctx, op, result);
-  bool last_lsb = (result & YCPUSignBit[ctx->metadata->width]) != 0;
-  YCPUSetFlag(ctx->cpu, Y_CPU_CF, last_lsb);
-  YCPUSetOverflowFlagAfterRightRotate(ctx, result);
+  const bool last_lsb = YCPUIsSignBitSet(width, result);
+  YCPUSetCarryAndOverflowFlags(
+      ctx->cpu, last_lsb, YCPUOverflowAfterRightRotate(width, result));
   return Y_CPU_INSTRUCTION_EXECUTED;
 }
 
@@ -7302,15 +7394,15 @@ Y_FILE_PRIVATE YCPUInstructionResult YCPUExecuteGroup2Rcl(
   uint32_t result = value;
   bool last_msb = YCPUGetFlag(ctx->cpu, Y_CPU_CF);
   if (effective_count > 0) {
-    uint32_t cf_value = last_msb ? (1 << (effective_count - 1)) : 0;
+    uint32_t cf_value = last_msb ? (1u << (effective_count - 1)) : 0;
     result = ((value << effective_count) | cf_value |
               (value >> (YCPUNumBits[width] - (effective_count - 1)))) &
              YCPUMaxValue[width];
     YCPUWriteOperand(ctx, op, result);
-    last_msb = ((value << (effective_count - 1)) & YCPUSignBit[width]) != 0;
+    last_msb = YCPUIsSignBitSet(width, value << (effective_count - 1));
   }
-  YCPUSetFlag(ctx->cpu, Y_CPU_CF, last_msb);
-  YCPUSetOverflowFlagAfterLeftShift(ctx, result, last_msb);
+  YCPUSetCarryAndOverflowFlags(
+      ctx->cpu, last_msb, YCPUOverflowAfterLeftShift(width, result, last_msb));
   return Y_CPU_INSTRUCTION_EXECUTED;
 }
 
@@ -7338,10 +7430,10 @@ Y_FILE_PRIVATE YCPUInstructionResult YCPUExecuteGroup2Rcr(
               (value << (YCPUNumBits[width] - (effective_count - 1)))) &
              YCPUMaxValue[width];
     YCPUWriteOperand(ctx, op, result);
-    last_lsb = ((value >> (effective_count - 1)) & 1) != 0;
+    last_lsb = ((value >> (effective_count - 1)) & 1u) != 0;
   }
-  YCPUSetFlag(ctx->cpu, Y_CPU_CF, last_lsb);
-  YCPUSetOverflowFlagAfterRightRotate(ctx, result);
+  YCPUSetCarryAndOverflowFlags(
+      ctx->cpu, last_lsb, YCPUOverflowAfterRightRotate(width, result));
   return Y_CPU_INSTRUCTION_EXECUTED;
 }
 
@@ -7366,10 +7458,9 @@ Y_FILE_PRIVATE YCPUInstructionResult YCPUExecuteGroup2Setmo(
   }
   const uint32_t result = YCPUMaxValue[ctx->metadata->width];
   YCPUWriteOperand(ctx, op, result);
-  YCPUSetFlag(ctx->cpu, Y_CPU_CF, false);
-  YCPUSetFlag(ctx->cpu, Y_CPU_AF, false);
-  YCPUSetFlag(ctx->cpu, Y_CPU_OF, false);
-  YCPUSetCommonFlagsAfterInstruction(ctx, result);
+  // Every bit of result (0xFF or 0xFFFF) is 1: non-zero, sign bit set, low byte
+  // has even parity; CF, AF and OF are cleared.
+  YCPUSetArithmeticFlags(ctx->cpu, Y_CPU_SF | Y_CPU_PF);
   return Y_CPU_INSTRUCTION_EXECUTED;
 }
 
@@ -7454,10 +7545,11 @@ YCPUExecuteNot(const YCPUInstructionContext* ctx, YCPUOperand* op) {
 // NEG r/m16
 Y_FILE_PRIVATE YCPUInstructionResult
 YCPUExecuteNeg(const YCPUInstructionContext* ctx, YCPUOperand* op) {
-  int32_t op_value = YCPUFromSignedOperand(ctx->metadata->width, op);
-  int32_t result_value = -op_value;
+  const uint32_t op_value = YCPUFromOperand(op);
+  const uint32_t result_value = 0u - op_value;
   YCPUWriteOperand(ctx, op, result_value);
-  YCPUSetFlagsAfterSub(ctx, 0, op_value, result_value, false);
+  YCPUSetFlagsAfterSub(
+      ctx->cpu, ctx->metadata->width, 0, op_value, result_value);
   return Y_CPU_INSTRUCTION_EXECUTED;
 }
 
@@ -7508,8 +7600,7 @@ Y_FILE_PRIVATE YCPUInstructionResult YCPUExecuteMulCommon(
   YCPUWriteOperandAddress(
       ctx, &YCPUMulDivResultHighHalfAddress[width], result_high_half);
 
-  YCPUSetFlag(ctx->cpu, Y_CPU_CF, did_overflow);
-  YCPUSetFlag(ctx->cpu, Y_CPU_OF, did_overflow);
+  YCPUSetCarryAndOverflowFlags(ctx->cpu, did_overflow, did_overflow);
 
   return Y_CPU_INSTRUCTION_EXECUTED;
 }

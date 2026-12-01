@@ -18,24 +18,32 @@ typedef YCPUInstructionResult (*YCPUGroup2ExecuteInstructionFn)(
 // rather than an undefined value. Each rule below is that last pass written in
 // closed form.
 
+enum {
+  // Sign bit of a byte (and of a word once shifted right by 8).
+  Y_CPU_BYTE_SIGN_BIT = 0x80,
+};
+
+// Whether the sign bit of value at width (bit 7 for byte, bit 15 for word) is
+// set.
+Y_FILE_PRIVATE bool YCPUIsSignBitSet(YCPUWidth width, uint32_t value) {
+  return ((value >> ((uint32_t)width << 3)) & Y_CPU_BYTE_SIGN_BIT) != 0;
+}
+
 // Overflow after a left shift or rotate: the bit shifted out of the top
 // differs from the sign bit left behind, which is to say the last pass changed
 // the sign of the value.
-Y_FILE_PRIVATE void YCPUSetOverflowFlagAfterLeftShift(
-    const YCPUInstructionContext* ctx, uint32_t result, bool did_carry) {
-  const bool result_sign = (result & YCPUSignBit[ctx->metadata->width]) != 0;
-  YCPUSetFlag(ctx->cpu, Y_CPU_OF, did_carry != result_sign);
+Y_FILE_PRIVATE bool YCPUOverflowAfterLeftShift(
+    YCPUWidth width, uint32_t result, bool did_carry) {
+  return did_carry != YCPUIsSignBitSet(width, result);
 }
 
 // Overflow after a right rotate: the top two bits of the result differ. The
 // bit rotated into the top came from the bottom, so this again says the last
 // pass changed the sign of the value.
-Y_FILE_PRIVATE void YCPUSetOverflowFlagAfterRightRotate(
-    const YCPUInstructionContext* ctx, uint32_t result) {
-  const uint32_t sign_bit = YCPUSignBit[ctx->metadata->width];
-  const bool result_sign = (result & sign_bit) != 0;
-  const bool below_sign = (result & (sign_bit >> 1)) != 0;
-  YCPUSetFlag(ctx->cpu, Y_CPU_OF, result_sign != below_sign);
+Y_FILE_PRIVATE bool YCPUOverflowAfterRightRotate(
+    YCPUWidth width, uint32_t result) {
+  const uint32_t top = result >> ((uint32_t)width << 3);
+  return ((top ^ (top << 1)) & Y_CPU_BYTE_SIGN_BIT) != 0;
 }
 
 // The 8086/8088 does not mask the shift count the way the 80186 and later do,
@@ -60,15 +68,15 @@ Y_FILE_PRIVATE YCPUInstructionResult YCPUExecuteGroup2Shl(
   if (count == 0) {
     return Y_CPU_INSTRUCTION_EXECUTED;
   }
+  const YCPUWidth width = ctx->metadata->width;
   count = YCPUClampShiftCount(ctx, count);
   uint32_t value = YCPUFromOperand(op);
-  uint32_t result = (value << count) & YCPUMaxValue[ctx->metadata->width];
+  uint32_t result = (value << count) & YCPUMaxValue[width];
   YCPUWriteOperand(ctx, op, result);
-  bool last_msb =
-      ((value << (count - 1)) & YCPUSignBit[ctx->metadata->width]) != 0;
-  YCPUSetFlag(ctx->cpu, Y_CPU_CF, last_msb);
-  YCPUSetOverflowFlagAfterLeftShift(ctx, result, last_msb);
-  YCPUSetCommonFlagsAfterInstruction(ctx, result);
+  const bool last_msb = YCPUIsSignBitSet(width, value << (count - 1));
+  YCPUSetFlagsAfterShift(
+      ctx->cpu, width, result, last_msb,
+      YCPUOverflowAfterLeftShift(width, result, last_msb));
   return Y_CPU_INSTRUCTION_EXECUTED;
 }
 
@@ -82,17 +90,17 @@ Y_FILE_PRIVATE Y_HOT YCPUInstructionResult YCPUExecuteGroup2Shr(
   if (count == 0) {
     return Y_CPU_INSTRUCTION_EXECUTED;
   }
+  const YCPUWidth width = ctx->metadata->width;
   count = YCPUClampShiftCount(ctx, count);
   uint32_t value = YCPUFromOperand(op);
   uint32_t result = value >> count;
   YCPUWriteOperand(ctx, op, result);
-  bool last_lsb = ((value >> (count - 1)) & 1) != 0;
-  YCPUSetFlag(ctx->cpu, Y_CPU_CF, last_lsb);
+  const bool last_lsb = ((value >> (count - 1)) & 1u) != 0;
   // A right shift clears the sign bit on its first pass, so only a shift by
   // one can leave a sign change behind.
-  bool original_msb = ((value & YCPUSignBit[ctx->metadata->width]) != 0);
-  YCPUSetFlag(ctx->cpu, Y_CPU_OF, count == 1 && original_msb);
-  YCPUSetCommonFlagsAfterInstruction(ctx, result);
+  const bool original_msb = YCPUIsSignBitSet(width, value);
+  YCPUSetFlagsAfterShift(
+      ctx->cpu, width, result, last_lsb, (count == 1) & original_msb);
   return Y_CPU_INSTRUCTION_EXECUTED;
 }
 
@@ -106,16 +114,15 @@ Y_FILE_PRIVATE YCPUInstructionResult YCPUExecuteGroup2Sar(
   if (count == 0) {
     return Y_CPU_INSTRUCTION_EXECUTED;
   }
+  const YCPUWidth width = ctx->metadata->width;
   count = YCPUClampShiftCount(ctx, count);
-  int32_t value = YCPUFromSignedOperand(ctx->metadata->width, op);
+  int32_t value = YCPUFromSignedOperand(width, op);
   int32_t result = value >> count;
-  YCPUWriteOperand(ctx, op, result);
-  bool last_lsb = ((value >> (count - 1)) & 1) != 0;
-  YCPUSetFlag(ctx->cpu, Y_CPU_CF, last_lsb);
+  YCPUWriteOperand(ctx, op, (uint32_t)result);
+  const bool last_lsb = ((value >> (count - 1)) & 1) != 0;
   // An arithmetic right shift preserves the sign bit, so it can never
   // overflow.
-  YCPUSetFlag(ctx->cpu, Y_CPU_OF, false);
-  YCPUSetCommonFlagsAfterInstruction(ctx, result);
+  YCPUSetFlagsAfterShift(ctx->cpu, width, (uint32_t)result, last_lsb, false);
   return Y_CPU_INSTRUCTION_EXECUTED;
 }
 
@@ -129,17 +136,17 @@ Y_FILE_PRIVATE YCPUInstructionResult YCPUExecuteGroup2Rol(
   if (count == 0) {
     return Y_CPU_INSTRUCTION_EXECUTED;
   }
+  const YCPUWidth width = ctx->metadata->width;
   // The 8086 computes the modulus of the count after the zero check, which is
   // different than the 80286 and later processors.
-  uint8_t effective_count = count % YCPUNumBits[ctx->metadata->width];
+  uint8_t effective_count = count % YCPUNumBits[width];
   uint32_t value = YCPUFromOperand(op);
-  uint32_t result =
-      (value << effective_count) |
-      (value >> (YCPUNumBits[ctx->metadata->width] - effective_count));
+  uint32_t result = (value << effective_count) |
+                    (value >> (YCPUNumBits[width] - effective_count));
   YCPUWriteOperand(ctx, op, result);
-  bool last_msb = (result & 1) != 0;
-  YCPUSetFlag(ctx->cpu, Y_CPU_CF, last_msb);
-  YCPUSetOverflowFlagAfterLeftShift(ctx, result, last_msb);
+  const bool last_msb = (result & 1u) != 0;
+  YCPUSetCarryAndOverflowFlags(
+      ctx->cpu, last_msb, YCPUOverflowAfterLeftShift(width, result, last_msb));
   return Y_CPU_INSTRUCTION_EXECUTED;
 }
 
@@ -153,17 +160,17 @@ Y_FILE_PRIVATE YCPUInstructionResult YCPUExecuteGroup2Ror(
   if (count == 0) {
     return Y_CPU_INSTRUCTION_EXECUTED;
   }
+  const YCPUWidth width = ctx->metadata->width;
   // The 8086 computes the modulus of the count after the zero check, which is
   // different than the 80286 and later processors.
-  uint8_t effective_count = count % YCPUNumBits[ctx->metadata->width];
+  uint8_t effective_count = count % YCPUNumBits[width];
   uint32_t value = YCPUFromOperand(op);
-  uint32_t result =
-      (value >> effective_count) |
-      (value << (YCPUNumBits[ctx->metadata->width] - effective_count));
+  uint32_t result = (value >> effective_count) |
+                    (value << (YCPUNumBits[width] - effective_count));
   YCPUWriteOperand(ctx, op, result);
-  bool last_lsb = (result & YCPUSignBit[ctx->metadata->width]) != 0;
-  YCPUSetFlag(ctx->cpu, Y_CPU_CF, last_lsb);
-  YCPUSetOverflowFlagAfterRightRotate(ctx, result);
+  const bool last_lsb = YCPUIsSignBitSet(width, result);
+  YCPUSetCarryAndOverflowFlags(
+      ctx->cpu, last_lsb, YCPUOverflowAfterRightRotate(width, result));
   return Y_CPU_INSTRUCTION_EXECUTED;
 }
 
@@ -187,15 +194,15 @@ Y_FILE_PRIVATE YCPUInstructionResult YCPUExecuteGroup2Rcl(
   uint32_t result = value;
   bool last_msb = YCPUGetFlag(ctx->cpu, Y_CPU_CF);
   if (effective_count > 0) {
-    uint32_t cf_value = last_msb ? (1 << (effective_count - 1)) : 0;
+    uint32_t cf_value = last_msb ? (1u << (effective_count - 1)) : 0;
     result = ((value << effective_count) | cf_value |
               (value >> (YCPUNumBits[width] - (effective_count - 1)))) &
              YCPUMaxValue[width];
     YCPUWriteOperand(ctx, op, result);
-    last_msb = ((value << (effective_count - 1)) & YCPUSignBit[width]) != 0;
+    last_msb = YCPUIsSignBitSet(width, value << (effective_count - 1));
   }
-  YCPUSetFlag(ctx->cpu, Y_CPU_CF, last_msb);
-  YCPUSetOverflowFlagAfterLeftShift(ctx, result, last_msb);
+  YCPUSetCarryAndOverflowFlags(
+      ctx->cpu, last_msb, YCPUOverflowAfterLeftShift(width, result, last_msb));
   return Y_CPU_INSTRUCTION_EXECUTED;
 }
 
@@ -223,10 +230,10 @@ Y_FILE_PRIVATE YCPUInstructionResult YCPUExecuteGroup2Rcr(
               (value << (YCPUNumBits[width] - (effective_count - 1)))) &
              YCPUMaxValue[width];
     YCPUWriteOperand(ctx, op, result);
-    last_lsb = ((value >> (effective_count - 1)) & 1) != 0;
+    last_lsb = ((value >> (effective_count - 1)) & 1u) != 0;
   }
-  YCPUSetFlag(ctx->cpu, Y_CPU_CF, last_lsb);
-  YCPUSetOverflowFlagAfterRightRotate(ctx, result);
+  YCPUSetCarryAndOverflowFlags(
+      ctx->cpu, last_lsb, YCPUOverflowAfterRightRotate(width, result));
   return Y_CPU_INSTRUCTION_EXECUTED;
 }
 
@@ -251,10 +258,9 @@ Y_FILE_PRIVATE YCPUInstructionResult YCPUExecuteGroup2Setmo(
   }
   const uint32_t result = YCPUMaxValue[ctx->metadata->width];
   YCPUWriteOperand(ctx, op, result);
-  YCPUSetFlag(ctx->cpu, Y_CPU_CF, false);
-  YCPUSetFlag(ctx->cpu, Y_CPU_AF, false);
-  YCPUSetFlag(ctx->cpu, Y_CPU_OF, false);
-  YCPUSetCommonFlagsAfterInstruction(ctx, result);
+  // Every bit of result (0xFF or 0xFFFF) is 1: non-zero, sign bit set, low byte
+  // has even parity; CF, AF and OF are cleared.
+  YCPUSetArithmeticFlags(ctx->cpu, Y_CPU_SF | Y_CPU_PF);
   return Y_CPU_INSTRUCTION_EXECUTED;
 }
 

@@ -11,12 +11,46 @@
 // Helpers - instructions_helpers.h
 // ============================================================================
 
-// Set common CPU flags after an instruction. This includes:
-// - Zero flag (ZF)
-// - Sign flag (SF)
-// - Parity Flag (PF)
-Y_MODULE_PRIVATE void YCPUSetCommonFlagsAfterInstruction(
-    const YCPUInstructionContext* ctx, uint32_t result);
+// Set common CPU flags (ZF, SF, PF) after an instruction.
+Y_MODULE_PRIVATE void YCPUSetCommonFlags(
+    YCPUState* cpu, YCPUWidth width, uint32_t result);
+
+// Set CPU flags after a boolean instruction (AND, OR, XOR, TEST): ZF, SF, PF
+// from result, CF and OF cleared.
+Y_MODULE_PRIVATE void YCPUSetFlagsAfterBoolean(
+    YCPUState* cpu, YCPUWidth width, uint32_t result);
+
+// Set CPU flags after an ADD or ADC instruction (ZF, SF, PF, AF, OF, CF).
+Y_MODULE_PRIVATE void YCPUSetFlagsAfterAdd(
+    YCPUState* cpu, YCPUWidth width, uint32_t op1, uint32_t op2,
+    uint32_t result);
+
+// Set CPU flags after an INC instruction (ZF, SF, PF, AF, OF; preserves CF).
+Y_MODULE_PRIVATE void YCPUSetFlagsAfterInc(
+    YCPUState* cpu, YCPUWidth width, uint32_t op1, uint32_t result);
+
+// Set CPU flags after a SUB, SBB, CMP, or NEG instruction (ZF, SF, PF, AF, OF,
+// CF).
+Y_MODULE_PRIVATE void YCPUSetFlagsAfterSub(
+    YCPUState* cpu, YCPUWidth width, uint32_t op1, uint32_t op2,
+    uint32_t result);
+
+// Set CPU flags after a DEC instruction (ZF, SF, PF, AF, OF; preserves CF).
+Y_MODULE_PRIVATE void YCPUSetFlagsAfterDec(
+    YCPUState* cpu, YCPUWidth width, uint32_t op1, uint32_t result);
+
+// Set CPU flags after a shift instruction (SHL, SHR, SAR): ZF, SF, PF, CF, OF.
+Y_MODULE_PRIVATE void YCPUSetFlagsAfterShift(
+    YCPUState* cpu, YCPUWidth width, uint32_t result, bool carry,
+    bool overflow);
+
+// Set carry and overflow flags (ROL, ROR, RCL, RCR, MUL, IMUL).
+Y_MODULE_PRIVATE void YCPUSetCarryAndOverflowFlags(
+    YCPUState* cpu, bool carry, bool overflow);
+
+// Replace all six arithmetic flags (CF, PF, AF, ZF, SF, OF) with a constant
+// combination of flag bits (SETMO, AAM divide by zero).
+Y_MODULE_PRIVATE void YCPUSetArithmeticFlags(YCPUState* cpu, uint16_t flags);
 
 // Apply the bits that are not flags to a value on its way into the flags
 // register. POPF, IRET and SAHF all load flags from somewhere the guest
@@ -162,11 +196,6 @@ YCPUExecuteIncRegister(const YCPUInstructionContext* ctx);
 // Subtraction instructions - instructions_sub.c
 // ============================================================================
 
-// Set CPU flags after a SUB, SBB, CMP, or NEG instruction.
-Y_MODULE_PRIVATE void YCPUSetFlagsAfterSub(
-    const YCPUInstructionContext* ctx, uint32_t op1, uint32_t op2,
-    uint32_t result, bool did_borrow);
-
 // Common logic for SUB instructions
 Y_MODULE_PRIVATE YCPUInstructionResult YCPUExecuteSub(
     const YCPUInstructionContext* ctx, YCPUOperand* dest,
@@ -246,8 +275,6 @@ YCPUExecuteCmpImmediateToALOrAX(const YCPUInstructionContext* ctx);
 // Boolean instructions - instructions_bool.c
 // ============================================================================
 
-Y_MODULE_PRIVATE void YCPUSetFlagsAfterBooleanInstruction(
-    const YCPUInstructionContext* ctx, uint32_t result);
 // Common logic for AND instructions.
 Y_MODULE_PRIVATE YCPUInstructionResult YCPUExecuteBooleanAnd(
     const YCPUInstructionContext* ctx, YCPUOperand* dest,

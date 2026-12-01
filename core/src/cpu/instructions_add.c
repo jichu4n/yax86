@@ -9,68 +9,16 @@
 // ADD, ADC, and INC instructions
 // ============================================================================
 
-// Set CPU flags after an INC instruction.
-// Other than common flags, the INC instruction sets the following flags:
-// - Overflow Flag (OF) - Set when result has wrong sign
-// - Auxiliary Carry Flag (AF) - carry from bit 3 to bit 4
-Y_FILE_PRIVATE void YCPUSetFlagsAfterInc(
-    const YCPUInstructionContext* ctx, uint32_t op1, uint32_t op2,
-    uint32_t result, bool did_carry) {
-  YCPUSetCommonFlagsAfterInstruction(ctx, result);
-
-  // Overflow Flag (OF) Set when result has wrong sign (both operands have same
-  // sign but result has different sign)
-  uint32_t sign_bit = YCPUSignBit[ctx->metadata->width];
-  bool op1_sign = (op1 & sign_bit) != 0;
-  bool op2_sign = (op2 & sign_bit) != 0;
-  bool result_sign = (result & sign_bit) != 0;
-  YCPUSetFlag(
-      ctx->cpu, Y_CPU_OF, (op1_sign == op2_sign) && (result_sign != op1_sign));
-
-  // Auxiliary Carry Flag (AF) - carry from bit 3 to bit 4
-  YCPUSetFlag(
-      ctx->cpu, Y_CPU_AF,
-      ((op1 & 0xF) + (op2 & 0xF) + (did_carry ? 1 : 0)) > 0xF);
-}
-
-// Set CPU flags after an ADD or ADC instruction.
-// Other than the flags set by the INC instruction, the ADD instruction sets the
-// following flags:
-// - Carry Flag (CF) - Set when result overflows the maximum width
-Y_FILE_PRIVATE void YCPUSetFlagsAfterAdd(
-    const YCPUInstructionContext* ctx, uint32_t op1, uint32_t op2,
-    uint32_t result, bool did_carry) {
-  YCPUSetFlagsAfterInc(ctx, op1, op2, result, did_carry);
-  // Carry Flag (CF)
-  YCPUSetFlag(ctx->cpu, Y_CPU_CF, result > YCPUMaxValue[ctx->metadata->width]);
-}
-
-// Common signature of YCPUSetFlagsAfterAdd and YCPUSetFlagsAfterInc.
-typedef void (*YCPUSetFlagsAfterAddFn)(
-    const YCPUInstructionContext* ctx, uint32_t op1, uint32_t op2,
-    uint32_t result, bool did_carry);
-
-// Common logic for ADD, ADC, and INC instructions.
-Y_FILE_PRIVATE YCPUInstructionResult YCPUExecuteAddCommon(
-    const YCPUInstructionContext* ctx, YCPUOperand* dest,
-    YCPUOperandValue src_value, bool uses_carry,
-    YCPUSetFlagsAfterAddFn set_flags_after_fn) {
-  uint32_t raw_dest_value = YCPUFromOperand(dest);
-  uint32_t raw_src_value = YCPUFromOperandValue(src_value);
-  bool should_carry = uses_carry && YCPUGetFlag(ctx->cpu, Y_CPU_CF);
-  uint32_t result = raw_dest_value + raw_src_value + (should_carry ? 1 : 0);
-  YCPUWriteOperand(ctx, dest, result);
-  (*set_flags_after_fn)(
-      ctx, raw_dest_value, raw_src_value, result, should_carry);
-  return Y_CPU_INSTRUCTION_EXECUTED;
-}
-
 // Common logic for ADD instructions
 Y_MODULE_PRIVATE YCPUInstructionResult YCPUExecuteAdd(
     const YCPUInstructionContext* ctx, YCPUOperand* dest,
     YCPUOperandValue src_value) {
-  return YCPUExecuteAddCommon(
-      ctx, dest, src_value, /* uses_carry */ false, YCPUSetFlagsAfterAdd);
+  const uint32_t op1 = YCPUFromOperand(dest);
+  const uint32_t op2 = YCPUFromOperandValue(src_value);
+  const uint32_t result = op1 + op2;
+  YCPUWriteOperand(ctx, dest, result);
+  YCPUSetFlagsAfterAdd(ctx->cpu, ctx->metadata->width, op1, op2, result);
+  return Y_CPU_INSTRUCTION_EXECUTED;
 }
 
 // ADD r/m8, r8
@@ -109,8 +57,13 @@ YCPUExecuteAddImmediateToALOrAX(const YCPUInstructionContext* ctx) {
 Y_MODULE_PRIVATE Y_HOT YCPUInstructionResult YCPUExecuteAddWithCarry(
     const YCPUInstructionContext* ctx, YCPUOperand* dest,
     YCPUOperandValue src_value) {
-  return YCPUExecuteAddCommon(
-      ctx, dest, src_value, /* uses_carry */ true, YCPUSetFlagsAfterAdd);
+  const uint32_t op1 = YCPUFromOperand(dest);
+  const uint32_t op2 = YCPUFromOperandValue(src_value);
+  const uint32_t carry = (uint32_t)YCPUGetFlag(ctx->cpu, Y_CPU_CF);
+  const uint32_t result = op1 + op2 + carry;
+  YCPUWriteOperand(ctx, dest, result);
+  YCPUSetFlagsAfterAdd(ctx->cpu, ctx->metadata->width, op1, op2, result);
+  return Y_CPU_INSTRUCTION_EXECUTED;
 }
 
 // ADC r/m8, r8
@@ -149,17 +102,21 @@ YCPUExecuteAddImmediateToALOrAXWithCarry(const YCPUInstructionContext* ctx) {
 // Common logic for INC instructions
 Y_MODULE_PRIVATE YCPUInstructionResult
 YCPUExecuteInc(const YCPUInstructionContext* ctx, YCPUOperand* dest) {
-  YCPUOperandValue src_value = 1;
-  return YCPUExecuteAddCommon(
-      ctx, dest, src_value, /* uses_carry */ false, YCPUSetFlagsAfterInc);
+  const uint32_t op1 = YCPUFromOperand(dest);
+  const uint32_t result = op1 + 1u;
+  YCPUWriteOperand(ctx, dest, result);
+  YCPUSetFlagsAfterInc(ctx->cpu, ctx->metadata->width, op1, result);
+  return Y_CPU_INSTRUCTION_EXECUTED;
 }
 
 // INC AX/CX/DX/BX/SP/BP/SI/DI
 Y_MODULE_PRIVATE YCPUInstructionResult
 YCPUExecuteIncRegister(const YCPUInstructionContext* ctx) {
-  YCPURegisterIndex register_index =
+  const YCPURegisterIndex register_index =
       (YCPURegisterIndex)(ctx->instruction->opcode - 0x40);
-  YCPUOperand dest;
-  YCPUReadRegisterOperandForRegisterIndex(ctx, register_index, &dest);
-  return YCPUExecuteInc(ctx, &dest);
+  const uint32_t op1 = ctx->cpu->registers[register_index];
+  const uint32_t result = op1 + 1u;
+  ctx->cpu->registers[register_index] = (uint16_t)result;
+  YCPUSetFlagsAfterInc(ctx->cpu, Y_CPU_WORD, op1, result);
+  return Y_CPU_INSTRUCTION_EXECUTED;
 }

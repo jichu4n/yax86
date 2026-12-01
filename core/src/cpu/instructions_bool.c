@@ -9,22 +9,13 @@
 // Boolean AND, OR and XOR instructions
 // ============================================================================
 
-Y_MODULE_PRIVATE void YCPUSetFlagsAfterBooleanInstruction(
-    const YCPUInstructionContext* ctx, uint32_t result) {
-  YCPUSetCommonFlagsAfterInstruction(ctx, result);
-  // Carry Flag (CF) should be cleared
-  YCPUSetFlag(ctx->cpu, Y_CPU_CF, false);
-  // Overflow Flag (OF) should be cleared
-  YCPUSetFlag(ctx->cpu, Y_CPU_OF, false);
-}
-
 // Common logic for AND instructions.
 Y_MODULE_PRIVATE YCPUInstructionResult YCPUExecuteBooleanAnd(
     const YCPUInstructionContext* ctx, YCPUOperand* dest,
     YCPUOperandValue src_value) {
   uint32_t result = YCPUFromOperand(dest) & YCPUFromOperandValue(src_value);
   YCPUWriteOperand(ctx, dest, result);
-  YCPUSetFlagsAfterBooleanInstruction(ctx, result);
+  YCPUSetFlagsAfterBoolean(ctx->cpu, ctx->metadata->width, result);
   return Y_CPU_INSTRUCTION_EXECUTED;
 }
 
@@ -68,7 +59,7 @@ Y_MODULE_PRIVATE YCPUInstructionResult YCPUExecuteBooleanOr(
     YCPUOperandValue src_value) {
   uint32_t result = YCPUFromOperand(dest) | YCPUFromOperandValue(src_value);
   YCPUWriteOperand(ctx, dest, result);
-  YCPUSetFlagsAfterBooleanInstruction(ctx, result);
+  YCPUSetFlagsAfterBoolean(ctx->cpu, ctx->metadata->width, result);
   return Y_CPU_INSTRUCTION_EXECUTED;
 }
 
@@ -112,7 +103,7 @@ Y_MODULE_PRIVATE YCPUInstructionResult YCPUExecuteBooleanXor(
     YCPUOperandValue src_value) {
   uint32_t result = YCPUFromOperand(dest) ^ YCPUFromOperandValue(src_value);
   YCPUWriteOperand(ctx, dest, result);
-  YCPUSetFlagsAfterBooleanInstruction(ctx, result);
+  YCPUSetFlagsAfterBoolean(ctx->cpu, ctx->metadata->width, result);
   return Y_CPU_INSTRUCTION_EXECUTED;
 }
 
@@ -159,7 +150,7 @@ Y_MODULE_PRIVATE YCPUInstructionResult YCPUExecuteTest(
     const YCPUInstructionContext* ctx, YCPUOperand* dest,
     YCPUOperandValue src_value) {
   uint32_t result = YCPUFromOperand(dest) & YCPUFromOperandValue(src_value);
-  YCPUSetFlagsAfterBooleanInstruction(ctx, result);
+  YCPUSetFlagsAfterBoolean(ctx->cpu, ctx->metadata->width, result);
   return Y_CPU_INSTRUCTION_EXECUTED;
 }
 
