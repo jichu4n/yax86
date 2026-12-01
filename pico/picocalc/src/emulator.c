@@ -783,10 +783,7 @@ static bool InitVM(void) {
   g_is_vm_up = true;
   if (g_init_status->clock_revert != kClockRevertNone) {
     char message[kTextColumns + 1];
-    snprintf(
-        message, sizeof(message), "Reverted clock from %uMHz to 250MHz: %s",
-        (unsigned)(g_init_status->reverted_from_khz / 1000),
-        InitClockRevertDescription(g_init_status->clock_revert));
+    InitFormatClockRevert(g_init_status, message, sizeof(message));
     EmulatorStatusBarPostMessage(message);
   }
   if (RequestedRAMSize() > g_guest_ram_size) {

@@ -203,15 +203,18 @@ PICO_SDK_PATH=/usr/share/pico-sdk ./pico/picocalc/build.sh pico2
   behind from POST, and further only by what was dropped.
 - **The system clock is chosen at power on from `yax86/yax86.cfg`'s
   `system_clock_mhz` (`250`, `300` or `360`, defaulting to `250`)**, after USB
-  is up and with the watchdog armed (`src/init.c`). Before `set_sys_clock_khz()`
-  runs, `SetFlashClkdiv()` executes from SRAM with interrupts disabled to set
-  the smallest even XIP flash divider keeping flash at or below stock
-  (62.5MHz on `pico`: /4 at 250MHz, /6 at 300 and 360MHz; 75MHz on `pico2`: /4
-  at 250 and 300MHz, /6 at 360MHz), and core voltage is set to 1.20V for 250
-  and 300MHz or 1.30V above 300MHz (360MHz held at 1.25V on both boards; 1.30V
-  leaves 50mV margin). If the SD card was already mounted at stock clock to
-  read `yax86.cfg`, `SdcardUpdateClock()` recalculates SPI0's divider against
-  the 48MHz USB PLL right after the clock switch.
+  is up and with the watchdog armed (`src/init.c`). If the SD card was mounted
+  at stock clock to read `yax86.cfg`, `SdcardUpdateClock()` recalculates
+  SPI0's divider against the 48MHz USB PLL right after the clock switch.
+- **The XIP flash divider is updated in SRAM before raising `clk_sys`**:
+  `SetFlashClkdiv()` runs with interrupts disabled (and before core 1 starts)
+  to set the smallest even divider keeping flash at or below stock (62.5MHz on
+  `pico`: /4 at 250MHz, /6 at 300 and 360MHz; 75MHz on `pico2`: /4 at 250 and
+  300MHz, /6 at 360MHz), so 250MHz keeps full flash speed.
+- **Core voltage follows the clock**: 1.20V for 250 and 300MHz, and 1.30V
+  above 300MHz. Both boards passed a `dos-boot` run at 300MHz/1.20V and
+  360MHz/1.25V (leaving 50mV margin at 1.30V); a multi-hour soak is still to
+  be run before exposing the setting in Settings.
 - **A non-default clock (`300` or `360`) runs on a 30-second trial and reverts
   itself on failure**: the watchdog stays armed (6s timeout) through
   `PsramInit()`, peripheral init and the first 30 seconds of running, and
@@ -219,12 +222,14 @@ PICO_SDK_PATH=/usr/share/pico-sdk ./pico/picocalc/build.sh pico2
   `picotool reboot -f` (which clears `scratch[4]` and shortens the countdown
   to 100ms) is never blocked and never mistaken for a failure. A clock-switch
   hang, PSRAM self-test failure or hang, watchdog timeout during the trial, or
-  hard fault at a non-default clock reverts the next boot to 250MHz, saves
-  `system_clock_mhz=250` back to `yax86.cfg` at stock clock before raising,
-  keeps paging enabled, logs `clock_reverted`, and posts a status message.
-  Once the 30-second trial passes, the watchdog is disarmed (`clock_trial_passed`),
-  and at 250MHz it is disarmed as soon as the clock switch is survived (a hang
-  at 250MHz itself falls back to stock as `skipped_after_hang`).
+  hard fault reverts the next boot to 250MHz, saves `system_clock_mhz=250`
+  back to `yax86.cfg` at stock clock before raising, keeps paging enabled,
+  logs `clock_reverted`, and posts a status message. Once the 30-second trial
+  passes, the watchdog is disarmed (`clock_trial_passed`); deliberately, a
+  later hard fault on a non-default clock still reverts to 250MHz rather than
+  only disabling paging for one start (as a fault at 250MHz does). At 250MHz
+  the watchdog is disarmed as soon as the clock switch is survived (a hang at
+  250MHz itself falls back to stock as `skipped_after_hang`).
 
 ## The LCD
 

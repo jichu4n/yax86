@@ -237,10 +237,7 @@ static __noinline StartResult Start(uint8_t* copy_buffer, VMConfig* vm) {
                            g_settings->boot_delay > 0 && g_vms->num_vms > 0;
   if (were_settings_read && g_init_status->clock_revert != kClockRevertNone) {
     char message[kTextColumns + 1];
-    snprintf(
-        message, sizeof(message), "Reverted clock from %uMHz to 250MHz: %s",
-        (unsigned)(g_init_status->reverted_from_khz / 1000),
-        InitClockRevertDescription(g_init_status->clock_revert));
+    InitFormatClockRevert(g_init_status, message, sizeof(message));
     StatusBarSetProblem(message);
   }
   OpenMenu(

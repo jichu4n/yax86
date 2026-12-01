@@ -68,14 +68,18 @@ typedef struct ClockTrialState {
   uint32_t marker;
   uint32_t clock_khz;
   ClockTrialPhase phase;
-  bool is_from_settings;
 } ClockTrialState;
 
 // Deliberately not zeroed at startup: survives watchdog/hard-fault reboots
 // but not a power cycle.
+// Guards a default or build-time clock switch. See ApplyClock().
 static uint32_t __uninitialized_ram(g_overclock_marker);
+// Tracks a non-default runtime clock through switching, PSRAM and the trial
+// window. See ApplyClock() and CheckPreviousTrial().
 static ClockTrialState __uninitialized_ram(g_clock_trial);
+// Guards bringing the PSRAM up at the default or stock clock. See StartPsram().
 static uint32_t __uninitialized_ram(g_psram_marker);
+// Set by the hard fault handler for the start after. See isr_hardfault().
 static uint32_t __uninitialized_ram(g_fault_marker);
 
 // Deadline and status pointer for the active trial on this boot.
@@ -114,8 +118,13 @@ const char* InitClockRevertName(ClockRevertReason reason) {
   return kClockRevertNames[reason];
 }
 
-const char* InitClockRevertDescription(ClockRevertReason reason) {
-  return kClockRevertDescriptions[reason];
+void InitFormatClockRevert(
+    const InitStatus* status, char* buffer, size_t size) {
+  snprintf(
+      buffer, size, "Reverted clock from %uMHz to %s: %s",
+      (unsigned)(status->reverted_from_khz / kHzPerKHz),
+      SettingsSystemClockLabel(kSystemClockDefault),
+      kClockRevertDescriptions[status->clock_revert]);
 }
 
 void InitFormatKeyboardVersion(
@@ -192,8 +201,7 @@ static __noinline void __not_in_flash_func(SetFlashClkdiv)(uint32_t clkdiv) {
 // while armed during a trial InitClockTrialTick() stops feeding it if
 // watchdog_hw->scratch[4] is cleared by watchdog_reboot() (used by
 // picotool reboot -f), so picotool resets always work.
-static OverclockResult ApplyClock(
-    uint32_t target_khz, bool is_trial, bool is_from_settings) {
+static OverclockResult ApplyClock(uint32_t target_khz, bool is_trial) {
   if (!is_trial) {
     if (g_overclock_marker == kOverclockAttemptMarker) {
       g_overclock_marker = 0;
@@ -203,7 +211,6 @@ static OverclockResult ApplyClock(
   } else {
     g_clock_trial.clock_khz = target_khz;
     g_clock_trial.phase = kClockTrialSwitching;
-    g_clock_trial.is_from_settings = is_from_settings;
     g_clock_trial.marker = kClockTrialMarker;
   }
 
@@ -375,15 +382,12 @@ __noinline void InitSystem(InitStatus* status) {
 
   uint32_t target_khz = 0;
   bool is_trial = false;
-  bool is_from_settings = false;
   if (revert_reason != kClockRevertNone) {
     status->clock_revert = revert_reason;
     status->reverted_from_khz = prev_trial.clock_khz;
     // Clear g_psram_marker so PSRAM gets a fresh start at 250MHz.
     g_psram_marker = 0;
-    if (prev_trial.is_from_settings) {
-      SaveRevertedClock();
-    }
+    SaveRevertedClock();
     target_khz = SettingsSystemClockKHz(kSystemClockDefault);
     SYSTEM_WARN(
         "clock_reverted", Y_LOG_UINT("from_khz", status->reverted_from_khz),
@@ -397,7 +401,6 @@ __noinline void InitSystem(InitStatus* status) {
     const SystemClock chosen = SettingsReadSystemClock();
     target_khz = SettingsSystemClockKHz(chosen);
     is_trial = chosen != kSystemClockDefault;
-    is_from_settings = true;
 #endif
   }
 
@@ -407,8 +410,7 @@ __noinline void InitSystem(InitStatus* status) {
     // keyboard controller's I2C from the peripheral clock, which the overclock
     // moves to the 48MHz USB PLL. The SD card, if already mounted to read
     // yax86.cfg, updates its SPI divider right after.
-    const OverclockResult result =
-        ApplyClock(target_khz, is_trial, is_from_settings);
+    const OverclockResult result = ApplyClock(target_khz, is_trial);
     status->overclock =
         (revert_reason != kClockRevertNone && result == kOverclockApplied)
             ? kOverclockReverted

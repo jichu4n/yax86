@@ -78,9 +78,10 @@ void InitPrepareForReboot(void);
 // What became of the overclock, as the report names it.
 const char* InitOverclockName(OverclockResult overclock);
 
-// Why a clock was reverted, as a logfmt token and as human-readable text.
+// Why a clock was reverted, as a logfmt token and as a status message
+// ("Reverted clock from 360MHz to 250MHz: ...").
 const char* InitClockRevertName(ClockRevertReason reason);
-const char* InitClockRevertDescription(ClockRevertReason reason);
+void InitFormatClockRevert(const InitStatus* status, char* buffer, size_t size);
 
 // Write the keyboard controller's firmware version into buffer, size bytes
 // long: such as v1.6, or why it is not known.
