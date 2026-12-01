@@ -82,16 +82,21 @@ YAX86_PICO_SYS_CLK_KHZ=250000 ./pico/bench/build.sh pico2 O3  # Pico 2 at 250MHz
   `pico/picocalc` too.
 - **`run.js` reboots the board into BOOTSEL with `picotool`, loads the image
   and captures what it prints**, exiting non-zero if the run did not finish;
-  `--no-flash` captures from a board already running. The output is logfmt
-  (`core/AGENTS.md`): the bench's header and result are shown as tables, with
-  seconds, emulated MHz, MIPS and "vs a real 8088" worked out from the
-  result's integers. `--out` saves the lines as they came, `--json` prints
-  each as JSON. The run is over at `event=done` - for the PicoCalc, once a VM
-  boots and answers the `report` command `run.js` sends then, so its card must
-  not have `boot_delay=never`. To pull a figure from a
+  `--no-flash` captures from a board already running. With more than one board
+  connected, choose one by USB serial number with `--serial <serial>` or
+  `YAX86_PICO_SERIAL` (passed to `picotool` as `--ser`); with no serial given
+  and more than one board connected, `run.js` refuses and lists each board's
+  serial and chip (`RP2040` or `RP2350`), while a single board needs no flag.
+  The output is logfmt (`core/AGENTS.md`): the bench's header and result are
+  shown as tables, with seconds, emulated MHz, MIPS and "vs a real 8088"
+  worked out from the result's integers. `--out` saves the lines as they came,
+  `--json` prints each as JSON. The run is over at `event=done` - for the
+  PicoCalc, once a VM boots and answers the `report` command `run.js` sends
+  then, so its card must not have `boot_delay=never`. To pull a figure from a
   capture: `grep -o 'elapsed_us=[0-9]*' capture.txt`.
-- `serial.js` opens the port and `logfmt.js` reads and writes lines, for
-  `run.js` and the PicoCalc's `debug.js`.
+- `serial.js` discovers Pico boards, resolves a board's port by USB serial,
+  and opens it; `logfmt.js` reads and writes lines, for `run.js` and the
+  PicoCalc's `debug.js`.
 - **`YAX86_CORE_ROOT` names the checkout whose `core` is compiled in**, which
   is how a branch and its baseline are measured with one harness:
   ```sh
@@ -106,11 +111,16 @@ Notes on the machinery:
 - **Open the serial port exactly once.** The firmware waits for DTR before
   printing, and every open asserts it, so a separate `stty` first would start
   the run before a reader attached. `serial.js` wraps the descriptor it holds
-  in a `tty.ReadStream` and calls `setRawMode()` on that. It finds
-  `/dev/ttyACM*`, or `/dev/cu.usbmodem*` on macOS, rather than hard-coding
-  it, since the port can come back on another node after a flash or reset.
-  On macOS it is the `cu.` node: the `tty.` one waits in `open()` for
-  carrier detect.
+  in a `tty.ReadStream` and calls `setRawMode()` on that. It discovers Pico
+  boards from USB metadata (sysfs `/sys/bus/usb/devices` on Linux, `ioreg` on
+  macOS) matching Raspberry Pi's VID (`0x2e8a`) and RP2040/RP2350 CDC and
+  BOOTSEL PIDs, rather than hard-coding `/dev/ttyACM*` or `/dev/cu.usbmodem*`,
+  since a board's port node changes across flashes and resets while its USB
+  serial does not. On macOS it opens the `cu.` callout device
+  (`IOCalloutDevice`): the `tty.` one waits in `open()` for carrier detect.
+  Because an RP2040 in BOOTSEL mode exposes a fixed bootrom USB serial rather
+  than its flash unique ID, `serial.js` asks `picotool info -d` for its flash
+  ID when listing multiple boards.
 - A build directory reused across core roots keeps an object per root, CMake
   naming objects by absolute source path; `build.sh` spells the path out so
   `core_text` is always the core just built.

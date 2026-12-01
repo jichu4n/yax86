@@ -1256,7 +1256,11 @@ PICO_SDK_PATH=/usr/share/pico-sdk ./pico/picocalc/build.sh pico2
   wait for something only the new input produces - after CLS, the prompt
   alone on a blank screen, not any prompt. The port is opened once a session;
   one already there is used at once, and one that just appeared after a
-  flash gets 800ms to settle.
+  flash gets 800ms to settle. With more than one Pico connected, pass
+  `--serial <serial>` or set `YAX86_PICO_SERIAL` (useful for a shell session
+  or `debug.js run` script); with no serial given and more than one board
+  connected, `debug.js` exits non-zero listing each board's serial number and
+  chip (`RP2040` or `RP2350`), while a single board needs no flag.
 - **A command goes out with a newline before it as well as after.** A tty
   opens with echo on until it is made raw, so what the board says then - to
   `serial.js` before it is raw, or to `stty` or anything else that opens the
