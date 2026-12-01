@@ -35,6 +35,10 @@ uint32_t SettingsSystemClockKHz(SystemClock clock) {
                                   : kSystemClocks[kSystemClockDefault].khz;
 }
 
+uint16_t SettingsSystemClockMHz(SystemClock clock) {
+  return (uint16_t)(SettingsSystemClockKHz(clock) / 1000);
+}
+
 const char* SettingsSystemClockName(SystemClock clock) {
   return clock < kNumSystemClocks ? kSystemClocks[clock].name
                                   : kSystemClocks[kSystemClockDefault].name;

@@ -430,34 +430,37 @@ static void FormatClockLine(char* buffer, size_t size) {
       (unsigned long)busy_percent);
 }
 
+// How much of a buffer of size an snprintf() that returned written filled,
+// leaving room for the terminator.
+static size_t Filled(int written, size_t size) {
+  if (written < 0) {
+    return 0;
+  }
+  return (size_t)written < size ? (size_t)written : size - 1;
+}
+
 static void FormatSystemLine(char* buffer, size_t size) {
   char version[16];
   InitFormatKeyboardVersion(g_init_status, version, sizeof(version));
-  const unsigned long sys_mhz =
-      (unsigned long)(clock_get_hz(clk_sys) / (kHzPerKHz * kHzPerKHz));
-  const unsigned long lcd_mhz =
-      (unsigned long)(g_init_status->lcd_spi_hz / (kHzPerKHz * kHzPerKHz));
-  const unsigned long lcd_frac =
-      (unsigned long)(g_init_status->lcd_spi_hz / (kHzPerKHz * 10) % 100);
-  const unsigned ram_kb = (unsigned)(GuestRAMSize() / 1024);
-  if (g_init_status->overclock == kOverclockReverted &&
-      g_init_status->reverted_from_khz > 0) {
-    snprintf(
-        buffer, size, "%lu MHz (reverted from %lu), LCD %lu.%02lu MHz, %uK",
-        sys_mhz, (unsigned long)(g_init_status->reverted_from_khz / kHzPerKHz),
-        lcd_mhz, lcd_frac, ram_kb);
-    return;
-  }
+  const char* clock_note = "";
   if (g_init_status->is_clock_on_trial) {
-    snprintf(
-        buffer, size, "%lu MHz (trial), LCD %lu.%02lu MHz, keyboard %s, %uK",
-        sys_mhz, lcd_mhz, lcd_frac, version, ram_kb);
-    return;
+    clock_note = " (trial)";
+  } else if (g_init_status->clock_revert != kClockRevertNone) {
+    clock_note = " (reverted)";
   }
+  const size_t length = Filled(
+      snprintf(
+          buffer, size, "%lu MHz%s",
+          (unsigned long)(clock_get_hz(clk_sys) / (kHzPerKHz * kHzPerKHz)),
+          clock_note),
+      size);
   snprintf(
-      buffer, size, "%lu MHz, LCD at %lu.%02lu MHz, keyboard %s, %lu keys, %uK",
-      sys_mhz, lcd_mhz, lcd_frac, version,
-      (unsigned long)SouthbridgeGetPollStats().num_keys, ram_kb);
+      buffer + length, size - length,
+      ", LCD at %lu.%02lu MHz, keyboard %s, %lu keys, %uK",
+      (unsigned long)(g_init_status->lcd_spi_hz / (kHzPerKHz * kHzPerKHz)),
+      (unsigned long)(g_init_status->lcd_spi_hz / (kHzPerKHz * 10) % 100),
+      version, (unsigned long)SouthbridgeGetPollStats().num_keys,
+      (unsigned)(GuestRAMSize() / 1024));
 }
 
 static void FormatDisplayLine(char* buffer, size_t size) {
@@ -474,15 +477,6 @@ static void FormatDisplayLine(char* buffer, size_t size) {
       (unsigned long long)(render_ms / kMillisecondsPerSecond),
       (unsigned long long)(render_ms % kMillisecondsPerSecond),
       (unsigned long)stats.num_frames_late);
-}
-
-// How much of a buffer of size an snprintf() that returned written filled,
-// leaving room for the terminator.
-static size_t Filled(int written, size_t size) {
-  if (written < 0) {
-    return 0;
-  }
-  return (size_t)written < size ? (size_t)written : size - 1;
 }
 
 // One drive's part of the Floppy or Hard disk line: the sectors it has read

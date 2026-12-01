@@ -493,10 +493,10 @@ PICO_SDK_PATH=/usr/share/pico-sdk ./pico/picocalc/build.sh pico2
 - **At power on, with a card, the menu lists its VMs**, before the VM
   exists, then a separator line, Manage VMs - see below - USB mass storage -
   see "The USB device" - and Settings (which holds System clock, Font, Display
-  timeout and Boot delay). The countdown runs on the list's bottom edge until a key is
-  pressed, then the default starts; Boot delay's `Start at once` (0) skips the
-  list from the next power on, with Power off in a VM's menu bringing it back,
-  and `Never` shows the list with no countdown, as after Power off.
+  timeout and Boot delay). The countdown runs on the list's bottom edge until a
+  key is pressed, then the default starts; Boot delay's `Start at once` (0)
+  skips the list from the next power on, with Power off in a VM's menu bringing
+  it back, and `Never` shows the list with no countdown, as after Power off.
   With no VMs the list has Manage VMs, USB mass storage and Settings, with no
   separator, and nothing counts down or starts by itself; the built-in floppy boots only without a
   card. Every page reached from the list is drawn the list's
@@ -558,12 +558,12 @@ PICO_SDK_PATH=/usr/share/pico-sdk ./pico/picocalc/build.sh pico2
   it keeps those pointers and its own state, such as the item selected, in
   statics. `main.c` holds the models, `g_vms`, `g_settings` and `g_vm`,
   and passes them to `LauncherRun()`, which passes them down; nothing
-  asks the launcher for them back. Settings, Font, Display timeout, Boot delay
-  and System clock are screens, in `src/settings_screen.c`, `src/font_screen.c`,
-  `src/display_timeout_screen.c`, `src/boot_delay_screen.c` and
-  `src/system_clock_screen.c`, and so
-  are USB mass storage, the page while it exports, and the question before
-  an unsafe disconnect, in `src/usb_storage*_screen.c`; and Manage VMs and every page
+  asks the launcher for them back. Settings, System clock, Font, Display timeout
+  and Boot delay are screens, in `src/settings_screen.c`,
+  `src/system_clock_screen.c`, `src/font_screen.c`,
+  `src/display_timeout_screen.c` and `src/boot_delay_screen.c`, and so are USB
+  mass storage, the page while it exports, and the question before an unsafe
+  disconnect, in `src/usb_storage*_screen.c`; and Manage VMs and every page
   under it, in `src/vm_manager_screen.c` and `src/vm_*screen.c`; and the list
   itself, in `src/launcher_menu_screen.c`.
 - **An `on_resume` returns a result, as a key does**, so a parent can act on
@@ -1038,8 +1038,8 @@ PICO_SDK_PATH=/usr/share/pico-sdk ./pico/picocalc/build.sh pico2
 - **The status page's lines are the emulator's**: it fills them in on
   every pass while the menu shows, and the status screen draws them every
   second. `System` shows the clock in use (with `(trial)` during a non-default
-  clock's 30-second trial or `(reverted from <MHz>)` after a revert), the LCD
-  rate, keyboard firmware, key count and guest RAM. `Display` starts with the
+  clock's 30-second trial or `(reverted)` after a revert), the LCD rate,
+  keyboard firmware, key count and guest RAM. `Display` starts with the
   adapter, `CGA` or `MDA`. `Floppy` has
   each floppy drive with its type and the sectors it has read and written
   (`FD1 360KB: 120r 0w  FD2 1.44MB: 5931r 3018w`), and `Hard disk` the hard

@@ -15,7 +15,6 @@
 #include "vm_config.h"
 
 enum {
-  kKHzPerMHz = 1000,
   kHzPerMHz = 1000 * 1000,
 };
 
@@ -48,8 +47,7 @@ static __noinline void ChooseSystemClock(void) {
   char problem[kVMProblemLength + 1];
   if (SettingsSaveSystemClock(g_settings, clock, problem)) {
     SYSTEM_INFO(
-        "system_clock_saved",
-        Y_LOG_UINT("mhz", SettingsSystemClockKHz(clock) / kKHzPerMHz));
+        "system_clock_saved", Y_LOG_UINT("mhz", SettingsSystemClockMHz(clock)));
     return;
   }
   char message[kTextColumns + 1];
@@ -82,7 +80,7 @@ static void OnDraw(DisplayBox* box) {
 #ifdef YAX86_PICOCALC_SYS_CLK_KHZ
       "Fixed at build time.",
 #else
-      "Takes effect on next start.",
+      "Takes effect at next power on.",
 #endif
   };
   BoxItem items[kNumSystemClocks];

@@ -78,9 +78,10 @@ typedef struct Settings {
   SystemClock system_clock;
 } Settings;
 
-// A system clock preset in kHz, its value in yax86.cfg ("250", "300", "360"),
-// and its menu label ("250MHz", "300MHz", "360MHz").
+// A system clock preset in kHz or MHz, its value in yax86.cfg ("250", "300",
+// "360"), and its menu label ("250MHz", "300MHz", "360MHz").
 uint32_t SettingsSystemClockKHz(SystemClock clock);
+uint16_t SettingsSystemClockMHz(SystemClock clock);
 const char* SettingsSystemClockName(SystemClock clock);
 const char* SettingsSystemClockLabel(SystemClock clock);
 bool SettingsSystemClockFromName(const char* name, SystemClock* clock);
