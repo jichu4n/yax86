@@ -1,6 +1,8 @@
 #!/bin/bash
 # Type-check every tracked TypeScript utility with a pinned tsc installed into
 # .cache/typescript, keeping package.json and tsconfig.json out of the repo.
+# TypeScript 7.x installs a platform-specific native binary, so .cache/typescript
+# is specific to the OS/architecture that installed it.
 #
 # Node's native type-stripping erases annotations without checking them, so
 # this is what catches type errors in CI and tools/run-tests.sh.
@@ -9,7 +11,7 @@ set -e
 
 # Pinned to exact releases so upstream TypeScript or @types/node updates cannot
 # break CI without a commit here. @types/node tracks Node 22.x to match CI.
-readonly TYPESCRIPT_VERSION="5.9.3"
+readonly TYPESCRIPT_VERSION="7.0.2"
 readonly TYPES_NODE_VERSION="22.20.7"
 readonly DEST=".cache/typescript"
 readonly STAMP="${DEST}/.versions"
