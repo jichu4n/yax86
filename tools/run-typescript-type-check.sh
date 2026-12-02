@@ -10,7 +10,8 @@
 set -e
 
 # Pinned to exact releases so upstream TypeScript or @types/node updates cannot
-# break CI without a commit here. @types/node tracks Node 22.x to match CI.
+# break CI without a commit here. @types/node tracks the Node 22 minimum so
+# calls to APIs newer than 22 fail type checking even though CI runs on Node 26.
 readonly TYPESCRIPT_VERSION="7.0.2"
 readonly TYPES_NODE_VERSION="22.20.7"
 readonly DEST=".cache/typescript"

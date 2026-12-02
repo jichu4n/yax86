@@ -47,7 +47,7 @@ jobs:
           actions-cache-folder: emsdk-cache
       - uses: actions/setup-node@v4
         with:
-          node-version: '22'
+          node-version: '26'
       - run: ${{ matrix.compiler.cc }} --version
       - run: |
           cmake -B ${{github.workspace}}/build-native \
@@ -79,7 +79,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: '22'
+          node-version: '26'
       # Prebuilt xPack ARM GCC cached via actions/cache rather than apt: the
       # Ubuntu libstdc++-arm-none-eabi-newlib package is ~500MB and
       # azure.archive.ubuntu.com periodically throttles it to a crawl.

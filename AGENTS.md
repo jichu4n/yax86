@@ -72,10 +72,11 @@ CMake. Native and Emscripten output go to `build-native` and
   `core/tools/generate-rom-data-files.ts`) directly via Node's default native
   type-stripping, with no `package.json` or build step. Node strips types
   without checking them; `tools/run-typescript-type-check.sh` is what checks
-  them. Note that `source emsdk_env.sh` puts emsdk's bundled `node` first on
-  `PATH`; if that copy is older than 22.18, put a newer `node` ahead of it when
-  building Emscripten locally (CI runs `actions/setup-node` after
-  `setup-emsdk`).
+  them. 22.18 is the minimum supported version; CI tests on Node 26 (the current
+  LTS), while `@types/node` is pinned to 22 to hold code to the minimum. Note
+  that `source emsdk_env.sh` puts emsdk's bundled `node` first on `PATH`; if
+  that copy is older than 22.18, put a newer `node` ahead of it when building
+  Emscripten locally (CI runs `actions/setup-node` after `setup-emsdk`).
 - **The scripts run on Linux and macOS.** Shell scripts keep to bash 3.2,
   which is macOS's `/bin/bash`: no `mapfile`, no `${var^^}`. Processors are
   counted with `getconf _NPROCESSORS_ONLN`, since macOS has no `nproc`. The
