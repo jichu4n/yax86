@@ -22,15 +22,20 @@
 // through the bundle's #line directives, so a name in the namespace of the
 // wrong module fails as well as one in no namespace at all.
 //
-// Usage: tools/check-namespace.js
+// Usage: tools/check-namespace.ts
 
-const childProcess = require('child_process');
-const fs = require('fs');
-const path = require('path');
+import childProcess from 'node:child_process';
+import fs from 'node:fs';
+import path from 'node:path';
 
-const ROOT = path.resolve(__dirname, '..');
+const ROOT = path.resolve(import.meta.dirname, '..');
 const BUNDLE = 'core/yax86_core.h';
 const CLANG = process.env.CLANG || 'clang';
+
+interface OwnerRule {
+  readonly camel: readonly string[];
+  readonly caps: string;
+}
 
 // Every owner, with the words a CamelCase name in its namespace may begin with
 // after the Y, and its spelling in an ALL_CAPS one.
@@ -52,10 +57,47 @@ const OWNERS = {
   // C's v prefix for the va_list form of a function stays at the front.
   SNPrintF: {camel: ['SNPrintF', 'VSNPrintF'], caps: 'SNPRINTF'},
   StaticVector: {camel: ['StaticVector'], caps: 'STATIC_VECTOR'},
-};
+} as const satisfies Record<string, OwnerRule>;
+
+type OwnerName = keyof typeof OWNERS;
+type DeclarationKind = 'type' | 'function' | 'object' | 'enum';
+type SymbolKind = DeclarationKind | 'macro' | 'guard';
+
+interface SourceLocation {
+  file: string | null;
+  offset: number | undefined;
+}
+
+interface ClangLoc {
+  file?: string;
+  offset?: number;
+  spellingLoc?: ClangLoc;
+  expansionLoc?: ClangLoc;
+}
+
+interface ClangRange {
+  begin?: ClangLoc;
+  end?: ClangLoc;
+}
+
+interface ClangAstNode {
+  kind?: string;
+  name?: string;
+  isImplicit?: boolean;
+  loc?: ClangLoc;
+  range?: ClangRange;
+  inner?: ClangAstNode[];
+}
+
+interface Declaration {
+  name: string;
+  kind: DeclarationKind;
+  owner: OwnerName;
+  pasted: boolean;
+}
 
 // The owner of each module, keyed by its directory under core/src.
-const MODULE_OWNERS = {
+const MODULE_OWNERS: Record<string, OwnerName> = {
   bios: 'BIOS',
   cpu: 'CPU',
   dma: 'DMA',
@@ -71,7 +113,7 @@ const MODULE_OWNERS = {
 
 // util is a directory of unrelated pieces rather than a module, so each of its
 // components is its own owner. common.h defines only macros, which need none.
-const UTIL_OWNERS = {
+const UTIL_OWNERS: Record<string, OwnerName> = {
   'log.c': 'Log',
   'log.h': 'Log',
   'logfmt.c': 'Logfmt',
@@ -81,7 +123,7 @@ const UTIL_OWNERS = {
   'static_vector.h': 'StaticVector',
 };
 
-function clang(args, input) {
+function clang(args: string[], input?: string): string {
   const result = childProcess.spawnSync(CLANG, args, {
     cwd: ROOT,
     input,
@@ -105,12 +147,10 @@ function clang(args, input) {
 // only names its file when that differs from the last one printed, so the
 // walk has to visit every location in the order clang wrote them.
 class LocationTracker {
-  constructor() {
-    this.file = null;
-    this.lineDirectives = {};
-  }
+  file: string | null = null;
+  lineDirectives: Record<string, [number, string][]> = {};
 
-  see(loc) {
+  see(loc: ClangLoc | null | undefined): SourceLocation | null {
     if (!loc || typeof loc !== 'object') {
       return null;
     }
@@ -124,7 +164,7 @@ class LocationTracker {
     return {file: this.file, offset: loc.offset};
   }
 
-  walk(node) {
+  walk(node: unknown): void {
     if (Array.isArray(node)) {
       node.forEach((child) => this.walk(child));
       return;
@@ -134,10 +174,11 @@ class LocationTracker {
     }
     for (const [key, value] of Object.entries(node)) {
       if (key === 'loc') {
-        this.see(value);
-      } else if (key === 'range') {
-        this.see(value.begin);
-        this.see(value.end);
+        this.see(value as ClangLoc | null | undefined);
+      } else if (key === 'range' && value && typeof value === 'object') {
+        const range = value as ClangRange;
+        this.see(range.begin);
+        this.see(range.end);
       } else if (typeof value === 'object') {
         this.walk(value);
       }
@@ -147,24 +188,24 @@ class LocationTracker {
   // The file a location was written in, as its #line directive names it, or
   // null for a location outside the core: a system header, or the scratch
   // space clang spells a pasted token in.
-  presumedFile(loc) {
+  presumedFile(loc: SourceLocation | null): string | null {
     if (!loc || !loc.file || !loc.file.startsWith('core/')) {
       return null;
     }
     const {file, offset} = loc;
     if (!this.lineDirectives[file]) {
       const text = fs.readFileSync(path.join(ROOT, file), 'utf8');
-      const directives = [];
+      const directives: [number, string][] = [];
       const re = /^#line \d+ "([^"]+)"/gm;
-      let match;
+      let match: RegExpExecArray | null;
       while ((match = re.exec(text))) {
         directives.push([match.index, match[1]]);
       }
       this.lineDirectives[file] = directives;
     }
-    let presumed = null;
+    let presumed: string | null = null;
     for (const [directiveOffset, name] of this.lineDirectives[file]) {
-      if (directiveOffset > offset) {
+      if (offset !== undefined && directiveOffset > offset) {
         break;
       }
       presumed = name;
@@ -174,8 +215,8 @@ class LocationTracker {
 }
 
 // The owner of a name defined in core/src/<dir>/<file>.
-function ownerOf(presumedFile) {
-  const match = /^\.\/src\/([^/]+)\/([^/]+)$/.exec(presumedFile || '');
+function ownerOf(presumedFile: string): OwnerName {
+  const match = /^\.\/src\/([^/]+)\/([^/]+)$/.exec(presumedFile);
   if (!match) {
     throw new Error(`Not a core source file: ${presumedFile}`);
   }
@@ -191,7 +232,7 @@ function ownerOf(presumedFile) {
 // pasted}. kind is type, function, object or enum. pasted is set on a
 // function whose name a macro pasted together, which is what
 // Y_STATIC_VECTOR_TYPE does.
-function collectDeclarations() {
+function collectDeclarations(): Declaration[] {
   const ast = JSON.parse(
     clang([
       '-std=c99',
@@ -203,11 +244,16 @@ function collectDeclarations() {
       'c',
       BUNDLE,
     ]),
-  );
+  ) as {inner: ClangAstNode[]};
   const tracker = new LocationTracker();
-  const declarations = new Map();
+  const declarations = new Map<string, Declaration>();
 
-  function add(name, kind, owner, pasted) {
+  function add(
+    name: string,
+    kind: DeclarationKind,
+    owner: OwnerName,
+    pasted: boolean,
+  ): void {
     const existing = declarations.get(name);
     if (existing && (existing.kind !== kind || existing.owner !== owner)) {
       throw new Error(
@@ -219,7 +265,7 @@ function collectDeclarations() {
   }
 
   for (const decl of ast.inner) {
-    let loc = null;
+    let loc: SourceLocation | null = null;
     let pasted = false;
     if (decl.loc) {
       if (decl.loc.spellingLoc) {
@@ -248,16 +294,20 @@ function collectDeclarations() {
           add(decl.name, 'type', owner, false);
         }
         for (const constant of decl.inner || []) {
-          if (constant.kind === 'EnumConstantDecl') {
+          if (constant.kind === 'EnumConstantDecl' && constant.name) {
             add(constant.name, 'enum', owner, false);
           }
         }
         break;
       case 'FunctionDecl':
-        add(decl.name, 'function', owner, pasted);
+        if (decl.name) {
+          add(decl.name, 'function', owner, pasted);
+        }
         break;
       case 'VarDecl':
-        add(decl.name, 'object', owner, false);
+        if (decl.name) {
+          add(decl.name, 'object', owner, false);
+        }
         break;
       default:
         throw new Error(`Unexpected top-level ${decl.kind} ${decl.name}`);
@@ -267,13 +317,13 @@ function collectDeclarations() {
 }
 
 // The macros the bundle defines, less those its system headers do.
-function collectMacros() {
-  const defined = (text) =>
+function collectMacros(): string[] {
+  const defined = (text: string): Set<string> =>
     new Set(
       text
         .split('\n')
         .map((line) => /^#define (\w+)/.exec(line))
-        .filter(Boolean)
+        .filter((match): match is RegExpExecArray => match !== null)
         .map((match) => match[1]),
     );
   const args = ['-std=c99', '-E', '-dM', '-DYAX86_IMPLEMENTATION', '-x', 'c'];
@@ -296,7 +346,11 @@ function collectMacros() {
 // Why a name breaks the rule for its kind and owner, or null if it does not.
 // kind is type, function, object, enum, macro or guard; owner is ignored for
 // the last two.
-function ruleBroken(name, kind, owner) {
+function ruleBroken(
+  name: string,
+  kind: SymbolKind,
+  owner: OwnerName | null,
+): string | null {
   if (kind === 'guard') {
     return /^YAX86_[A-Z0-9_]+$/.test(name)
       ? null
@@ -304,6 +358,9 @@ function ruleBroken(name, kind, owner) {
   }
   if (kind === 'macro') {
     return /^Y_[A-Z0-9_]+$/.test(name) ? null : 'a macro is Y_ then ALL_CAPS';
+  }
+  if (owner === null) {
+    throw new Error(`Owner required for ${kind} ${name}`);
   }
   const {camel, caps} = OWNERS[owner];
   if (kind === 'enum') {
@@ -317,19 +374,19 @@ function ruleBroken(name, kind, owner) {
 }
 
 // The macros the bundle uses as include guards.
-function collectGuards() {
+function collectGuards(): Set<string> {
   const text = fs.readFileSync(path.join(ROOT, BUNDLE), 'utf8');
-  const guards = new Set();
+  const guards = new Set<string>();
   const re = /^#ifndef (\w+_H)\n#define \1$/gm;
-  let match;
+  let match: RegExpExecArray | null;
   while ((match = re.exec(text))) {
     guards.add(match[1]);
   }
   return guards;
 }
 
-function main() {
-  const failures = [];
+function main(): void {
+  const failures: string[] = [];
   for (const {name, kind, owner} of collectDeclarations()) {
     const broken = ruleBroken(name, kind, owner);
     if (broken) {
@@ -356,7 +413,7 @@ function main() {
 
 try {
   main();
-} catch (e) {
-  console.error(e.message);
+} catch (e: unknown) {
+  console.error(e instanceof Error ? e.message : String(e));
   process.exit(1);
 }

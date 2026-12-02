@@ -498,7 +498,7 @@ static BenchResult RunBenchmark(void) {
 // ============================================================================
 
 // The run's figures, as integers. Seconds, emulated MHz and MIPS are worked
-// out from them by whatever reads the line - run.js does - so that no
+// out from them by whatever reads the line - run.ts does - so that no
 // floating point formatting is linked into the firmware, and nothing is
 // truncated on the way.
 //

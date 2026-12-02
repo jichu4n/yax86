@@ -12,10 +12,10 @@
 #                                guest's screen, into *-no-draw, for measuring
 #                                what drawing costs. Defaults to 1.
 #
-# Flash and capture with pico/bench's run.js, which works for any image that
+# Flash and capture with pico/bench's run.ts, which works for any image that
 # reports over USB serial and ends with a line saying "done":
 #
-#   ./pico/bench/run.js build-pico/picocalc/yax86_picocalc.uf2
+#   ./pico/bench/run.ts build-pico/picocalc/yax86_picocalc.uf2
 
 set -e
 cd "$(dirname "${BASH_SOURCE[0]}")"
@@ -49,6 +49,6 @@ cmake -S . -B "$BUILD_DIR" \
 cmake --build "$BUILD_DIR" -j"$(getconf _NPROCESSORS_ONLN)"
 
 echo
-read -r flash sram _ < <(../bench/image-size.js "$BUILD_DIR/yax86_picocalc.elf")
+read -r flash sram _ < <(../bench/image-size.ts "$BUILD_DIR/yax86_picocalc.elf")
 printf '%-10s %10s %10s  %s\n' image flash sram uf2
 printf '%-10s %10s %10s  %s\n' picocalc "$flash" "$sram" "$BUILD_DIR/yax86_picocalc.uf2"

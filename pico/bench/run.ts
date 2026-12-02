@@ -1,10 +1,11 @@
 #!/usr/bin/env node
 
-const fs = require('fs/promises');
-const {parseArgs} = require('util');
-const {spawnSync} = require('child_process');
-const {parseLine, toNumber, formatLine} = require('./logfmt');
-const {
+import fs from 'node:fs/promises';
+import {parseArgs} from 'node:util';
+import {spawnSync} from 'node:child_process';
+import {parseLine, toNumber, formatLine} from './logfmt.ts';
+import type {LogfmtRecord} from './logfmt.ts';
+import {
   delay,
   resolveSerial,
   listBoards,
@@ -13,14 +14,15 @@ const {
   formatNoPortError,
   waitForPort,
   openPort,
-} = require('./serial');
+} from './serial.ts';
+import type {PortConnection} from './serial.ts';
 
 // Flashes an image onto an attached Pico and captures what it prints.
 //
-//   ./run.js [--serial SERIAL] ../../build-pico/O3/yax86_pico_bench.uf2
+//   ./run.ts [--serial SERIAL] ../../build-pico/O3/yax86_pico_bench.uf2
 //
 // With more than one board connected, choose one with --serial or
-// YAX86_PICO_SERIAL (passed to picotool as --ser and matched in serial.js).
+// YAX86_PICO_SERIAL (passed to picotool as --ser and matched in serial.ts).
 //
 // What the firmware prints is logfmt, a line per record - see "util -
 // logging" in core/AGENTS.md. Reports are shown as tables, and the bench's result
@@ -53,31 +55,39 @@ const kPrefixKeys = new Set([
   'cmd',
   'group',
 ]);
-// The id run.js asks for the PicoCalc's report with.
+// The id run.ts asks for the PicoCalc's report with.
 const kReportCommandId = '1';
+
+interface CaptureResult {
+  lines: string[];
+  done: boolean;
+}
 
 // Check that a single board is unambiguous when no serial was given, and
 // resolve the exact case picotool expects for --ser.
-async function resolveFlashSerial(serial) {
+async function resolveFlashSerial(serial: string | null): Promise<string | null> {
   const boards = await listBoards({includeBootsel: true});
   if (serial === null) {
     if (boards.length > 1) {
       throw new Error(
-        formatMultipleBoardsError(populateBootselSerials(boards))
+        formatMultipleBoardsError(populateBootselSerials(boards)),
       );
     }
     return null;
   }
   const target = serial.toUpperCase();
   const match = boards.find(
-    (board) => board.serial !== null && board.serial.toUpperCase() === target
+    (board) => board.serial !== null && board.serial.toUpperCase() === target,
   );
   // picotool --ser matches case-sensitively; Pico serials are uppercase hex.
   return match !== undefined ? match.serial : target;
 }
 
 // Reboot the board into BOOTSEL and load an image onto it.
-async function flash(uf2FilePath, serial = null) {
+async function flash(
+  uf2FilePath: string,
+  serial: string | null = null,
+): Promise<void> {
   const select = serial !== null ? ['--ser', serial] : [];
   // A board already in BOOTSEL has no serial connection to reboot through, so
   // a failure here is not fatal - the load below is what has to work.
@@ -88,18 +98,24 @@ async function flash(uf2FilePath, serial = null) {
     encoding: 'utf8',
   });
   if (load.status !== 0) {
-    const detail = load.stdout && load.stdout.trim() ? `\n${load.stdout.trim()}` : '';
+    const detail =
+      load.stdout && load.stdout.trim() ? `\n${load.stdout.trim()}` : '';
     throw new Error(`picotool load failed with status ${load.status}${detail}`);
   }
 }
 
 // The figures a performance PR reports, from a bench result's integers:
 // seconds, emulated MHz, MIPS and the speed against a real 8088.
-function benchFigures(record) {
+function benchFigures(record: LogfmtRecord): [string, string][] {
   const us = toNumber(record.elapsed_us);
   const cycles = toNumber(record.cycles);
   const instructions = toNumber(record.instructions);
-  if (!(us > 0)) {
+  if (
+    us === undefined ||
+    cycles === undefined ||
+    instructions === undefined ||
+    !(us > 0)
+  ) {
     return [];
   }
   const seconds = us / 1e6;
@@ -113,11 +129,11 @@ function benchFigures(record) {
 
 // How a record is shown: a group of a report, or the bench's header or
 // result, as a table of its fields, and anything else as one line.
-function render(record) {
+function render(record: LogfmtRecord): string {
   const fields = Object.entries(record).filter(
-    ([key]) => !kPrefixKeys.has(key)
+    ([key]) => !kPrefixKeys.has(key),
   );
-  let title = null;
+  let title: string | null = null;
   if (record.kind === 'reply' && record.group !== undefined) {
     title = `[${record.cmd} ${record.group}]`;
   } else if (record.event === 'header' || record.event === 'result') {
@@ -148,24 +164,30 @@ function render(record) {
 // captured lines, which are shown as they arrive so that a long run can be
 // watched: rendered, or as JSON if json is set. A line that is not logfmt is
 // shown as it is.
-function capture(port, budgetMs, json) {
+function capture(
+  port: string,
+  budgetMs: number,
+  json: boolean,
+): Promise<CaptureResult> {
   return new Promise((resolve) => {
-    const lines = [];
+    const lines: string[] = [];
     let done = false;
     let finished = false;
-    let timer = null;
-    let connection = null;
-    const finish = (timedOut) => {
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    let connection: PortConnection | null = null;
+    const finish = (timedOut: boolean): void => {
       if (finished) {
         return;
       }
       finished = true;
-      clearTimeout(timer);
-      connection.close();
+      if (timer !== null) {
+        clearTimeout(timer);
+      }
+      connection?.close();
       if (timedOut) {
         process.stdout.write(
           `\n[timed out after ${(budgetMs / 1000).toFixed(0)}s; ` +
-            `${lines.length} lines]\n`
+            `${lines.length} lines]\n`,
         );
       }
       resolve({lines, done});
@@ -191,7 +213,7 @@ function capture(port, budgetMs, json) {
             finish(false);
           } else {
             connection
-              .write(`id=${kReportCommandId} cmd=report`)
+              ?.write(`id=${kReportCommandId} cmd=report`)
               .catch(() => finish(false));
           }
         } else if (
@@ -203,13 +225,13 @@ function capture(port, budgetMs, json) {
           finish(false);
         }
       },
-      () => finish(false)
+      () => finish(false),
     );
     timer = setTimeout(() => finish(true), budgetMs);
   });
 }
 
-async function main() {
+async function main(): Promise<number> {
   const {values, positionals} = parseArgs({
     options: {
       // Seconds to wait for the run to finish.
@@ -227,8 +249,8 @@ async function main() {
   });
   if (positionals.length !== 1) {
     console.error(
-      'Usage: run.js [--serial SERIAL] [--timeout SECONDS] [--out FILE] ' +
-        '[--no-flash] [--json] IMAGE.uf2'
+      'Usage: run.ts [--serial SERIAL] [--timeout SECONDS] [--out FILE] ' +
+        '[--no-flash] [--json] IMAGE.uf2',
     );
     process.exit(2);
   }
@@ -250,7 +272,7 @@ async function main() {
   const {lines, done} = await capture(
     port,
     Number(values.timeout) * 1000,
-    values.json
+    values.json,
   );
   if (values.out) {
     await fs.writeFile(values.out, lines.join('\n') + '\n', 'utf8');
@@ -258,12 +280,12 @@ async function main() {
   return done ? 0 : 1;
 }
 
-if (require.main === module) {
+if (import.meta.main) {
   (async () => {
     try {
       process.exit(await main());
-    } catch (e) {
-      console.error(e.message);
+    } catch (e: unknown) {
+      console.error(e instanceof Error ? e.message : String(e));
       process.exit(2);
     }
   })();

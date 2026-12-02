@@ -9,7 +9,7 @@
 // it, from copies core 0 sends: see display.h. The guest's screen takes the
 // top 250 rows of the panel, 80 by 25 cells of the 4x10 font, and the status
 // rows the rest. Everything on them is also reported over USB serial, for
-// pico/bench/run.js to capture. A report is printed whenever a host
+// pico/bench/run.ts to capture. A report is printed whenever a host
 // attaches, since USB CDC drops whatever is written before then.
 //
 // Both Shift keys held together open the in-VM menu over the guest's screen,

@@ -134,9 +134,9 @@ add_custom_command(
     OUTPUT "${floppy_data_prefix}.c" "${floppy_data_prefix}.h"
     COMMAND ${CMAKE_COMMAND} -E make_directory
         "${CMAKE_CURRENT_BINARY_DIR}/generated"
-    COMMAND "${YAX86_ROOT}/core/tools/generate-rom-data-files.js"
+    COMMAND "${YAX86_ROOT}/core/tools/generate-rom-data-files.ts"
         "${floppy_image}" "${floppy_data_prefix}" DOSFloppyData
-    DEPENDS "${YAX86_ROOT}/core/tools/generate-rom-data-files.js"
+    DEPENDS "${YAX86_ROOT}/core/tools/generate-rom-data-files.ts"
         "${floppy_image}"
     COMMENT "Generating boot floppy data files"
     VERBATIM

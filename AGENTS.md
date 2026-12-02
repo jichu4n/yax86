@@ -25,7 +25,7 @@ been opened with Read, so do not count on it arriving by itself.
 | `core/src/cpu/` | `core/src/cpu/AGENTS.md` - and `core/AGENTS.md` | decoding, instruction fetch, the decode cache, the data window, prefixes, operand dispatch and values, cycle costs, string runs, the interrupt hint, runs of instructions, and what each measured |
 | `sdl/` | `sdl/AGENTS.md` | the SDL runtime: pacing to the wall clock, speed presets, disks, video adapters, audio, logs |
 | `pico/bench/` or `pico/common/`, or any measurement on hardware | `pico/bench/AGENTS.md` | the `dos-boot` workload and its invariant, building and running on a board, current figures, timing, overclocking, profiling |
-| `pico/picocalc/` | `pico/picocalc/AGENTS.md` - and `pico/bench/AGENTS.md` to measure | the PicoCalc's hardware, pacing, LCD, drawing, keyboard, SD card and disks, speaker, the commands over USB and `debug.js` |
+| `pico/picocalc/` | `pico/picocalc/AGENTS.md` - and `pico/bench/AGENTS.md` to measure | the PicoCalc's hardware, pacing, LCD, drawing, keyboard, SD card and disks, speaker, the commands over USB and `debug.ts` |
 
 Logging - the logfmt format, log levels and modules, and replies to
 commands - is in `core/AGENTS.md` for every host. A change to the core's
@@ -117,7 +117,7 @@ build-native/core/tests/cpu/cpu_hardware_tests --gtest_filter='*Opcode8D*'
   library exports only functions. The file is the record of the public
   surface, so nothing else restates its length. After an intentional change
   to the public API, run it with `--update`.
-- **`tools/check-namespace.js`** checks every file-scope name
+- **`tools/check-namespace.ts`** checks every file-scope name
   `core/yax86_core.h` gives a host against "Naming" below, and that its owner
   is the module defining it. It covers what `nm` cannot see - types, enum
   values and macros - reading a clang JSON AST dump and `clang -E -dM`, and
@@ -312,7 +312,7 @@ A results table measured on hardware with the `dos-boot` workload:
 ```
 
 The harness reports `elapsed_us`, `cycles` and `instructions` as integers and
-`run.js` derives the rest: for `C` cycles and `I` instructions over `t`
+`run.ts` derives the rest: for `C` cycles and `I` instructions over `t`
 seconds, emulated MHz = `C / t / 1e6`, MIPS = `I / t / 1e6`, vs a real 8088 =
 `(C / 4.77e6) / t` (a real 8088 takes **6.010 seconds** paged, 5.904
 direct), and gain = `t_baseline / t - 1`.

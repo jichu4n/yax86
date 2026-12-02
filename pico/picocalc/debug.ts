@@ -4,14 +4,14 @@
 // for the guest and asks for its report, through the commands in
 // src/command.h.
 //
-//   ./debug.js [--serial SERIAL] screen [--attrs]
-//   ./debug.js screenshot screen.png
-//   ./debug.js type 'DIR C:\r'
-//   ./debug.js key f6 [--state press|release]
-//   ./debug.js wait 'A>' [--timeout SECONDS]
-//   ./debug.js report
-//   ./debug.js ping
-//   ./debug.js run SCRIPT [--timeout SECONDS]
+//   ./debug.ts [--serial SERIAL] screen [--attrs]
+//   ./debug.ts screenshot screen.png
+//   ./debug.ts type 'DIR C:\r'
+//   ./debug.ts key f6 [--state press|release]
+//   ./debug.ts wait 'A>' [--timeout SECONDS]
+//   ./debug.ts report
+//   ./debug.ts ping
+//   ./debug.ts run SCRIPT [--timeout SECONDS]
 //
 // With more than one board connected, choose one with --serial or
 // YAX86_PICO_SERIAL.
@@ -40,14 +40,20 @@
 // and the status lines below it, as the panel holds them - written as a PNG.
 //
 // The port is opened once for the whole session, for the reason in
-// ../bench/serial.js. Lines the board sends unasked - its logs - are shown as
+// ../bench/serial.ts. Lines the board sends unasked - its logs - are shown as
 // they come.
 
-const fs = require('fs/promises');
-const {parseArgs} = require('util');
-const zlib = require('zlib');
-const {parseLine, formatLine, formatValue, toNumber} = require('../bench/logfmt');
-const {
+import fs from 'node:fs/promises';
+import {parseArgs} from 'node:util';
+import zlib from 'node:zlib';
+import {
+  parseLine,
+  formatLine,
+  formatValue,
+  toNumber,
+} from '../bench/logfmt.ts';
+import type {LogfmtRecord} from '../bench/logfmt.ts';
+import {
   delay,
   resolveSerial,
   listBoards,
@@ -55,7 +61,8 @@ const {
   formatNoPortError,
   waitForPort,
   openPort,
-} = require('../bench/serial');
+} from '../bench/serial.ts';
+import type {PortConnection} from '../bench/serial.ts';
 
 // Code page 437, which the guest's text is in, as Unicode.
 const kCP437 =
@@ -76,7 +83,7 @@ const kCP437Characters = [...kCP437];
 const kKeyRetryMs = 50;
 // The keys for the characters text can have that are not printable, and for
 // the space, which a key name cannot be.
-const kTextKeyNames = {
+const kTextKeyNames: Record<string, string> = {
   '\r': 'enter',
   '\n': 'enter',
   '\t': 'tab',
@@ -95,9 +102,27 @@ const kDefaultWaitSeconds = 30;
 // Reading the panel back and sending it takes about two seconds.
 const kScreenshotTimeoutMs = 30000;
 
+interface PendingRequest {
+  lines: LogfmtRecord[];
+  timer: ReturnType<typeof setTimeout>;
+  resolve: (lines: LogfmtRecord[]) => void;
+}
+
+interface ScreenData {
+  header: LogfmtRecord;
+  text: string[];
+  attributes: string[];
+}
+
+interface StepOptions {
+  attrs?: boolean;
+  state?: string;
+  timeout?: string;
+}
+
 // Undo the escapes text to type is given with.
-function unescape(text) {
-  return text.replace(/\\(.)/g, (match, code) => {
+function unescape(text: string): string {
+  return text.replace(/\\(.)/g, (_match, code: string) => {
     switch (code) {
       case 'r':
         return '\r';
@@ -116,8 +141,8 @@ function unescape(text) {
 }
 
 // An image as a PNG: 8-bit RGB, from rows of RGB triples.
-function encodePNG(width, height, rgb) {
-  const chunk = (type, data) => {
+function encodePNG(width: number, height: number, rgb: Buffer): Buffer {
+  const chunk = (type: string, data: Buffer): Buffer => {
     const length = Buffer.alloc(4);
     length.writeUInt32BE(data.length);
     const body = Buffer.concat([Buffer.from(type, 'latin1'), data]);
@@ -147,15 +172,19 @@ function encodePNG(width, height, rgb) {
 
 // A connection to the board: sends commands and collects their replies.
 class Board {
-  constructor(port, quiet) {
+  nextId: number;
+  waiting: Map<string, PendingRequest>;
+  connection: PortConnection;
+
+  constructor(port: string, quiet: boolean) {
     this.nextId = 1;
     this.waiting = new Map();
     this.connection = openPort(port, (line) => this.onLine(line, quiet));
   }
 
-  onLine(line, quiet) {
+  onLine(line: string, quiet: boolean): void {
     const record = parseLine(line);
-    if (record !== null && record.kind === 'reply') {
+    if (record !== null && record.kind === 'reply' && record.id !== undefined) {
       const request = this.waiting.get(record.id);
       if (request !== undefined) {
         request.lines.push(record);
@@ -174,7 +203,11 @@ class Board {
 
   // Send a command and resolve with its reply's lines, the last of which has
   // its status. Rejects if the status is not ok, or if no reply comes.
-  command(name, args = {}, timeoutMs = kReplyTimeoutMs) {
+  command(
+    name: string,
+    args: Record<string, string> = {},
+    timeoutMs = kReplyTimeoutMs,
+  ): Promise<LogfmtRecord[]> {
     const id = String(this.nextId++);
     return new Promise((resolve, reject) => {
       const timer = setTimeout(() => {
@@ -202,33 +235,42 @@ class Board {
   }
 
   // The screen, as the guest shows it: a row a line, in Unicode.
-  async screen(withAttributes = false) {
+  async screen(withAttributes = false): Promise<ScreenData> {
     const lines = await this.command(
       'screen',
-      withAttributes ? {attrs: 'true'} : {}
+      withAttributes ? {attrs: 'true'} : {},
     );
     const header = lines[0];
-    const rows = [];
-    const attributes = [];
+    const rows: Buffer[] = [];
+    const attributes: string[] = [];
     for (const line of lines) {
+      const row = toNumber(line.row);
+      if (row === undefined) {
+        continue;
+      }
       if (line.chars !== undefined) {
-        rows[toNumber(line.row)] = Buffer.from(line.chars, 'hex');
+        rows[row] = Buffer.from(line.chars, 'hex');
       } else if (line.attrs !== undefined) {
-        attributes[toNumber(line.row)] = line.attrs;
+        attributes[row] = line.attrs;
       }
     }
     return {
       header,
-      text: rows.map((bytes) => [...bytes].map((b) => kCP437Characters[b]).join('')),
+      text: rows.map((bytes) =>
+        [...bytes].map((b) => kCP437Characters[b]).join(''),
+      ),
       attributes,
     };
   }
 
   // The panel, as a PNG.
-  async screenshot() {
+  async screenshot(): Promise<Buffer> {
     const lines = await this.command('screenshot', {}, kScreenshotTimeoutMs);
     const width = toNumber(lines[0].width);
     const height = toNumber(lines[0].height);
+    if (width === undefined || height === undefined) {
+      throw new Error('screenshot: missing dimensions');
+    }
     const rgb = Buffer.alloc(width * height * 3);
     // Runs of one color: RGB565, then how many pixels less one.
     let offset = 0;
@@ -252,7 +294,7 @@ class Board {
     }
     if (offset !== rgb.length) {
       throw new Error(
-        `screenshot: ${offset / 3} of ${width * height} pixels arrived`
+        `screenshot: ${offset / 3} of ${width * height} pixels arrived`,
       );
     }
     return encodePNG(width, height, rgb);
@@ -260,14 +302,15 @@ class Board {
 
   // Press, release or tap a key by name. A key the board has no room for
   // is refused and not queued, so it is sent again until there is room.
-  async key(name, state) {
-    const args = state === undefined ? {name} : {name, state};
+  async key(name: string, state?: string): Promise<void> {
+    const args: Record<string, string> =
+      state === undefined ? {name} : {name, state};
     for (;;) {
       try {
         await this.command('key', args);
         return;
-      } catch (e) {
-        if (!e.message.endsWith('queue_full')) {
+      } catch (e: unknown) {
+        if (!(e instanceof Error) || !e.message.endsWith('queue_full')) {
           throw e;
         }
         await delay(kKeyRetryMs);
@@ -276,7 +319,7 @@ class Board {
   }
 
   // Type text, as the keys that type it.
-  async type(text) {
+  async type(text: string): Promise<void> {
     for (const character of text) {
       const name = kTextKeyNames[character] ?? character;
       const shifted =
@@ -295,18 +338,18 @@ class Board {
     }
   }
 
-  close() {
+  close(): void {
     this.connection.close();
   }
 }
 
-function printScreen({header, text, attributes}) {
+function printScreen({header, text, attributes}: ScreenData): void {
   const cursor =
     header.cursor_row !== undefined
       ? `, cursor at row ${header.cursor_row} column ${header.cursor_column}`
       : '';
   console.log(
-    `mode ${header.mode}, ${header.columns}x${header.rows}${cursor}`
+    `mode ${header.mode}, ${header.columns}x${header.rows}${cursor}`,
   );
   const width = text.length > 0 ? text[0].length : 0;
   console.log('+' + '-'.repeat(width) + '+');
@@ -319,7 +362,12 @@ function printScreen({header, text, attributes}) {
 // Carry out one step: a command and what follows it, as given on the command
 // line or a line of a script. Text to type and a pattern to wait for are the
 // whole of what follows, spaces and all.
-async function runStep(board, verb, argument, options) {
+async function runStep(
+  board: Board,
+  verb: string,
+  argument: string,
+  options: StepOptions,
+): Promise<boolean> {
   const rest = argument.split(/\s+/).filter((word) => word.length > 0);
   switch (verb) {
     case 'screen':
@@ -346,13 +394,14 @@ async function runStep(board, verb, argument, options) {
         // A graphics mode has no text to match, which is no match yet: the
         // keys that leave it may still be on their way. Nor has the launcher,
         // before a VM starts, which is no match yet either.
-        let text = null;
+        let text: string[] | null = null;
         try {
           ({text} = await board.screen());
-        } catch (e) {
+        } catch (e: unknown) {
           if (
-            !e.message.endsWith('not_text_mode') &&
-            !e.message.endsWith('no_guest')
+            !(e instanceof Error) ||
+            (!e.message.endsWith('not_text_mode') &&
+              !e.message.endsWith('no_guest'))
           ) {
             throw e;
           }
@@ -368,7 +417,7 @@ async function runStep(board, verb, argument, options) {
     case 'report':
       for (const line of await board.command('report')) {
         if (line.group !== undefined) {
-          const {kind, id, cmd, group, ...fields} = line;
+          const {kind: _kind, id: _id, cmd: _cmd, group, ...fields} = line;
           console.log(`[${group}] ${formatLine(fields)}`);
         }
       }
@@ -386,7 +435,7 @@ async function runStep(board, verb, argument, options) {
   }
 }
 
-async function main() {
+async function main(): Promise<number> {
   const {values, positionals} = parseArgs({
     options: {
       attrs: {type: 'boolean', default: false},
@@ -401,9 +450,9 @@ async function main() {
   });
   if (positionals.length === 0) {
     console.error(
-      'Usage: debug.js [--serial SERIAL] [--quiet] screen [--attrs] | ' +
+      'Usage: debug.ts [--serial SERIAL] [--quiet] screen [--attrs] | ' +
         'screenshot FILE.png | type TEXT | key NAME [--state press|release] | ' +
-        'wait PATTERN [--timeout SECONDS] | report | ping | run SCRIPT'
+        'wait PATTERN [--timeout SECONDS] | report | ping | run SCRIPT',
     );
     return 2;
   }
@@ -444,12 +493,12 @@ async function main() {
   }
 }
 
-if (require.main === module) {
+if (import.meta.main) {
   (async () => {
     try {
       process.exit(await main());
-    } catch (e) {
-      console.error(e.message);
+    } catch (e: unknown) {
+      console.error(e instanceof Error ? e.message : String(e));
       process.exit(2);
     }
   })();
