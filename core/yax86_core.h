@@ -10052,8 +10052,8 @@ Y_FILE_PRIVATE Y_HOT Y_NOINLINE YCPUDecodeCacheEntry* YCPUDecodeBlock(
   YCPUInitInstructionFetchState(cpu, ip, &fetch_state);
 
   uint32_t slot = first_slot;
-  uint32_t cur_addr = address;
-  uint32_t cur_ip = ip;
+  uint32_t current_address = address;
+  uint32_t current_ip = ip;
   YCPUDecodeCacheEntry* const first = &cache[first_slot];
 
   for (uint32_t count = 0;
@@ -10079,14 +10079,14 @@ Y_FILE_PRIVATE Y_HOT Y_NOINLINE YCPUDecodeCacheEntry* YCPUDecodeBlock(
         return NULL;
       }
       const uint32_t size = slot_entry->instruction.size;
-      if ((cur_addr & Y_CPU_CODE_PAGE_OFFSET_MASK) + size >
+      if ((current_address & Y_CPU_CODE_PAGE_OFFSET_MASK) + size >
               Y_CPU_CODE_PAGE_SIZE ||
-          cur_ip + size > Y_CPU_SEGMENT_SIZE) {
+          current_ip + size > Y_CPU_SEGMENT_SIZE) {
         return first;
       }
       if (generation == 0) {
         generation = 1;
-        cpu->code_page_generation[cur_addr >> Y_CPU_CODE_PAGE_SHIFT] = 1;
+        cpu->code_page_generation[current_address >> Y_CPU_CODE_PAGE_SHIFT] = 1;
       }
     } else {
       if (status != Y_CPU_FETCH_SUCCESS || fetch_state.was_truncated) {
@@ -10095,20 +10095,20 @@ Y_FILE_PRIVATE Y_HOT Y_NOINLINE YCPUDecodeCacheEntry* YCPUDecodeBlock(
       cache[slot - 1].is_block_end = false;
     }
 
-    slot_entry->address = cur_addr;
+    slot_entry->address = current_address;
     slot_entry->generation = generation;
     YCPUDecodeCacheIndexPush(
-        count == 0 ? first_set : YCPUDecodeCacheIndexSet(cpu, cur_addr),
+        count == 0 ? first_set : YCPUDecodeCacheIndexSet(cpu, current_address),
         (uint16_t)(slot * sizeof(YCPUDecodeCacheEntry)));
 
     const uint32_t size = slot_entry->instruction.size;
-    cur_addr += size;
-    cur_ip += size;
+    current_address += size;
+    current_ip += size;
     ++slot;
 
     if (YCPUInstructionEndsBlock(&slot_entry->instruction) ||
-        (cur_addr & Y_CPU_CODE_PAGE_OFFSET_MASK) == 0 ||
-        cur_ip >= Y_CPU_SEGMENT_SIZE) {
+        (current_address & Y_CPU_CODE_PAGE_OFFSET_MASK) == 0 ||
+        current_ip >= Y_CPU_SEGMENT_SIZE) {
       break;
     }
 
@@ -10116,14 +10116,15 @@ Y_FILE_PRIVATE Y_HOT Y_NOINLINE YCPUDecodeCacheEntry* YCPUDecodeBlock(
       // Bound speculative decode-ahead to the current code page, segment and
       // open fetch window so it never triggers a page fault or MMIO read.
       const uint32_t page_remaining =
-          Y_CPU_CODE_PAGE_SIZE - (cur_addr & Y_CPU_CODE_PAGE_OFFSET_MASK);
-      const uint32_t seg_remaining = Y_CPU_SEGMENT_SIZE - cur_ip;
+          Y_CPU_CODE_PAGE_SIZE -
+          (current_address & Y_CPU_CODE_PAGE_OFFSET_MASK);
+      const uint32_t segment_remaining = Y_CPU_SEGMENT_SIZE - current_ip;
       uint32_t max_bytes = fetch_state.bytes_remaining;
       if (max_bytes > page_remaining) {
         max_bytes = page_remaining;
       }
-      if (max_bytes > seg_remaining) {
-        max_bytes = seg_remaining;
+      if (max_bytes > segment_remaining) {
+        max_bytes = segment_remaining;
       }
       fetch_state.bytes_remaining = max_bytes;
       fetch_state.can_use_slow_path = false;
@@ -10167,9 +10168,10 @@ YCPUFetchNextInstructionSlow(
 }
 
 // Fetches the next instruction at CS:IP. Checks way 0 of the 4-way index
-// inline (which serves ~98% of hits without a call or multiply) and delegates
-// ways 1..3 and block decoding to out-of-line helpers. Returns NULL on fetch
-// failure (Y_CPU_FETCH_PREFIX_TOO_LONG).
+// inline (serving ~98% of index hits on dos-boot and 76-95% across the seven
+// DOS commands, without a call or multiply) and delegates ways 1..3 and block
+// decoding to out-of-line helpers. Returns NULL on fetch failure
+// (Y_CPU_FETCH_PREFIX_TOO_LONG).
 Y_FILE_PRIVATE Y_ALWAYS_INLINE YCPUDecodeCacheEntry*
 YCPUFetchNextInstructionCached(YCPUState* cpu, YCPUDecodeCacheEntry* scratch) {
   const uint16_t ip = cpu->registers[Y_CPU_IP];

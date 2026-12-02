@@ -104,11 +104,14 @@ round-trips through memory costs more than its instruction count suggests.**
   sizeof(YCPUDecodeCacheEntry)`) covering every decoded instruction. A run
   steps through consecutive pool slots via `++entry` while `!entry->is_block_end`
   and `!cpu->did_write_code_page`, consulting the index only at block entries
-  and control transfers (~35% of instructions rather than 100%).
+  and control transfers (~15% of instructions on CheckIt, ~27% on `dos-boot`,
+  and 32-42% across the seven DOS commands).
 - **512 pool slots (12KB) and 1,024 index entries (2KB, 256 sets of 4 ways) on
-  every board.** Fits both the RP2040 (~7.6KB SRAM free in `pico/picocalc`) and
-  RP2350 (~6.4KB free) without taking from paging frames. Measured on hardware
-  at 250MHz, `-O3`, 640KB paged:
+  every board.** Fits both the RP2040 (`254,504B` of 256KB `RAM` in
+  `pico/picocalc`, leaving `9,684B` between `__bss_end__` and `__HeapLimit`)
+  and RP2350 (`517,884B` of 512KB `RAM`, leaving `8,444B` between `__bss_end__`
+  and `__HeapLimit`) without taking from paging frames. Measured on hardware at
+  250MHz, `-O3`, 640KB paged:
   - CheckIt 3.0 CPU benchmark on RP2350 (`CHECKMAX`, `speed=max`): **1,163
     Dhrystones** against 921 direct-mapped (+26.3%), decoding **7.02%** of
     executed instructions against 34.3% direct-mapped.
@@ -141,11 +144,13 @@ round-trips through memory costs more than its instruction count suggests.**
   `code_page_generation[page]` is 0.
 - **Way 0 is checked inline in `YCPUTick()`; ways 1..3 and block decoding live
   out of line in `YCPUFetchNextInstructionSlow()` and `YCPUDecodeBlock()`**,
-  both `Y_HOT Y_NOINLINE` in SRAM. Over 90% of index hits land in way 0.
-  Promoting a way 1..3 hit to way 0 (LRU) is worth **+1.1% on `dos-boot`** on
-  RP2040 (`5.623s` vs `5.683s` FIFO) and +1.9% on RP2350. Moving
-  `YCPUDecodeBlock()` to flash saves ~1.2KB SRAM but costs 0.4% on RP2040
-  `dos-boot`, 1.0% on RP2350 `dos-boot`, and 2.6% on CheckIt (1,151 vs 1,182).
+  both `Y_HOT Y_NOINLINE` in SRAM. Way 0 serves ~98% of index hits on
+  `dos-boot` and 76-95% across the seven DOS commands (75.9% on `QBASIC` up to
+  95.2% on `SIEVE`). Promoting a way 1..3 hit to way 0 (LRU) is worth **+1.1%
+  on `dos-boot`** on RP2040 (`5.623s` vs `5.683s` FIFO) and +1.9% on RP2350.
+  Moving `YCPUDecodeBlock()` to flash saves ~1.2KB SRAM but costs 0.4% on
+  RP2040 `dos-boot`, 1.0% on RP2350 `dos-boot`, and 2.6% on CheckIt (1,151 vs
+  1,182).
 - **Index entries store byte offsets (`slot * 24 <= 24,552`), non-negative as
   `int16_t`**, avoiding a `* 24` multiply per way and using a signed `< 0`
   emptiness test against `Y_CPU_DECODE_CACHE_EMPTY_INDEX` (`0xFFFF`) without
@@ -185,26 +190,57 @@ round-trips through memory costs more than its instruction count suggests.**
   `fetch_state.can_use_slow_path` is cleared and `bytes_remaining` is clamped to
   the current page, segment and open window, so decode-ahead never triggers a
   speculative page fault or MMIO read.
-- **`code_page_generation` (2,048 bytes, 512-byte code pages) and
-  `cpu->did_write_code_page` handle invalidation.** Zero means the cache holds
-  nothing from the page; non-zero counts writes to it. `YCPUNotifyMemoryWrite()`
-  sets `did_write_code_page` whenever a write hits a page with non-zero
-  generation (cleared at block entry in `YCPUTick()`), and `YCPUTick()` falls
+- **The cache is keyed by 20-bit linear address, while a block's segment-end
+  boundary is computed from the `IP` it was decoded at.** Reaching an already
+  cached block later through a different `CS:IP` alias where the block would
+  cross `IP = 0xFFFF` would step linearly past `0xFFFF` rather than wrapping
+  within the new segment (the same linear-key trade-off single-instruction
+  caching had for one instruction).
+- **`code_page_generation` and `cpu->did_write_code_page` are the invalidation
+  mechanism**: one byte per code page, recorded by each entry and compared on
+  use. Zero says the cache holds no decode from the page; anything else is a
+  wrapping count of the writes to it since one was cached. The CPU counts in
+  `YCPUWriteRawMemoryByte()`, where operands, stack pushes and vector writes
+  end up, so a host reports only writes made some other way - the platform
+  does, in `YPlatformWriteMemoryByte()`, for DMA. Without write counting, DOS
+  loads over the boot sector unseen: the first prototype retired 13,247,281
+  instructions. `YCPUNotifyMemoryWrite()` also sets `did_write_code_page`
+  (sitting in the padding byte after `is_halted`) whenever a write hits a page
+  with non-zero generation; `YCPUTick()` clears it on block entry and falls
   through only while `!entry->is_block_end && !cpu->did_write_code_page`.
-  Checking `did_write_code_page` (sitting in the padding byte after `is_halted`)
-  beat re-reading `code_page_generation[address >> 9]` per fall-through step on
-  both `dos-boot` (+0.15% RP2040, +0.96% RP2350) and CheckIt (1,182 vs 1,151).
-  A write count wrapping from 255 back to 0 calls
-  `YCPUInvalidateDecodeCachePage()`, which sets `address =
-  Y_CPU_DECODE_CACHE_INVALID_ADDRESS`, `generation = 0` and `is_block_end =
-  true` on that page's slots and leaves the page at 0.
-  `YPlatformUpdateAfterMemoryMapChange()` calls `YCPUInvalidateDecodeCache()` to
-  drop everything.
+  Checking `did_write_code_page` beat re-reading `code_page_generation[address
+  >> 9]` per fall-through step on both `dos-boot` (+0.15% RP2040, +0.96%
+  RP2350) and CheckIt (1,182 vs 1,151).
+- **A count coming back round discards that page's decodes and no others**,
+  since an entry taken 255 writes ago would look current.
+  `YCPUInvalidateDecodeCachePage()` walks the pool for that page's slots, sets
+  `address = Y_CPU_DECODE_CACHE_INVALID_ADDRESS`, `generation = 0` and
+  `is_block_end = true`, and leaves the page at zero so its writes go uncounted
+  until an instruction is cached from it again. A stack or data page therefore
+  never causes a walk. Discarding every decode instead (and counting writes to
+  every page) let the stack wrap a counter every 256 pushes: measured under the
+  single-entry cache, QBasic decoded 50.6% against 32.7%, two compilers and a
+  linker 44-45% against 28-30%, the seven commands on the PicoCalc took 174.2
+  seconds against 156.6, and `dos-boot` gained 2.86% paged and 2.52% direct
+  from per-page invalidation.
+- **Code pages are 512 bytes, sized on real programs.** Writes to a page send
+  its instructions back through the decoder, and DOS programs keep the data
+  they write close to the code they run: measured under the single-entry cache,
+  at 4KB QBasic decoded 6.9% of all its instructions again only because its
+  page had been written (and none at 1KB), dropping total decoded share from
+  32.7% to 25.6% for QBasic and from 28.3% to 23.3% for Turbo C. On the
+  PicoCalc at 640KB the seven commands took 151.9 seconds against 156.5 at 4KB
+  and 152.3 at 1KB, and the 1KB more of counters bought the compiled sieve
+  4.8%. Below 512 bytes more instructions cross into the next page, which are
+  never cached, and the share rises again (26.5% for QBasic at 256 bytes).
 - **Not caching is as load-bearing as caching**: an instruction straddling a
   code page or segment boundary is never entered in the index (`count == 0`
   leaves `address = Y_CPU_DECODE_CACHE_INVALID_ADDRESS`, `generation = 0`,
   `is_block_end = true`), and every slot is disowned before decoding into it so
   a failed or truncated decode leaves nothing matchable behind.
+  `YPlatformUpdateAfterMemoryMapChange()` calls `YCPUInvalidateDecodeCache()`
+  to drop everything when a region registration changes ownership without
+  writing memory.
 - **Changing where runs end moves `dos-boot`'s counts, not emulation**: the
   block pool moved `dos-boot` to 2,397,746 instructions / 28,674,947 cycles
   paged at 640KB, 2,348,578 / 28,169,209 direct at 128KB, and 2,396,874 /
