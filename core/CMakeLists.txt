@@ -1,4 +1,32 @@
 # =============================================================================
+# Node.js version check
+# =============================================================================
+# The header bundle and ROM data generators are TypeScript scripts executed
+# directly by Node.js, which requires Node >= 22.18.0 for default unflagged
+# type-stripping and import.meta.main.
+set(YAX86_MIN_NODE_VERSION "22.18.0")
+execute_process(
+    COMMAND node --version
+    RESULT_VARIABLE node_version_result
+    OUTPUT_VARIABLE node_version_raw
+    ERROR_QUIET
+    OUTPUT_STRIP_TRAILING_WHITESPACE
+)
+if(NOT node_version_result EQUAL 0)
+    message(FATAL_ERROR
+        "Node.js >= ${YAX86_MIN_NODE_VERSION} is required to run the core "
+        "TypeScript generators, but 'node' was not found on PATH."
+    )
+endif()
+string(REGEX REPLACE "^v" "" node_version "${node_version_raw}")
+if(node_version VERSION_LESS "${YAX86_MIN_NODE_VERSION}")
+    message(FATAL_ERROR
+        "Node.js >= ${YAX86_MIN_NODE_VERSION} is required to run the core "
+        "TypeScript generators (found ${node_version_raw})."
+    )
+endif()
+
+# =============================================================================
 # Header bundles.
 # =============================================================================
 set(ALL_HEADER_BUNDLES)

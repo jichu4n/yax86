@@ -16,17 +16,17 @@ import path from 'node:path';
 //   - If omitted: Generated as a standalone translation unit with external
 //     linkage (e.g. for the pico/bench boot floppy image), and the identifiers
 //     are the caller's own: DOSFloppyData -> kDOSFloppyData, kDOSFloppyDataSize.
-// The identifiers for a module's ROM, in the module's namespace. The owner is
-// the leading part of symbol that spells the module's name, so BIOSROMData in
-// bios is the owner BIOS and the words ROM and Data. A run of capitals is one
-// word, which is what keeps ROM apart from Data; splitting the owner off first
-// is what keeps it apart from ROM.
 
 interface NamespacedSymbols {
   dataSymbol: string;
   sizeSymbol: string;
 }
 
+// The identifiers for a module's ROM, in the module's namespace. The owner is
+// the leading part of symbol that spells the module's name, so BIOSROMData in
+// bios is the owner BIOS and the words ROM and Data. A run of capitals is one
+// word, which is what keeps ROM apart from Data; splitting the owner off first
+// is what keeps it apart from ROM.
 function namespacedSymbols(
   symbol: string,
   moduleName: string,

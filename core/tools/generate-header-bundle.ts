@@ -177,7 +177,11 @@ if (import.meta.main) {
   const moduleDir = path.join('src', moduleName);
   const bundleJsonPath = path.resolve(rootDirPath, moduleDir, 'bundle.json');
   // console.log(`Reading bundle configuration from ${bundleJsonPath}`);
-  const outputFilePath = path.resolve(import.meta.dirname, '..', `${moduleName}.h`);
+  const outputFilePath = path.resolve(
+    import.meta.dirname,
+    '..',
+    `${moduleName}.h`
+  );
 
   (async () => {
     const bundleJson = JSON.parse(

@@ -67,6 +67,13 @@ CMake. Native and Emscripten output go to `build-native` and
   others. `MinSizeRel` is not built: nothing ships at it.
 - A separate CI job builds `pico/bench` and `pico/picocalc` for the RP2040 and
   RP2350 - see `pico/bench/AGENTS.md`.
+- **Builds require Node.js ≥ 22.18.** Core CMake targets run the TypeScript
+  generators (`core/tools/generate-header-bundle.ts` and
+  `core/tools/generate-rom-data-files.ts`) directly via Node's default native
+  type-stripping, with no `package.json` or build step. Note that
+  `source emsdk_env.sh` puts emsdk's bundled `node` first on `PATH`; if that
+  copy is older than 22.18, put a newer `node` ahead of it when building
+  Emscripten locally (CI runs `actions/setup-node` after `setup-emsdk`).
 - **The scripts run on Linux and macOS.** Shell scripts keep to bash 3.2,
   which is macOS's `/bin/bash`: no `mapfile`, no `${var^^}`. Processors are
   counted with `getconf _NPROCESSORS_ONLN`, since macOS has no `nproc`. The
