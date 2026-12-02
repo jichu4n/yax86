@@ -26,7 +26,8 @@ been opened with Read, so do not count on it arriving by itself.
 | `sdl/` | `sdl/AGENTS.md` | the SDL runtime: pacing to the wall clock, speed presets, disks, video adapters, audio, logs |
 | `pico/bench/` or `pico/common/`, or any measurement on hardware | `pico/bench/AGENTS.md` | the `dos-boot` workload and its invariant, building and running on a board, current figures, timing, overclocking, profiling |
 | `pico/picocalc/` | `pico/picocalc/AGENTS.md` - and `pico/bench/AGENTS.md` to measure | the PicoCalc's hardware, pacing, LCD, drawing, keyboard, SD card and disks, speaker, the commands over USB and `debug.ts` |
-| `esp32/` | `esp32/bench/AGENTS.md` - and `pico/bench/AGENTS.md` for the workload | the ESP32-S3 harness for the LilyGO T-Deck Plus: building, the USB Serial/JTAG port and its reset lines, current figures |
+| `esp32/bench/` or `esp32/common/` | `esp32/bench/AGENTS.md` - and `pico/bench/AGENTS.md` for the workload | the ESP32-S3 harness for the LilyGO T-Deck Plus: building, the USB Serial/JTAG port and its reset lines, current figures |
+| `esp32/tdeck/` | `esp32/tdeck/AGENTS.md` - and `esp32/bench/AGENTS.md` | the T-Deck runtime: its tasks, the display and screenshots, the keyboard's raw mode, ghosting and layout, and driving it with `debug.ts` |
 
 Logging - the logfmt format, log levels and modules, and replies to
 commands - is in `core/AGENTS.md` for every host. A change to the core's
@@ -45,7 +46,8 @@ touches too.
 | `pico/picocalc/` | The runtime for the ClockworkPi PicoCalc. Standalone CMake project. |
 | `pico/common/` | What both Pico targets compile in. |
 | `esp32/bench/` | ESP32-S3 benchmark harness, for the LilyGO T-Deck Plus. Standalone ESP-IDF project. |
-| `esp32/common/` | What the ESP32-S3 targets compile in. |
+| `esp32/tdeck/` | The runtime for the LilyGO T-Deck Plus. Standalone ESP-IDF project. |
+| `esp32/common/` | What the ESP32-S3 targets share: the hot path header, and finding and flashing a board. |
 | `tools/` | Build and test scripts for the native and Emscripten builds. |
 | `resources/` | Floppy and disk images, and third-party code kept as released. |
 | `.cache/` | Downloaded references - GLaBIOS source, the 8088 test suite, other emulators. Not in the repository. |

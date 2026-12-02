@@ -1,0 +1,63 @@
+// The panel's picture, drawn on the display task, on the first core, while
+// the emulator's task runs the machine on the second.
+//
+// The guest's screen is rendered from a copy, YVideoCopyForRender(), into a
+// frame buffer in RAM, and the rows that changed are sent to the panel. Text
+// is 320x225 in the 4x9 font; a graphics mode's 640x200 is drawn 320x200,
+// two pixels across to one. The status row is the bottom nine rows.
+//
+// The panel cannot be read back, so a screenshot is the frame buffer: what
+// was drawn, which a fault on the way to the panel would not show.
+//
+// Each thing handed over has a flag only the emulator's task sets, once it
+// has filled the buffer in, and only the display's task clears, once it has
+// drawn it, so neither ever waits for the other: the emulator's task finding
+// it set leaves the buffer alone and tries again later.
+#ifndef YAX86_TDECK_DISPLAY_H
+#define YAX86_TDECK_DISPLAY_H
+
+#include <stdbool.h>
+#include <stdint.h>
+
+#include "core/video.h"
+#include "font_4x9.h"
+
+enum {
+  kDisplayColumns = 80,
+};
+
+// A row of text in the font, in CGA colors: character and attribute bytes.
+typedef struct DisplayTextRow {
+  uint8_t chars[kDisplayColumns];
+  uint8_t attrs[kDisplayColumns];
+} DisplayTextRow;
+
+typedef struct DisplayStats {
+  // Frames drawn and frames handed over while one was still being drawn.
+  uint32_t num_frames_drawn;
+  uint32_t num_frames_late;
+  // Time rendering into the frame buffer and sending rows to the panel.
+  uint64_t render_us;
+  uint64_t send_us;
+  uint64_t num_rows_sent;
+} DisplayStats;
+
+// Bring up the panel and start the display task on the first core.
+void DisplayStart(Font4x9 font);
+
+// Hand over the guest's screen, if it changed and the last is drawn. Returns
+// false, copying nothing, if the last is still being drawn.
+bool DisplaySendFrame(YVideoState* video);
+
+// The status row to fill in, or NULL if the last is still being drawn; then
+// DisplayEndStatus() to hand it over.
+DisplayTextRow* DisplayBeginStatus(void);
+void DisplayEndStatus(void);
+
+// Send the frame buffer as the reply to the screenshot command with this id,
+// from the display task. Returns false if one is already being sent.
+bool DisplaySendScreenshot(uint32_t id);
+
+DisplayStats DisplayGetStats(void);
+
+#endif  // YAX86_TDECK_DISPLAY_H

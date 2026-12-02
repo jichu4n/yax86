@@ -1,10 +1,11 @@
 #!/usr/bin/env node
 
-// Drives the PicoCalc runtime over USB serial: reads its screen, presses keys
-// for the guest and asks for its report, through the commands in
-// src/command.h.
+// Drives the PicoCalc runtime, or the T-Deck's in esp32/tdeck, over USB
+// serial: reads its screen, presses keys for the guest and asks for its
+// report, through the commands in src/debug_command.c, which the T-Deck's
+// answers the same way.
 //
-//   ./debug.ts [--serial SERIAL] screen [--attrs]
+//   ./debug.ts [--board picocalc|tdeck] [--serial SERIAL] screen [--attrs]
 //   ./debug.ts screenshot screen.png
 //   ./debug.ts type 'DIR C:\r'
 //   ./debug.ts key f6 [--state press|release]
@@ -13,12 +14,16 @@
 //   ./debug.ts ping
 //   ./debug.ts run SCRIPT [--timeout SECONDS]
 //
-// With more than one board connected, choose one with --serial or
-// YAX86_PICO_SERIAL.
+// The board is the one attached, a PicoCalc's Pico or a T-Deck's ESP32-S3;
+// with both kinds attached, choose with --board. With more than one of a
+// kind, choose one with --serial, or YAX86_PICO_SERIAL and YAX86_ESP32_SERIAL
+// (a T-Deck's serial number is its MAC).
 //
-// The board takes a key at a time, as the PicoCalc's keyboard sends them, so
-// text to type is sent as the keys that type it: a character's own key, with
-// Shift held around the ones that need it, as a hand would. It takes \r, \n,
+// The board takes a key at a time, as its keyboard sends them, so text to
+// type is sent as the keys that type it, as a hand would. On a PicoCalc that
+// is a character's own key, with Shift held around the ones that need it. A
+// T-Deck types symbols with its Sym key, not Shift, so each character is sent
+// whole and the board presses the keys that type it. It takes \r, \n,
 // \t, \b, \e and \\ escapes, since a shell makes it awkward to pass the
 // characters themselves. A pattern to wait for is a
 // JavaScript regular expression, matched against the screen's rows joined by
@@ -36,8 +41,9 @@
 // after "type CLS\r", the prompt alone on a blank screen -
 // "wait ^A> *\n(?![\s\S]*\S)" - rather than any prompt.
 //
-// A screenshot is the panel read back, all 320x320 of it - the guest's screen
-// and the status lines below it, as the panel holds them - written as a PNG.
+// A screenshot is the whole panel - the guest's screen and the status lines
+// below it - written as a PNG: on a PicoCalc read back from the panel, 320x320;
+// on a T-Deck, whose panel cannot be read back, its frame buffer, 320x240.
 //
 // The port is opened once for the whole session, for the reason in
 // ../bench/serial.ts. Lines the board sends unasked - its logs - are shown as
@@ -63,6 +69,10 @@ import {
   openPort,
 } from '../bench/serial.ts';
 import type {PortConnection} from '../bench/serial.ts';
+import * as esp32 from '../../esp32/common/serial.ts';
+
+// The kinds of board this drives, which type text differently.
+type BoardKind = 'picocalc' | 'tdeck';
 
 // Code page 437, which the guest's text is in, as Unicode.
 const kCP437 =
@@ -172,11 +182,13 @@ function encodePNG(width: number, height: number, rgb: Buffer): Buffer {
 
 // A connection to the board: sends commands and collects their replies.
 class Board {
+  kind: BoardKind;
   nextId: number;
   waiting: Map<string, PendingRequest>;
   connection: PortConnection;
 
-  constructor(port: string, quiet: boolean) {
+  constructor(port: string, quiet: boolean, kind: BoardKind) {
+    this.kind = kind;
     this.nextId = 1;
     this.waiting = new Map();
     this.connection = openPort(port, (line) => this.onLine(line, quiet));
@@ -322,6 +334,13 @@ class Board {
   async type(text: string): Promise<void> {
     for (const character of text) {
       const name = kTextKeyNames[character] ?? character;
+      if (this.kind === 'tdeck') {
+        if (name === character && (character < ' ' || character > '~')) {
+          throw new Error(`cannot type ${formatValue(character)}`);
+        }
+        await this.key(name);
+        continue;
+      }
       const shifted =
         (character >= 'A' && character <= 'Z') ||
         kShiftedSymbols.includes(character);
@@ -435,6 +454,29 @@ async function runStep(
   }
 }
 
+// Which kind of board to drive: as --board says, or the kind attached. A
+// T-Deck is looked for first, since the Pico's discovery falls back to any
+// one USB serial port, a T-Deck's included.
+async function chooseBoardKind(flag: string | undefined): Promise<BoardKind> {
+  if (flag !== undefined) {
+    if (flag !== 'picocalc' && flag !== 'tdeck') {
+      throw new Error(`--board is picocalc or tdeck, not ${formatValue(flag)}`);
+    }
+    return flag;
+  }
+  const tdecks = await esp32.listBoards();
+  if (tdecks.length === 0) {
+    return 'picocalc';
+  }
+  const picos = await listBoards({includeBootsel: true});
+  if (picos.length > 0) {
+    throw new Error(
+      'Both a PicoCalc and a T-Deck are attached; choose with --board.',
+    );
+  }
+  return 'tdeck';
+}
+
 async function main(): Promise<number> {
   const {values, positionals} = parseArgs({
     options: {
@@ -443,29 +485,42 @@ async function main(): Promise<number> {
       timeout: {type: 'string'},
       // Leave out the logs the board sends unasked.
       quiet: {type: 'boolean', default: false},
-      // USB serial number of the board to use (falls back to YAX86_PICO_SERIAL).
+      // USB serial number of the board to use (falls back to YAX86_PICO_SERIAL
+      // or YAX86_ESP32_SERIAL).
       serial: {type: 'string'},
+      // picocalc or tdeck, when both kinds are attached.
+      board: {type: 'string'},
     },
     allowPositionals: true,
   });
   if (positionals.length === 0) {
     console.error(
-      'Usage: debug.ts [--serial SERIAL] [--quiet] screen [--attrs] | ' +
+      'Usage: debug.ts [--board picocalc|tdeck] [--serial SERIAL] [--quiet] ' +
+        'screen [--attrs] | ' +
         'screenshot FILE.png | type TEXT | key NAME [--state press|release] | ' +
         'wait PATTERN [--timeout SECONDS] | report | ping | run SCRIPT',
     );
     return 2;
   }
-  const serial = resolveSerial(values.serial);
-  const port = await waitForPort({serial});
-  if (port === null) {
-    const boards =
-      serial !== null
-        ? populateBootselSerials(await listBoards({includeBootsel: true}))
-        : [];
-    throw new Error(formatNoPortError(serial, boards));
+  const kind = await chooseBoardKind(values.board);
+  let port: string;
+  if (kind === 'tdeck') {
+    port = await esp32.waitForPort(
+      values.serial || process.env[esp32.kSerialEnv] || null,
+    );
+  } else {
+    const serial = resolveSerial(values.serial);
+    const picoPort = await waitForPort({serial});
+    if (picoPort === null) {
+      const boards =
+        serial !== null
+          ? populateBootselSerials(await listBoards({includeBootsel: true}))
+          : [];
+      throw new Error(formatNoPortError(serial, boards));
+    }
+    port = picoPort;
   }
-  const board = new Board(port, values.quiet);
+  const board = new Board(port, values.quiet, kind);
   try {
     if (positionals[0] !== 'run') {
       const [verb, ...rest] = positionals;

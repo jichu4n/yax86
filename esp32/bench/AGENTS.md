@@ -65,6 +65,10 @@ button pressed, whatever the last image did.
   USB block too, and the app boots.
 - The USB serial number is the chip's MAC; with more than one S3 attached,
   choose with `--serial` or `YAX86_ESP32_SERIAL`.
+- **`esp32/common/serial.js` finds an S3 and flashes it**, for `run.js`,
+  `esp32/tdeck/flash.js` and `pico/picocalc/debug.js`. It is kept apart from
+  `pico/bench/serial.js`'s Pico discovery, so that neither tool takes the
+  other's board, or refuses to choose because both are attached.
 
 ## Current figures
 

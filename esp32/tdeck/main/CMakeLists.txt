@@ -1,0 +1,55 @@
+# The built-in floppy, compiled into flash by the ROM generator, as in
+# esp32/bench.
+set(floppy_image "${YAX86_ROOT}/resources/MS-DOS 3.30/DISK01.IMG")
+set(floppy_data_prefix "${CMAKE_CURRENT_BINARY_DIR}/generated/dos_floppy_data")
+
+idf_component_register(
+    SRCS
+        "console.c"
+        "display.c"
+        "emulator.c"
+        "font_4x9.c"
+        "keyboard.c"
+        "keymap.c"
+        "lcd.c"
+        "main.c"
+        "${floppy_data_prefix}.c"
+        "${YAX86_CORE_ROOT}/core/yax86_core.c"
+    INCLUDE_DIRS
+        "."
+        "${YAX86_CORE_ROOT}"
+        "${CMAKE_CURRENT_BINARY_DIR}"
+    PRIV_REQUIRES
+        esp_driver_gpio
+        esp_driver_i2c
+        esp_driver_spi
+        esp_driver_usb_serial_jtag
+        esp_lcd
+        esp_psram
+        esp_timer
+        freertos
+)
+
+# ESP-IDF also reads this file in script mode, to collect requirements, where
+# add_custom_command() and targets do not exist.
+if(CMAKE_BUILD_EARLY_EXPANSION)
+    return()
+endif()
+
+add_custom_command(
+    OUTPUT "${floppy_data_prefix}.c" "${floppy_data_prefix}.h"
+    COMMAND ${CMAKE_COMMAND} -E make_directory
+        "${CMAKE_CURRENT_BINARY_DIR}/generated"
+    COMMAND "${YAX86_ROOT}/core/tools/generate-rom-data-files.js"
+        "${floppy_image}" "${floppy_data_prefix}" DOSFloppyData
+    DEPENDS "${YAX86_ROOT}/core/tools/generate-rom-data-files.js"
+        "${floppy_image}"
+    COMMENT "Generating boot floppy data files"
+    VERBATIM
+)
+
+# Y_HOT in IRAM, as for esp32/bench: worth nothing there with the core alone,
+# but here the display and keyboard share the caches.
+target_compile_options(${COMPONENT_LIB} PRIVATE
+    -include "${YAX86_ROOT}/esp32/common/yax86_hot.h"
+    -Wall -Wextra)
