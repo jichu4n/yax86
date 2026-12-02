@@ -1,10 +1,38 @@
 # =============================================================================
+# Node.js version check
+# =============================================================================
+# The header bundle and ROM data generators are TypeScript scripts executed
+# directly by Node.js, which requires Node >= 22.18.0 for default unflagged
+# type-stripping and import.meta.main.
+set(YAX86_MIN_NODE_VERSION "22.18.0")
+execute_process(
+    COMMAND node --version
+    RESULT_VARIABLE node_version_result
+    OUTPUT_VARIABLE node_version_raw
+    ERROR_QUIET
+    OUTPUT_STRIP_TRAILING_WHITESPACE
+)
+if(NOT node_version_result EQUAL 0)
+    message(FATAL_ERROR
+        "Node.js >= ${YAX86_MIN_NODE_VERSION} is required to run the core "
+        "TypeScript generators, but 'node' was not found on PATH."
+    )
+endif()
+string(REGEX REPLACE "^v" "" node_version "${node_version_raw}")
+if(node_version VERSION_LESS "${YAX86_MIN_NODE_VERSION}")
+    message(FATAL_ERROR
+        "Node.js >= ${YAX86_MIN_NODE_VERSION} is required to run the core "
+        "TypeScript generators (found ${node_version_raw})."
+    )
+endif()
+
+# =============================================================================
 # Header bundles.
 # =============================================================================
 set(ALL_HEADER_BUNDLES)
 function(generate_header_bundle module)
     set(bundle "${CMAKE_CURRENT_SOURCE_DIR}/${module}.h")
-    set(generate_header_bundle "${CMAKE_CURRENT_SOURCE_DIR}/tools/generate-header-bundle.js")
+    set(generate_header_bundle "${CMAKE_CURRENT_SOURCE_DIR}/tools/generate-header-bundle.ts")
     file(GLOB module_sources "${CMAKE_CURRENT_SOURCE_DIR}/src/${module}/*")
     file(GLOB util_sources "${CMAKE_CURRENT_SOURCE_DIR}/src/util/*")
     add_custom_command(
@@ -54,7 +82,7 @@ add_custom_command(
 # ROMs are compiled into the library rather than read from a file at run time,
 # since targets like the Raspberry Pi Pico have no file system to read from.
 set(ALL_ROM_DATA_SOURCES)
-set(generate_rom_data_files "${CMAKE_CURRENT_SOURCE_DIR}/tools/generate-rom-data-files.js")
+set(generate_rom_data_files "${CMAKE_CURRENT_SOURCE_DIR}/tools/generate-rom-data-files.ts")
 function(generate_rom_data module rom_file_name output_name symbol)
     set(rom_file "${CMAKE_CURRENT_SOURCE_DIR}/src/${module}/${rom_file_name}")
     set(prefix "${CMAKE_CURRENT_SOURCE_DIR}/src/${module}/${output_name}")

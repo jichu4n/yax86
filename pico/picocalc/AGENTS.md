@@ -35,7 +35,7 @@ check a pin against that repository.
 ```sh
 PICO_SDK_PATH=/usr/share/pico-sdk ./pico/picocalc/build.sh pico
 PICO_SDK_PATH=/usr/share/pico-sdk ./pico/picocalc/build.sh pico2
-./pico/bench/run.js build-pico/picocalc/yax86_picocalc.uf2
+./pico/bench/run.ts build-pico/picocalc/yax86_picocalc.uf2
 ```
 
 - **`build.sh` requires `pico` or `pico2` (passed to CMake as
@@ -50,7 +50,7 @@ PICO_SDK_PATH=/usr/share/pico-sdk ./pico/picocalc/build.sh pico2
 - **Output is logfmt over USB serial** (`core/AGENTS.md`): a `boot_stage`
   line per stage, then `event=done`, said again to a host that attaches
   later. USB CDC drops what is written with no host, so nothing is. The
-  status is the answer to the `report` command, which `run.js` sends at
+  status is the answer to the `report` command, which `run.ts` sends at
   `done`, so it reads this image as it does the bench.
 - `src/runtime_log.c` holds the loggers: the VM's at `error`, as the
   bench's, the runtime's own modules at `info`, and a third for core 1, since
@@ -1244,7 +1244,7 @@ PICO_SDK_PATH=/usr/share/pico-sdk ./pico/picocalc/build.sh pico2
   launcher's are `display` with whether it is on, its timeout and the font,
   `vm` with the number of VMs, and `menu` with whether it is open, the page
   showing, `boot_delay` and `system_clock_mhz`; and
-  as no guest runs yet, its `screen` answers `no_guest`, which `debug.js`'s
+  as no guest runs yet, its `screen` answers `no_guest`, which `debug.ts`'s
   `wait` takes as no match yet.
 - **`src/init.c` initializes the system at startup**, after `main()` has
   painted the stacks: USB serial, the clock, the PSRAM, the logs, the LCD,
@@ -1265,7 +1265,7 @@ PICO_SDK_PATH=/usr/share/pico-sdk ./pico/picocalc/build.sh pico2
   `src/typing.c`, in a batch the real keyboard had none. The reply comes
   once it is queued, not once the guest has it: a test waits for the key's
   effect on the screen. A full queue refuses with `queue_full`, queuing
-  nothing, and `debug.js` resends - though a host typing a key at a time
+  nothing, and `debug.ts` resends - though a host typing a key at a time
   never gets there: a queue cut to two events refused nothing.
 - **A screenshot is the panel's frame memory read back**, so it shows what
   the panel holds, drawn right or wrong. Core 1 owns the panel, so it reads
@@ -1281,7 +1281,7 @@ PICO_SDK_PATH=/usr/share/pico-sdk ./pico/picocalc/build.sh pico2
   about half a second, mostly the read, which the panel bounds. An index of
   recent colors, as QOI keeps, would halve the data again but save little
   time; deflate needs RAM the board lacks.
-- **`debug.js` is the host's side**: `screen`, `screenshot FILE.png`,
+- **`debug.ts` is the host's side**: `screen`, `screenshot FILE.png`,
   `type`, `key`, `wait`, `report`, `ping`, or `run` with a script of them, a
   step a line. `type` sends the keys that type its text, Shift included.
   `wait` polls the screen until a regular expression matches, a graphics mode
@@ -1301,12 +1301,12 @@ PICO_SDK_PATH=/usr/share/pico-sdk ./pico/picocalc/build.sh pico2
   one already there is used at once, and one that just appeared after a
   flash gets 800ms to settle. With more than one Pico connected, pass
   `--serial <serial>` or set `YAX86_PICO_SERIAL` (useful for a shell session
-  or `debug.js run` script); with no serial given and more than one board
-  connected, `debug.js` exits non-zero listing each board's serial number and
+  or `debug.ts run` script); with no serial given and more than one board
+  connected, `debug.ts` exits non-zero listing each board's serial number and
   chip (`RP2040` or `RP2350`), while a single board needs no flag.
 - **A command goes out with a newline before it as well as after.** A tty
   opens with echo on until it is made raw, so what the board says then - to
-  `serial.js` before it is raw, or to `stty` or anything else that opens the
+  `serial.ts` before it is raw, or to `stty` or anything else that opens the
   port - is echoed back without its line end. The next command was read as
   the rest of that line and lost, two runs in five. The leading newline ends
   the echo's line instead; the board answers it with an error under id 0,

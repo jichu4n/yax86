@@ -11,7 +11,7 @@ work" in the root `AGENTS.md` for what a performance PR reports and why.
   job of `.github/workflows/build.yaml`: their `build.sh` for `pico` and
   `pico2` against the Pico SDK and xPack ARM GCC releases pinned there. It
   catches a change to the core's interface or to
-  `core/tools/generate-rom-data-files.js` that breaks either target. It only
+  `core/tools/generate-rom-data-files.ts` that breaks either target. It only
   builds them - nothing runs without a board - so a change that touches either
   still needs a run on hardware.
 - A standalone CMake project, because the top level builds native code that
@@ -64,7 +64,7 @@ SRAM:
 ./pico/bench/build.sh pico                                    # -O3, pico
 YAX86_PICO_SYS_CLK_KHZ=250000 ./pico/bench/build.sh pico O3   # what a PR reports
 YAX86_PICO_SYS_CLK_KHZ=250000 ./pico/bench/build.sh pico2 O3  # Pico 2 at 250MHz
-./pico/bench/run.js build-pico/O3/yax86_pico_bench.uf2 --out capture.txt
+./pico/bench/run.ts build-pico/O3/yax86_pico_bench.uf2 --out capture.txt
 ```
 
 - **`build.sh` requires `pico` or `pico2` as its first argument, and CMake
@@ -81,23 +81,23 @@ YAX86_PICO_SYS_CLK_KHZ=250000 ./pico/bench/build.sh pico2 O3  # Pico 2 at 250MHz
   reads as 0; `!PICO_RP2040` is also true on the SDK's `host` platform, which
   has none of the RP2350's hardware. This holds in `pico/common` and
   `pico/picocalc` too.
-- **`run.js` reboots the board into BOOTSEL with `picotool`, loads the image
+- **`run.ts` reboots the board into BOOTSEL with `picotool`, loads the image
   and captures what it prints**, exiting non-zero if the run did not finish;
   `--no-flash` captures from a board already running. With more than one board
   connected, choose one by USB serial number with `--serial <serial>` or
   `YAX86_PICO_SERIAL` (passed to `picotool` as `--ser`); with no serial given
-  and more than one board connected, `run.js` refuses and lists each board's
+  and more than one board connected, `run.ts` refuses and lists each board's
   serial and chip (`RP2040` or `RP2350`), while a single board needs no flag.
   The output is logfmt (`core/AGENTS.md`): the bench's header and result are
   shown as tables, with seconds, emulated MHz, MIPS and "vs a real 8088"
   worked out from the result's integers. `--out` saves the lines as they came,
   `--json` prints each as JSON. The run is over at `event=done` - for the
-  PicoCalc, once a VM boots and answers the `report` command `run.js` sends
+  PicoCalc, once a VM boots and answers the `report` command `run.ts` sends
   then, so its card must not have `boot_delay=never`. To pull a figure from a
   capture: `grep -o 'elapsed_us=[0-9]*' capture.txt`.
-- `serial.js` discovers Pico boards, resolves a board's port by USB serial,
-  and opens it; `logfmt.js` reads and writes lines, for `run.js` and the
-  PicoCalc's `debug.js`.
+- `serial.ts` discovers Pico boards, resolves a board's port by USB serial,
+  and opens it; `logfmt.ts` reads and writes lines, for `run.ts` and the
+  PicoCalc's `debug.ts`.
 - **`YAX86_CORE_ROOT` names the checkout whose `core` is compiled in**, which
   is how a branch and its baseline are measured with one harness:
   ```sh
@@ -111,7 +111,7 @@ Notes on the machinery:
 
 - **Open the serial port exactly once.** The firmware waits for DTR before
   printing, and every open asserts it, so a separate `stty` first would start
-  the run before a reader attached. `serial.js` wraps the descriptor it holds
+  the run before a reader attached. `serial.ts` wraps the descriptor it holds
   in a `tty.ReadStream` and calls `setRawMode()` on that. It discovers Pico
   boards from USB metadata (sysfs `/sys/bus/usb/devices` on Linux, `ioreg` on
   macOS) matching Raspberry Pi's VID (`0x2e8a`) and RP2040/RP2350 CDC and
@@ -120,7 +120,7 @@ Notes on the machinery:
   serial does not. On macOS it opens the `cu.` callout device
   (`IOCalloutDevice`): the `tty.` one waits in `open()` for carrier detect.
   Because an RP2040 in BOOTSEL mode exposes a fixed bootrom USB serial rather
-  than its flash unique ID, `serial.js` asks `picotool info -d` for its flash
+  than its flash unique ID, `serial.ts` asks `picotool info -d` for its flash
   ID when listing multiple boards. The macOS `ioreg` path has not yet been
   tested on Mac hardware; when discovery finds no boards and no serial was
   given, `waitForPort()` falls back to a single `/dev/cu.usbmodem*` (or
@@ -136,9 +136,10 @@ Notes on the machinery:
 - The level goes through `CMAKE_C_FLAGS_RELEASE`, so the SDK and C library
   build the same way: what is measured is a whole image in the XIP cache.
 - `build.sh` is bash because it runs `cmake` in a loop. Anything that parses
-  is Node using only the standard library - there is no `package.json` in
-  the repository, and nothing should need one.
-- The size columns come from `image-size.js`, which reads the ELF headers
+  is erasable ESM TypeScript executed directly by Node 22.18+ using only the
+  standard library - there is no `package.json` or `tsconfig.json` in the
+  repository, and nothing should need one.
+- The size columns come from `image-size.ts`, which reads the ELF headers
   directly: parsing `readelf` needs awk's GNU-only `strtonum()`, which leaves
   empty columns under mawk and BSD awk. It matches `arm-none-eabi-size`'s
   text column exactly, which is what `core_text` has always been.
@@ -205,11 +206,11 @@ At #89, 128K of guest RAM, GCC 16.2.0, SDK 2.3.0, picotool 2.3.0:
 
 `dos-boot` boots and stops. What the PicoCalc's paging costs a program that
 runs for minutes is measured with the runtime itself, by scripts that
-`pico/picocalc/debug.js` types into a VM over USB:
+`pico/picocalc/debug.ts` types into a VM over USB:
 
 ```sh
-pico/picocalc/debug.js run pico/bench/workloads/bench.txt --timeout 600
-pico/picocalc/debug.js run pico/bench/workloads/word.txt --timeout 900
+pico/picocalc/debug.ts run pico/bench/workloads/bench.txt --timeout 600
+pico/picocalc/debug.ts run pico/bench/workloads/word.txt --timeout 900
 ```
 
 - **`workloads/bench.txt` runs from the VM `BENCH`'s `A>` prompt, and
@@ -301,11 +302,11 @@ pico/picocalc/debug.js run pico/bench/workloads/word.txt --timeout 900
 
 - `YAX86_PICO_PROFILE=1` builds in a sampling profiler: a 50kHz timer records
   the interrupted PC into a histogram, dumped as addresses, and
-  `symbolize.js` names them.
+  `symbolize.ts` names them.
   ```sh
   YAX86_PICO_PROFILE=1 ./pico/bench/build.sh pico O3
-  ./pico/bench/run.js build-pico/O3/yax86_pico_bench.uf2 --out capture.txt
-  ./pico/bench/symbolize.js build-pico/O3/yax86_pico_bench.elf capture.txt
+  ./pico/bench/run.ts build-pico/O3/yax86_pico_bench.uf2 --out capture.txt
+  ./pico/bench/symbolize.ts build-pico/O3/yax86_pico_bench.elf capture.txt
   ```
 - **Symbolize against the ELF that produced the capture.** Another build's
   addresses do not fail - they give a plausible ranking of functions the run

@@ -1,13 +1,14 @@
 #!/usr/bin/env node
 
-// Unit tests for serial.js board discovery, serial selection and error
-// formatting. Run with `node --test pico/bench/serial.test.js` or directly.
+// Unit tests for serial.ts board discovery, serial selection and error
+// formatting. Run with `node --test pico/bench/serial.test.ts` or directly.
 
-const assert = require('node:assert/strict');
-const {test} = require('node:test');
-const serial = require('./serial');
+import assert from 'node:assert/strict';
+import {test} from 'node:test';
+import * as serial from './serial.ts';
+import type {BoardInfo} from './serial.ts';
 
-const kRP2040Board = {
+const kRP2040Board: BoardInfo = {
   serial: 'E66488C15F7D2839',
   chip: 'RP2040',
   port: '/dev/ttyACM1',
@@ -16,7 +17,7 @@ const kRP2040Board = {
   address: null,
 };
 
-const kRP2350Board = {
+const kRP2350Board: BoardInfo = {
   serial: 'FE0529B6D81B6A87',
   chip: 'RP2350',
   port: '/dev/ttyACM0',
@@ -126,7 +127,7 @@ test('parseIoregUSBDevices parses CDC boards and skips hubs and non-Pico devices
     [
       ['E66488C15F7D2839', 'RP2040', '/dev/cu.usbmodem1101', false],
       ['FE0529B6D81B6A87', 'RP2350', '/dev/cu.usbmodem1201', false],
-    ]
+    ],
   );
 
   const withBootsel = serial.parseIoregUSBDevices(kIoregFixture, true);
@@ -137,7 +138,7 @@ test('parseIoregUSBDevices parses CDC boards and skips hubs and non-Pico devices
       ['ABCD1234ABCD1234', 'RP2350', null, true],
       ['E66488C15F7D2839', 'RP2040', '/dev/cu.usbmodem1101', false],
       ['FE0529B6D81B6A87', 'RP2350', '/dev/cu.usbmodem1201', false],
-    ]
+    ],
   );
 });
 
@@ -158,7 +159,7 @@ test('waitForPort refuses with multiple boards and no serial', async () => {
         fallbackPorts: async () => [],
         timeoutMs: 500,
       }),
-    /multiple Pico boards connected:[\s\S]*E66488C15F7D2839\s+RP2040[\s\S]*FE0529B6D81B6A87\s+RP2350[\s\S]*YAX86_PICO_SERIAL/
+    /multiple Pico boards connected:[\s\S]*E66488C15F7D2839\s+RP2040[\s\S]*FE0529B6D81B6A87\s+RP2350[\s\S]*YAX86_PICO_SERIAL/,
   );
 });
 
@@ -171,7 +172,7 @@ test('waitForPort selects matching board by serial case-insensitively', async ()
       fallbackPorts: async () => [],
       timeoutMs: 500,
     }),
-    '/dev/ttyACM1'
+    '/dev/ttyACM1',
   );
   assert.equal(
     await serial.waitForPort({
@@ -180,7 +181,7 @@ test('waitForPort selects matching board by serial case-insensitively', async ()
       fallbackPorts: async () => [],
       timeoutMs: 500,
     }),
-    '/dev/ttyACM0'
+    '/dev/ttyACM0',
   );
 });
 
@@ -203,7 +204,7 @@ test('waitForPort does not fall back when multiple /dev ports exist or serial is
       ],
       timeoutMs: 50,
     }),
-    null
+    null,
   );
   assert.equal(
     await serial.waitForPort({
@@ -212,12 +213,12 @@ test('waitForPort does not fall back when multiple /dev ports exist or serial is
       fallbackPorts: async () => ['/dev/cu.usbmodem1101'],
       timeoutMs: 50,
     }),
-    null
+    null,
   );
 });
 
 test('waitForPort does not fall back while a discovered board is in BOOTSEL', async () => {
-  const bootselBoard = {
+  const bootselBoard: BoardInfo = {
     serial: 'FE0529B6D81B6A87',
     chip: 'RP2350',
     port: null,
@@ -231,7 +232,7 @@ test('waitForPort does not fall back while a discovered board is in BOOTSEL', as
       fallbackPorts: async () => ['/dev/ttyACM0'],
       timeoutMs: 50,
     }),
-    null
+    null,
   );
 });
 
@@ -239,11 +240,11 @@ test('formatNoPortError and formatMultipleBoardsError format clear messages', ()
   assert.match(serial.formatNoPortError(null), /^no \/dev\//);
   assert.equal(
     serial.formatNoPortError('MISSING', []),
-    'no Pico with serial MISSING appeared'
+    'no Pico with serial MISSING appeared',
   );
   assert.match(
     serial.formatNoPortError('MISSING', [kRP2040Board, kRP2350Board]),
-    /no Pico with serial MISSING appeared\nConnected boards:\n  E66488C15F7D2839/
+    /no Pico with serial MISSING appeared\nConnected boards:\n  E66488C15F7D2839/,
   );
   const bootselMessage = serial.formatMultipleBoardsError([
     {...kRP2040Board, serial: null, port: null, bootsel: true},

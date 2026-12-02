@@ -1,10 +1,10 @@
 #!/usr/bin/env node
 
-const fs = require('fs');
+import fs from 'node:fs';
 
 // Reports how much space a firmware image needs, for build.sh's summary table.
 //
-//   ./image-size.js IMAGE.elf [OBJECT.o]
+//   ./image-size.ts IMAGE.elf [OBJECT.o]
 //
 // Prints three space separated numbers: bytes of flash, bytes of SRAM, and the
 // text size of the object if one was named, or 0 if not.
@@ -50,7 +50,12 @@ const kShfExecinstr = 0x4;
 const kSRAMBase = 0x20000000;
 const kSRAMEnd = 0x20082000;
 
-function readElf(filePath) {
+interface LoadedSize {
+  flash: number;
+  sram: number;
+}
+
+function readElf(filePath: string): Buffer {
   const elf = fs.readFileSync(filePath);
   // Only the one shape is ever produced here, and misreading another as this
   // one would report plausible nonsense rather than fail.
@@ -69,7 +74,7 @@ function readElf(filePath) {
 // in the scratch banks to reserve each core's stack, and ld gives each its own
 // PT_LOAD segment inside [kSRAMBase, kSRAMEnd). Subtract them so SRAM matches
 // the linker's RAM figure and excludes the stacks on both chips.
-function stackDummySize(elf) {
+function stackDummySize(elf: Buffer): number {
   const shoff = elf.readUInt32LE(kShoff);
   const shentsize = elf.readUInt16LE(kShentsize);
   const shnum = elf.readUInt16LE(kShnum);
@@ -106,7 +111,7 @@ function stackDummySize(elf) {
 // Flash is what is loaded from it, which includes the initializers for
 // everything in .data; SRAM is what is reserved in it, which includes .bss and
 // the heap but not the stack, which lives in a scratch bank of its own.
-function loadedSize(elf) {
+function loadedSize(elf: Buffer): LoadedSize {
   const phoff = elf.readUInt32LE(kPhoff);
   const phentsize = elf.readUInt16LE(kPhentsize);
   const phnum = elf.readUInt16LE(kPhnum);
@@ -134,7 +139,7 @@ function loadedSize(elf) {
 // occupy space in the file and are either executable or read-only. For the
 // core's object that is its code plus its constant data, which is the number
 // to line up against a desktop measurement of the same object.
-function textSize(elf) {
+function textSize(elf: Buffer): number {
   const shoff = elf.readUInt32LE(kShoff);
   const shentsize = elf.readUInt16LE(kShentsize);
   const shnum = elf.readUInt16LE(kShnum);
@@ -155,10 +160,10 @@ function textSize(elf) {
   return text;
 }
 
-if (require.main === module) {
+if (import.meta.main) {
   const args = process.argv.slice(2);
   if (args.length < 1 || args.length > 2) {
-    console.error('Usage: image-size.js IMAGE.elf [OBJECT.o]');
+    console.error('Usage: image-size.ts IMAGE.elf [OBJECT.o]');
     process.exit(2);
   }
   const [imageFilePath, objectFilePath] = args;
@@ -166,8 +171,8 @@ if (require.main === module) {
     const {flash, sram} = loadedSize(readElf(imageFilePath));
     const text = objectFilePath ? textSize(readElf(objectFilePath)) : 0;
     console.log(`${flash} ${sram} ${text}`);
-  } catch (e) {
-    console.error(e.message);
+  } catch (e: unknown) {
+    console.error(e instanceof Error ? e.message : String(e));
     process.exit(1);
   }
 }

@@ -6,7 +6,7 @@
 # The header bundles, from core/src/*/bundle.json.
 core/*.h linguist-generated=true
 
-# The ROM images as C arrays, from core/tools/generate-rom-data-files.js.
+# The ROM images as C arrays, from core/tools/generate-rom-data-files.ts.
 core/src/*/*_rom_data.c linguist-generated=true
 core/src/*/*_rom_data.h linguist-generated=true
 

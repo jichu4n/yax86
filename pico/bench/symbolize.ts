@@ -1,13 +1,13 @@
 #!/usr/bin/env node
 
-const fs = require('fs/promises');
-const {spawnSync} = require('child_process');
-const {parseLine, toNumber} = require('./logfmt');
+import fs from 'node:fs/promises';
+import {spawnSync} from 'node:child_process';
+import {parseLine, toNumber} from './logfmt.ts';
 
 // Turns a captured profile into a list of function names.
 //
-//   ./run.js <image>.uf2 --out capture.txt
-//   ./symbolize.js ../../build-pico/O3/yax86_pico_bench.elf capture.txt
+//   ./run.ts <image>.uf2 --out capture.txt
+//   ./symbolize.ts ../../build-pico/O3/yax86_pico_bench.elf capture.txt
 //
 // The firmware prints buckets as addresses because carrying a symbol table on
 // the board would cost more flash than the profiler is worth. Each bucket is
@@ -23,19 +23,28 @@ const kTopSymbols = 26;
 // nm's type letters for code: text, and weak symbols that resolve to it.
 const kCodeSymbolTypes = 'tw';
 
+interface ElfSymbol {
+  address: number;
+  size: number;
+  name: string;
+}
+
 // Function symbols from the ELF, sorted by address.
-function loadSymbols(elfFilePath) {
+function loadSymbols(elfFilePath: string): ElfSymbol[] {
   const nm = spawnSync('arm-none-eabi-nm', ['-nS', elfFilePath], {
     encoding: 'utf8',
   });
   if (nm.status !== 0) {
     throw new Error(`arm-none-eabi-nm failed on ${elfFilePath}`);
   }
-  const symbols = [];
+  const symbols: ElfSymbol[] = [];
   for (const line of nm.stdout.split('\n')) {
     const parts = line.split(/\s+/).filter((part) => part.length > 0);
     // nm prints a size only for the symbols that have one.
-    let address, size, type, name;
+    let address: string;
+    let size: string;
+    let type: string;
+    let name: string;
     if (parts.length === 4) {
       [address, size, type, name] = parts;
     } else if (parts.length === 3) {
@@ -58,7 +67,7 @@ function loadSymbols(elfFilePath) {
 }
 
 // The last symbol starting at or before an address, by binary search.
-function findSymbol(symbols, address) {
+function findSymbol(symbols: ElfSymbol[], address: number): ElfSymbol | null {
   let low = 0;
   let high = symbols.length;
   while (low < high) {
@@ -72,7 +81,7 @@ function findSymbol(symbols, address) {
   return low > 0 ? symbols[low - 1] : null;
 }
 
-function symbolNameAt(symbols, address) {
+function symbolNameAt(symbols: ElfSymbol[], address: number): string {
   const symbol = findSymbol(symbols, address);
   if (symbol === null) {
     return '?';
@@ -86,9 +95,12 @@ function symbolNameAt(symbols, address) {
   return symbol.name;
 }
 
-async function symbolize(elfFilePath, captureFilePath) {
+async function symbolize(
+  elfFilePath: string,
+  captureFilePath: string,
+): Promise<void> {
   const symbols = loadSymbols(elfFilePath);
-  const samplesByName = new Map();
+  const samplesByName = new Map<string, number>();
   let total = 0;
   const capture = await fs.readFile(captureFilePath, 'utf8');
   for (const line of capture.split('\n')) {
@@ -97,8 +109,12 @@ async function symbolize(elfFilePath, captureFilePath) {
     if (record === null || record.event !== 'profile_bucket') {
       continue;
     }
-    const name = symbolNameAt(symbols, toNumber(record.address));
+    const address = toNumber(record.address);
     const count = toNumber(record.samples);
+    if (address === undefined || count === undefined) {
+      continue;
+    }
+    const name = symbolNameAt(symbols, address);
     samplesByName.set(name, (samplesByName.get(name) ?? 0) + count);
     total += count;
   }
@@ -107,7 +123,7 @@ async function symbolize(elfFilePath, captureFilePath) {
   }
 
   console.log(
-    '  ' + 'symbol'.padEnd(46) + 'samples'.padStart(9) + 'share'.padStart(8)
+    '  ' + 'symbol'.padEnd(46) + 'samples'.padStart(9) + 'share'.padStart(8),
   );
   const ranked = [...samplesByName.entries()].sort((a, b) => b[1] - a[1]);
   for (const [name, count] of ranked.slice(0, kTopSymbols)) {
@@ -116,16 +132,16 @@ async function symbolize(elfFilePath, captureFilePath) {
       '  ' +
         name.slice(0, 46).padEnd(46) +
         String(count).padStart(9) +
-        share.padStart(8)
+        share.padStart(8),
     );
   }
   console.log(`\n  attributed samples: ${total}`);
 }
 
-if (require.main === module) {
+if (import.meta.main) {
   const args = process.argv.slice(2);
   if (args.length !== 2) {
-    console.error('Usage: symbolize.js IMAGE.elf capture.txt');
+    console.error('Usage: symbolize.ts IMAGE.elf capture.txt');
     process.exit(2);
   }
   const [elfFilePath, captureFilePath] = args;
@@ -133,8 +149,8 @@ if (require.main === module) {
   (async () => {
     try {
       await symbolize(elfFilePath, captureFilePath);
-    } catch (e) {
-      console.error(e.message);
+    } catch (e: unknown) {
+      console.error(e instanceof Error ? e.message : String(e));
       process.exit(1);
     }
   })();

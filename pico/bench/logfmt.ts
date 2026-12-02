@@ -2,11 +2,13 @@
 // and "util - logging" in core/AGENTS.md: space separated key=value pairs, with a
 // value quoted when it has to be, and \", \\ and \xNN escapes inside quotes.
 
+export type LogfmtRecord = Record<string, string>;
+
 // Parse a line into its pairs, in order, as an object of strings. Returns null
 // for a line that is not logfmt - an empty one, or anything with a token that
 // is not a key=value pair - so that a reader can pass other text through.
-function parseLine(line) {
-  const record = {};
+export function parseLine(line: string): LogfmtRecord | null {
+  const record: LogfmtRecord = {};
   let i = 0;
   const n = line.length;
   let pairs = 0;
@@ -69,7 +71,7 @@ function parseLine(line) {
 
 // A value as a number: decimal, or hex with a 0x prefix. Counts and times up
 // to 2^53 are exact, which is about 285 years of microseconds.
-function toNumber(value) {
+export function toNumber(value: string | undefined): number | undefined {
   if (value === undefined) {
     return undefined;
   }
@@ -78,7 +80,7 @@ function toNumber(value) {
 
 // Whether a value can be written without quotes: the same rule as the C
 // writer's.
-function isBare(value) {
+function isBare(value: string): boolean {
   if (value.length === 0) {
     return false;
   }
@@ -92,7 +94,7 @@ function isBare(value) {
 }
 
 // Write a value, quoting and escaping it if it has to be.
-function formatValue(value) {
+export function formatValue(value: unknown): string {
   const text = String(value);
   if (isBare(text)) {
     return text;
@@ -112,10 +114,8 @@ function formatValue(value) {
 }
 
 // Write a line from an object's pairs, in order.
-function formatLine(record) {
+export function formatLine(record: Record<string, unknown>): string {
   return Object.entries(record)
     .map(([key, value]) => `${key}=${formatValue(value)}`)
     .join(' ');
 }
-
-module.exports = {parseLine, toNumber, formatValue, formatLine};

@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 
-const fs = require('fs/promises');
-const path = require('path');
+import fs from 'node:fs/promises';
+import path from 'node:path';
 
 // Generates a module's header bundle, core/<module>.h, from the files its
 // core/src/<module>/bundle.json names:
@@ -18,11 +18,24 @@ const path = require('path');
 
 const IMPLEMENTATION_MACRO = 'YAX86_IMPLEMENTATION';
 
-function bundleIncludeGuard(moduleName) {
+interface BundleConfig {
+  requires?: string[];
+  public: string[];
+  private: string[];
+}
+
+interface GenerateHeaderBundleOptions extends BundleConfig {
+  moduleName: string;
+  outputFilePath: string;
+  rootDirPath: string;
+  moduleDir: string;
+}
+
+function bundleIncludeGuard(moduleName: string): string {
   return `YAX86_${moduleName.toUpperCase()}_BUNDLE_H`;
 }
 
-function requiredBundleIncludes(requires) {
+function requiredBundleIncludes(requires: string[]): string {
   return requires
     .map((moduleName) => {
       const includeGuard = bundleIncludeGuard(moduleName);
@@ -38,8 +51,8 @@ function requiredBundleIncludes(requires) {
 
 // A file named twice would be copied into the bundle twice. Its include guard
 // makes the second copy compile to nothing, so it is only ever dead weight.
-function checkNoFileNamedTwice(moduleName, fileNames) {
-  const seen = new Set();
+function checkNoFileNamedTwice(moduleName: string, fileNames: string[]): void {
+  const seen = new Set<string>();
   for (const fileName of fileNames) {
     if (seen.has(fileName)) {
       throw new Error(
@@ -50,7 +63,13 @@ function checkNoFileNamedTwice(moduleName, fileNames) {
   }
 }
 
-function wrapFileContent({relFilePath, fileContent}) {
+function wrapFileContent({
+  relFilePath,
+  fileContent,
+}: {
+  relFilePath: string;
+  fileContent: string;
+}): string {
   return [
     `// ${'='.repeat(78)}`,
     `// ${relFilePath} start`,
@@ -66,13 +85,21 @@ function wrapFileContent({relFilePath, fileContent}) {
   ].join('\n');
 }
 
-async function readAndWrapFileContent({fileNames, rootDirPath, moduleDir}) {
+async function readAndWrapFileContent({
+  fileNames,
+  rootDirPath,
+  moduleDir,
+}: {
+  fileNames: string[];
+  rootDirPath: string;
+  moduleDir: string;
+}): Promise<string> {
   return (
     await Promise.all(
       fileNames.map(async (fileName) => {
         const relFilePath = path.join(moduleDir, fileName);
         const filePath = path.resolve(rootDirPath, relFilePath);
-        let fileContent;
+        let fileContent: string;
         try {
           fileContent = await fs.readFile(filePath, 'utf8');
         } catch (error) {
@@ -89,20 +116,20 @@ async function generateHeaderBundle({
   moduleName,
   outputFilePath,
   requires = [],
-  public,
-  private,
+  public: publicFiles,
+  private: privateFiles,
   rootDirPath,
   moduleDir,
-}) {
-  checkNoFileNamedTwice(moduleName, [...public, ...private]);
+}: GenerateHeaderBundleOptions): Promise<void> {
+  checkNoFileNamedTwice(moduleName, [...publicFiles, ...privateFiles]);
   const includeGuard = bundleIncludeGuard(moduleName);
   const publicContent = await readAndWrapFileContent({
-    fileNames: public,
+    fileNames: publicFiles,
     rootDirPath,
     moduleDir,
   });
   const implementationContent = await readAndWrapFileContent({
-    fileNames: private,
+    fileNames: privateFiles,
     rootDirPath,
     moduleDir,
   });
@@ -139,21 +166,27 @@ async function generateHeaderBundle({
   await fs.writeFile(outputFilePath, headerBundleContent, 'utf8');
 }
 
-if (require.main === module) {
+if (import.meta.main) {
   const args = process.argv.slice(2);
   if (args.length < 1) {
-    console.error('Usage: generate-header-bundle.js bundle.json');
+    console.error('Usage: generate-header-bundle.ts <module>');
     process.exit(1);
   }
   const moduleName = args[0];
-  const rootDirPath = path.resolve(__dirname, '..');
+  const rootDirPath = path.resolve(import.meta.dirname, '..');
   const moduleDir = path.join('src', moduleName);
   const bundleJsonPath = path.resolve(rootDirPath, moduleDir, 'bundle.json');
   // console.log(`Reading bundle configuration from ${bundleJsonPath}`);
-  const outputFilePath = path.resolve(__dirname, '..', `${moduleName}.h`);
+  const outputFilePath = path.resolve(
+    import.meta.dirname,
+    '..',
+    `${moduleName}.h`
+  );
 
   (async () => {
-    const bundleJson = JSON.parse(await fs.readFile(bundleJsonPath, 'utf8'));
+    const bundleJson = JSON.parse(
+      await fs.readFile(bundleJsonPath, 'utf8')
+    ) as BundleConfig;
     await generateHeaderBundle({
       moduleName,
       outputFilePath,

@@ -46,7 +46,7 @@ visibility, and how performance work is measured - are in the root
 - `platform` is the motherboard: it connects the modules and owns the memory
   and port maps.
 - **ROMs are compiled in**, since targets like the Pico have no file system.
-  `core/tools/generate-rom-data-files.js` turns an image into a C array; the
+  `core/tools/generate-rom-data-files.ts` turns an image into a C array; the
   `generate_rom_data` calls in `core/CMakeLists.txt` say what. The generated
   `*_rom_data.{c,h}` are committed and CI runs `git diff --exit-code`, so
   regenerate and commit them when a ROM changes.

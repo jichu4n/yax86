@@ -31,6 +31,11 @@ jobs:
           key: 8088-tests-${{ hashFiles('tools/download-cpu-hardware-tests.sh', 'tools/cpu-hardware-tests-opcodes.txt') }}
           restore-keys: |
             8088-tests-
+      - name: Cache TypeScript compiler
+        uses: actions/cache@v6
+        with:
+          path: .cache/typescript
+          key: typescript-${{ hashFiles('tools/run-typescript-type-check.sh') }}
       - name: Cache Emscripten
         uses: actions/cache@v6
         with:
@@ -40,6 +45,9 @@ jobs:
         with:
           version: ${{ env.EM_VERSION }}
           actions-cache-folder: emsdk-cache
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '26'
       - run: ${{ matrix.compiler.cc }} --version
       - run: |
           cmake -B ${{github.workspace}}/build-native \
@@ -69,6 +77,9 @@ jobs:
       ARM_GCC_SHA256: da6a49ad4003944b823c6c93702a8787c922ab34bd7e918ec0eaf6933a9b1ff6
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '26'
       # Prebuilt xPack ARM GCC cached via actions/cache rather than apt: the
       # Ubuntu libstdc++-arm-none-eabi-newlib package is ~500MB and
       # azure.archive.ubuntu.com periodically throttles it to a crawl.

@@ -1,4 +1,4 @@
-// Debug commands: what a host, such as pico/picocalc/debug.js, sends over USB
+// Debug commands: what a host, such as pico/picocalc/debug.ts, sends over USB
 // serial to look at the board and drive it. Each is a line of logfmt pairs,
 // such as
 //
