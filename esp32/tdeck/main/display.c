@@ -20,7 +20,7 @@ enum {
   // A graphics mode's 640 pixels across are drawn as 320.
   kGraphicsColumnsPerPixel = 2,
 
-  // A screenshot is sent as pico/picocalc sends one, which debug.js reads:
+  // A screenshot is sent as pico/picocalc sends one, which debug.ts reads:
   // runs of one color, RGB565 then the length less one, six hex digits each,
   // 26 runs a line to keep within the logger's 256 bytes.
   kScreenshotMaxRun = 256,

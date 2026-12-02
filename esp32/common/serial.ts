@@ -1,22 +1,28 @@
-// ESP32-S3 boards on USB, for esp32/bench/run.js, esp32/tdeck/flash.js and
-// pico/picocalc/debug.js: finding an S3 by its USB Serial/JTAG, which it has
+// ESP32-S3 boards on USB, for esp32/bench/run.ts, esp32/tdeck/flash.ts and
+// pico/picocalc/debug.ts: finding an S3 by its USB Serial/JTAG, which it has
 // in the ROM's bootloader and in the app alike, and flashing a build with
-// ESP-IDF's esptool. Opening the port is pico/bench/serial.js's openPort(),
+// ESP-IDF's esptool. Opening the port is pico/bench/serial.ts's openPort(),
 // which does not reset the chip (esp32/bench/AGENTS.md).
 
-const fs = require('fs/promises');
-const fsSync = require('fs');
-const os = require('os');
-const path = require('path');
-const {execFile, spawnSync} = require('child_process');
-const {promisify} = require('util');
-const {delay} = require('../../pico/bench/serial');
+import {execFile, spawnSync} from 'node:child_process';
+import fs from 'node:fs/promises';
+import fsSync from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import {promisify} from 'node:util';
+import {delay} from '../../pico/bench/serial.ts';
 
 const execFileAsync = promisify(execFile);
 
 // The environment variable naming the board's USB serial number, its MAC,
 // when more than one S3 is attached.
-const kSerialEnv = 'YAX86_ESP32_SERIAL';
+export const kSerialEnv = 'YAX86_ESP32_SERIAL';
+
+// An S3 attached: its USB serial number, the chip's MAC, and its serial port.
+export interface Esp32Board {
+  serial: string | null;
+  port: string | null;
+}
 
 // The S3's USB Serial/JTAG, the same in the ROM bootloader and in the app.
 const kVendorEspressif = 0x303a;
@@ -31,14 +37,14 @@ const kIoregMaxBuffer = 16 * 1024 * 1024;
 
 // The S3s attached, each {serial, port}: from the I/O Registry on macOS and
 // /dev/serial/by-id on Linux. The USB serial number is the chip's MAC.
-async function listBoards() {
+export async function listBoards(): Promise<Esp32Board[]> {
   if (process.platform === 'darwin') {
-    let stdout;
+    let stdout: string;
     try {
       ({stdout} = await execFileAsync(
         'ioreg',
         ['-r', '-c', 'IOUSBHostDevice', '-l', '-w0'],
-        {maxBuffer: kIoregMaxBuffer}
+        {maxBuffer: kIoregMaxBuffer},
       ));
     } catch {
       return [];
@@ -48,11 +54,11 @@ async function listBoards() {
     // node to the next node no deeper than it. Its own properties come before
     // its children's, and its serial port's node is among the children.
     const lines = stdout.split('\n');
-    const nodeIndent = (line) => {
+    const nodeIndent = (line: string): number | null => {
       const m = line.match(/^([ |]*)\+-o /);
       return m === null ? null : m[1].length;
     };
-    const boards = [];
+    const boards: Esp32Board[] = [];
     for (let i = 0; i < lines.length; ++i) {
       const indent = nodeIndent(lines[i]);
       if (indent === null || !lines[i].includes('<class IOUSBHostDevice')) {
@@ -67,7 +73,7 @@ async function listBoards() {
         ++end;
       }
       const block = lines.slice(i + 1, end).join('\n');
-      const find = (re) => {
+      const find = (re: RegExp): string | null => {
         const m = block.match(re);
         return m === null ? null : m[1];
       };
@@ -84,7 +90,7 @@ async function listBoards() {
     return boards;
   }
   const dir = '/dev/serial/by-id';
-  let names;
+  let names: string[];
   try {
     names = await fs.readdir(dir);
   } catch {
@@ -93,26 +99,26 @@ async function listBoards() {
   return names
     .filter((name) => name.startsWith('usb-Espressif_USB_JTAG'))
     .map((name) => ({
-      serial: (name.match(/_([0-9A-F:]+)-if\d+$/i) || [])[1] || null,
+      serial: name.match(/_([0-9A-F:]+)-if\d+$/i)?.[1] ?? null,
       port: fsSync.realpathSync(path.join(dir, name)),
     }));
 }
 
 // The port of the one board attached, or of the one whose serial is given.
-async function waitForPort(serial) {
+export async function waitForPort(serial: string | null): Promise<string> {
   const end = Date.now() + kPortWaitMs;
   let first = true;
   while (Date.now() < end) {
     const boards = (await listBoards()).filter(
-      (board) =>
+      (board): board is Esp32Board & {port: string} =>
         board.port !== null &&
         (serial === null ||
-          (board.serial || '').toUpperCase() === serial.toUpperCase())
+          (board.serial ?? '').toUpperCase() === serial.toUpperCase()),
     );
     if (boards.length > 1) {
       throw new Error(
         'More than one ESP32-S3 is attached; choose one with --serial:\n' +
-          boards.map((b) => `  ${b.serial}  ${b.port}`).join('\n')
+          boards.map((b) => `  ${b.serial}  ${b.port}`).join('\n'),
       );
     }
     if (boards.length === 1) {
@@ -127,18 +133,18 @@ async function waitForPort(serial) {
   throw new Error(
     serial === null
       ? 'No ESP32-S3 found on USB. Is it plugged in and powered on?'
-      : `No ESP32-S3 with serial ${serial} found on USB.`
+      : `No ESP32-S3 with serial ${serial} found on USB.`,
   );
 }
 
 // ESP-IDF's Python, which has esptool: the one export.sh set up, or the
 // newest under ~/.espressif.
-function findPython() {
+export function findPython(): string {
   if (process.env.IDF_PYTHON_ENV_PATH) {
     return path.join(process.env.IDF_PYTHON_ENV_PATH, 'bin', 'python');
   }
   const root = path.join(os.homedir(), '.espressif', 'python_env');
-  let envs = [];
+  let envs: string[] = [];
   try {
     envs = fsSync.readdirSync(root).filter((name) => name.startsWith('idf'));
   } catch {
@@ -151,7 +157,7 @@ function findPython() {
   return path.join(root, envs[envs.length - 1], 'bin', 'python');
 }
 
-function flash(buildDir, port) {
+export function flash(buildDir: string, port: string): void {
   const result = spawnSync(
     findPython(),
     [
@@ -159,11 +165,9 @@ function flash(buildDir, port) {
       '--before', 'default-reset', '--after', 'watchdog-reset',
       'write-flash', '@flash_args',
     ],
-    {cwd: buildDir, stdio: ['ignore', 'inherit', 'inherit']}
+    {cwd: buildDir, stdio: ['ignore', 'inherit', 'inherit']},
   );
   if (result.status !== 0) {
     throw new Error(`esptool failed with status ${result.status}`);
   }
 }
-
-module.exports = {kSerialEnv, listBoards, waitForPort, findPython, flash};

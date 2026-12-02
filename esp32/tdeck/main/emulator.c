@@ -459,7 +459,7 @@ static Y_NOINLINE void RunReport(const Command* command) {
 
 // The guest's text screen: the mode and the cursor, then each row's characters
 // as hex and, with attrs=true, their attributes - pico/picocalc's format,
-// which debug.js reads.
+// which debug.ts reads.
 static Y_NOINLINE void RunScreen(const Command* command) {
   const YVideoState* video = &g_platform.video;
   const YVideoModeMetadata* mode = YVideoGetModeMetadata(video);

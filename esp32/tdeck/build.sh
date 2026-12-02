@@ -2,7 +2,7 @@
 # Builds the T-Deck runtime into build-esp32/tdeck.
 #
 #   ./esp32/tdeck/build.sh
-#   ./esp32/tdeck/flash.js         # then flash it
+#   ./esp32/tdeck/flash.ts         # then flash it
 #
 # Environment:
 #   YAX86_CORE_ROOT  Checkout whose core/ is compiled in. Defaults to this one.

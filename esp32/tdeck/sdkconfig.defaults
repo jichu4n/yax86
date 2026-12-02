@@ -35,7 +35,7 @@ CONFIG_ESP_CONSOLE_USB_SERIAL_JTAG=y
 # which the task watchdog would report or turn into a reset.
 CONFIG_ESP_TASK_WDT_INIT=n
 
-# Only the harness's own lines on the console, which run.js reads.
+# Only the harness's own lines on the console, which run.ts reads.
 CONFIG_BOOTLOADER_LOG_LEVEL_WARN=y
 CONFIG_LOG_DEFAULT_LEVEL_WARN=y
 

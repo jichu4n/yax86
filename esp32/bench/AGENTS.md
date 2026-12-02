@@ -21,7 +21,7 @@ export IDF_PATH=~/esp/esp-idf-v6.1.1
 ./esp32/bench/build.sh O3                     # build-esp32/psram-iram/O3
 YAX86_ESP32_GUEST_MEMORY=sram ./esp32/bench/build.sh O3
 YAX86_ESP32_HOT=flash ./esp32/bench/build.sh O3
-./esp32/bench/run.js --runs 3 build-esp32/psram-iram/O3
+./esp32/bench/run.ts --runs 3 build-esp32/psram-iram/O3
 ```
 
 - **Guest memory**: `psram`, 640KB directly in the octal PSRAM through the
@@ -33,9 +33,9 @@ YAX86_ESP32_HOT=flash ./esp32/bench/build.sh O3
   `-O2` and does nothing - check `compile_commands.json` after touching it.
 - The run is a task pinned to the second core at the highest priority, the
   console's interrupt on the first, the task watchdog off. The firmware waits
-  for `id=N cmd=run` before each run, so `run.js --runs N` runs one flash N
+  for `id=N cmd=run` before each run, so `run.ts --runs N` runs one flash N
   times and reports the spread and whether the counts matched.
-- **Every line about a run carries its `id`, and `run.js` takes only its
+- **Every line about a run carries its `id`, and `run.ts` takes only its
   own.** A capture that gives up leaves its request queued on the board, which
   runs it whenever it is free; without ids, the next capture reads that run's
   lines as its own. Abandoned test scripts once left eighteen queued, and the
@@ -53,7 +53,7 @@ The console is the S3's own USB Serial/JTAG, not TinyUSB, so esptool can
 always reset the chip into its bootloader: the board is flashed with no
 button pressed, whatever the last image did.
 
-- **`run.js` opens the port with Node's `fs`, through `pico/bench/serial.js`,
+- **`run.ts` opens the port with Node's `fs`, through `pico/bench/serial.ts`,
   and that does not reset the chip**: the app keeps running, its run count
   carrying on. No npm package or Python is needed.
 - **Setting DTR and RTS one at a time does reset it**: RTS drives reset and
@@ -69,9 +69,9 @@ button pressed, whatever the last image did.
   USB block too, and the app boots.
 - The USB serial number is the chip's MAC; with more than one S3 attached,
   choose with `--serial` or `YAX86_ESP32_SERIAL`.
-- **`esp32/common/serial.js` finds an S3 and flashes it**, for `run.js`,
-  `esp32/tdeck/flash.js` and `pico/picocalc/debug.js`. It is kept apart from
-  `pico/bench/serial.js`'s Pico discovery, so that neither tool takes the
+- **`esp32/common/serial.ts` finds an S3 and flashes it**, for `run.ts`,
+  `esp32/tdeck/flash.ts` and `pico/picocalc/debug.ts`. It is kept apart from
+  `pico/bench/serial.ts`'s Pico discovery, so that neither tool takes the
   other's board, or refuses to choose because both are attached.
 
 ## Current figures

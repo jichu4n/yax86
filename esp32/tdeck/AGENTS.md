@@ -3,7 +3,7 @@
 The runtime for the LilyGO T-Deck Plus (#215), Phase 2: an IBM PC/XT booting
 MS-DOS 3.30 from the floppy in flash, on the panel in 80 columns, typed on
 the T-Deck's keyboard and trackball, and driven over USB by
-`pico/picocalc/debug.js`. No SD card, VMs, menu, speaker or battery yet.
+`pico/picocalc/debug.ts`. No SD card, VMs, menu, speaker or battery yet.
 
 Like the other hosts it uses only the core's public interface. Read
 `esp32/bench/AGENTS.md` for the board, the build and the USB port, and
@@ -15,16 +15,16 @@ way.
 ```sh
 export IDF_PATH=~/esp/esp-idf-v6.1.1
 ./esp32/tdeck/build.sh                  # build-esp32/tdeck
-./esp32/tdeck/flash.js                  # no button pressed
-./pico/picocalc/debug.js screen         # finds the T-Deck by its USB IDs
-./pico/picocalc/debug.js type 'DIR\r'
-./pico/picocalc/debug.js screenshot screen.png
+./esp32/tdeck/flash.ts                  # no button pressed
+./pico/picocalc/debug.ts screen         # finds the T-Deck by its USB IDs
+./pico/picocalc/debug.ts type 'DIR\r'
+./pico/picocalc/debug.ts screenshot screen.png
 ```
 
-- **`debug.js` drives it as it drives a PicoCalc**: `ping`, `report`,
+- **`debug.ts` drives it as it drives a PicoCalc**: `ping`, `report`,
   `screen`, `screenshot`, `key`, and `type`, `wait` and `run` built on them.
   It picks the board kind attached - `--board tdeck` when a PicoCalc is
-  attached too - finding the T-Deck through `esp32/common/serial.js`.
+  attached too - finding the T-Deck through `esp32/common/serial.ts`.
 - **`type` sends each character whole on a T-Deck**, where on a PicoCalc it
   holds Shift around the ones that need it: the T-Deck types symbols with
   Sym, so the board works out the keys - `!` is Sym and B, `\` Sym, Shift
@@ -67,7 +67,7 @@ export IDF_PATH=~/esp/esp-idf-v6.1.1
 - **Landscape is axes swapped and X mirrored, with color inversion on**,
   checked by eye on the device.
 - **The fonts are 4x9**, `main/font_4x9.c`, generated from
-  `pico/picocalc/src/font_4x10.c` by `generate-fonts.js`, which says how; run
+  `pico/picocalc/src/font_4x10.c` by `generate-fonts.ts`, which says how; run
   it again after a change there. ymini is the default, the most legible on
   the panel (#215); atari800 and miniwi worked at 4x8 and 4x9 too.
 - **The panel turns off after 120 seconds with no key**, against burn-in

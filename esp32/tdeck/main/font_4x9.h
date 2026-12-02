@@ -1,6 +1,6 @@
 // 4x9 code page 437 fonts for the T-Deck's 320x240 panel: 80 columns by 25
 // rows is 320x225, leaving one 9-row status row. Derived from the PicoCalc's
-// 4x10 fonts by generate-fonts.js, which says how.
+// 4x10 fonts by generate-fonts.ts, which says how.
 #ifndef YAX86_TDECK_FONT_4X9_H
 #define YAX86_TDECK_FONT_4X9_H
 

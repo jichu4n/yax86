@@ -311,7 +311,7 @@ static BenchResult RunBenchmark(void) {
 // ============================================================================
 
 // The same fields as pico/bench's header where they mean the same, so that
-// run.js reads both. target is the chip, as pico/bench's is the SDK platform.
+// run.ts reads both. target is the chip, as pico/bench's is the SDK platform.
 static Y_NOINLINE void LogHeader(void) {
   esp_chip_info_t chip;
   esp_chip_info(&chip);
@@ -396,7 +396,7 @@ static bool ReadHostLine(char* line, uint32_t max_length) {
 // return N. Every line the board writes for the run carries the id, so a
 // host can tell its run from one an earlier, abandoned capture asked for,
 // which would otherwise still be queued here. Anything else is ignored: a
-// line from the host is wrapped in newlines (pico/bench/serial.js), so empty
+// line from the host is wrapped in newlines (pico/bench/serial.ts), so empty
 // lines are expected.
 static uint32_t WaitForRunRequest(void) {
   for (;;) {
