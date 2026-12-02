@@ -87,7 +87,8 @@ export IDF_PATH=~/esp/esp-idf-v6.1.1
   Two-key chords always come through. Ctrl+Alt with X, V, B, `$`, Left Shift,
   F, J or K does not.
 - **The trackball is a pulse per step on each direction's pin**, counted
-  on both edges by interrupt; four edges make a step. Untuned.
+  on both edges by interrupt; four edges make a step, which felt right on
+  the device.
 - **`main/keymap.c` has the layout**, at the top of `main/keymap.h`: Mic is
   Ctrl; `$` held is Fn, for F1 to F10, Tab, Del, Ins, the locks, Ctrl-Break
   and, with the trackball, Home, End, Page Up and Down, and tapped alone
