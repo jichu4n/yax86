@@ -114,3 +114,25 @@ jobs:
       - run: pico/picocalc/build.sh pico
       - run: pico/picocalc/build.sh pico2
       - run: git diff --exit-code
+
+  esp32:
+    runs-on: ubuntu-latest
+    name: build esp32/bench and esp32/tdeck
+    # Espressif's image for the release the ESP32-S3 builds are measured with
+    # (esp32/bench/AGENTS.md), with its toolchain and IDF_PATH.
+    container: espressif/idf:v6.1.1
+    steps:
+      - uses: actions/checkout@v4
+      # The image has no Node, which the floppy and font generators need.
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      # ESP-IDF runs git in the checkout, which the container's user does not
+      # own.
+      - run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
+      - run: esp32/bench/build.sh O3
+      - run: YAX86_ESP32_GUEST_MEMORY=sram esp32/bench/build.sh O3
+      - run: esp32/tdeck/build.sh
+      # The T-Deck's fonts are generated from the PicoCalc's and committed.
+      - run: esp32/tdeck/generate-fonts.js
+      - run: git diff --exit-code

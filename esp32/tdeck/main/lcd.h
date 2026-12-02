@@ -2,6 +2,7 @@
 #ifndef YAX86_TDECK_LCD_H
 #define YAX86_TDECK_LCD_H
 
+#include <stdbool.h>
 #include <stdint.h>
 
 enum {
@@ -17,6 +18,11 @@ void LcdInit(void);
 // RGB565 high byte first, and wait until they are on the panel, so the rows
 // can be changed again once this returns.
 void LcdDrawRows(const uint16_t* frame, uint16_t first_row, uint16_t end_row);
+
+// Turn the panel and its backlight off, the panel asleep, or on again. It
+// keeps its frame memory while asleep. Waits out the panel's sleep timing,
+// about 100ms.
+void LcdSetPower(bool is_on);
 
 // A color as the panel takes it: RGB565, high byte first in memory.
 static inline uint16_t LcdColor(uint8_t r, uint8_t g, uint8_t b) {

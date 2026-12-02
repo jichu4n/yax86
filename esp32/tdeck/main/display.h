@@ -40,6 +40,8 @@ typedef struct DisplayStats {
   uint64_t render_us;
   uint64_t send_us;
   uint64_t num_rows_sent;
+  // How often the panel has been turned off for want of a key.
+  uint32_t num_blanks;
 } DisplayStats;
 
 // Bring up the panel and start the display task on the first core.
@@ -53,6 +55,11 @@ bool DisplaySendFrame(YVideoState* video);
 // DisplayEndStatus() to hand it over.
 DisplayTextRow* DisplayBeginStatus(void);
 void DisplayEndStatus(void);
+
+// Turn the panel off - asleep, its backlight off - or on again. Nothing is
+// handed over while it is off: the guest's screen keeps what changed in its
+// live state, and the next frame draws it.
+void DisplaySetPower(bool is_on);
 
 // Send the frame buffer as the reply to the screenshot command with this id,
 // from the display task. Returns false if one is already being sent.

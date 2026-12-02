@@ -70,6 +70,15 @@ export IDF_PATH=~/esp/esp-idf-v6.1.1
   `pico/picocalc/src/font_4x10.c` by `generate-fonts.js`, which says how; run
   it again after a change there. ymini is the default, the most legible on
   the panel (#215); atari800 and miniwi worked at 4x8 and 4x9 too.
+- **The panel turns off after 120 seconds with no key**, against burn-in
+  from a static DOS screen, as a PicoCalc's `display_timeout` does by
+  default: asleep, its backlight off. Nothing is handed to the display while
+  it is off; what changes waits in the live state and the first frame after
+  draws it. A key wakes it, from the keyboard or a host alike, and its press
+  is swallowed with its repeats and release, so waking never types into a
+  screen nobody could see; a key held from before still comes up in the
+  guest. The report's `display` group has `on`, `timeout_s` and `blanks`.
+  There is no setting for the timeout yet.
 - **The status row is the last nine rows**: the machine, the layer keys and
   modifiers held - the T-Deck has no lights for them - and the guest's locks
   while on.

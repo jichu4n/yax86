@@ -88,6 +88,18 @@ void LcdInit(void) {
   gpio_set_level(kBoardLcdBacklightPin, 1);
 }
 
+void LcdSetPower(bool is_on) {
+  if (is_on) {
+    esp_lcd_panel_disp_sleep(g_panel, false);
+    esp_lcd_panel_disp_on_off(g_panel, true);
+    gpio_set_level(kBoardLcdBacklightPin, 1);
+  } else {
+    gpio_set_level(kBoardLcdBacklightPin, 0);
+    esp_lcd_panel_disp_on_off(g_panel, false);
+    esp_lcd_panel_disp_sleep(g_panel, true);
+  }
+}
+
 void LcdDrawRows(const uint16_t* frame, uint16_t first_row, uint16_t end_row) {
   uint8_t num_transfers = 0;
   for (uint16_t row = first_row; row < end_row; row += kLcdBandRows) {

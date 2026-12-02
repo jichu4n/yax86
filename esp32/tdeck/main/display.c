@@ -42,6 +42,10 @@ EXT_RAM_BSS_ATTR static uint8_t g_frame_vram[Y_VIDEO_CGA_VRAM_SIZE];
 static volatile bool g_is_frame_busy;
 static DisplayTextRow g_status;
 static volatile bool g_is_status_busy;
+// The panel's power, as asked for and as it is: the display task brings the
+// one in line with the other.
+static volatile bool g_should_be_on = true;
+static bool g_is_on = true;
 static uint32_t g_screenshot_id;
 static volatile bool g_is_screenshot_busy;
 
@@ -200,6 +204,16 @@ static void DisplayTask(void* argument) {
   (void)argument;
   for (;;) {
     ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
+    const bool should_be_on = __atomic_load_n(&g_should_be_on, __ATOMIC_ACQUIRE);
+    if (should_be_on != g_is_on) {
+      g_is_on = should_be_on;
+      LcdSetPower(should_be_on);
+      if (!should_be_on) {
+        taskENTER_CRITICAL(&g_stats_lock);
+        ++g_stats.num_blanks;
+        taskEXIT_CRITICAL(&g_stats_lock);
+      }
+    }
     // Only what was handed over before this pass is drawn and given back: a
     // flag set meanwhile is left for the next pass, which its notification
     // brings.
@@ -276,6 +290,11 @@ bool DisplaySendFrame(YVideoState* video) {
   g_frame.config.end_render_region = EndRenderRegion;
   HandOver(&g_is_frame_busy);
   return true;
+}
+
+void DisplaySetPower(bool is_on) {
+  __atomic_store_n(&g_should_be_on, is_on, __ATOMIC_RELEASE);
+  xTaskNotifyGive(g_task);
 }
 
 DisplayTextRow* DisplayBeginStatus(void) {

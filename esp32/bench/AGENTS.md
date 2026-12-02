@@ -42,6 +42,10 @@ YAX86_ESP32_HOT=flash ./esp32/bench/build.sh O3
   board ran them back to back.
 - `YAX86_CORE_ROOT` names the checkout whose core is compiled in, as for
   `pico/bench`.
+- **CI builds it, both layouts, and `esp32/tdeck`**, in the `esp32` job of
+  `.github/workflows/build.yaml`, in the `espressif/idf` image of the pinned
+  release. Moving to another ESP-IDF release means changing the image there
+  as well as the version here, and measuring again.
 
 ## The USB Serial/JTAG port
 

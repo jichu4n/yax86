@@ -65,6 +65,10 @@ enum {
 
   kMaxCommandPairs = 8,
 
+  // How long with no key before the panel turns off, as a PicoCalc's
+  // display_timeout does by default: a static DOS screen can mark the panel.
+  kDisplayTimeoutUs = 120 * 1000 * 1000,
+
   // esp32/bench's run peaks under 2KB; the report gives what is left.
   kTaskStackSize = 8 * 1024,
   kTaskCore = 1,
@@ -112,6 +116,14 @@ typedef struct Clock {
 } Clock;
 
 static Clock g_clock;
+
+// The panel's power, and the keys whose press woke it. A waking press is
+// swallowed, with its repeats and release, so waking never types into a
+// screen nobody could see; a release of a key held from before the panel went
+// off still reaches the guest.
+static bool g_is_display_on = true;
+static int64_t g_last_key_us;
+static uint64_t g_waking_keys;
 
 // ============================================================================
 // The machine
@@ -161,19 +173,47 @@ static void SendScancodes(KeymapOutput out) {
 
 static uint32_t NowMs(void) { return (uint32_t)(esp_timer_get_time() / 1000); }
 
+static void SetDisplayOn(bool is_on) {
+  g_is_display_on = is_on;
+  DisplaySetPower(is_on);
+  RUNTIME_INFO(is_on ? "display_on" : "display_off");
+}
+
+// A key event, from the keyboard or a host alike, through the display's
+// timeout and on to the keymap.
+static void TakeKey(KeyboardEvent event) {
+  const uint64_t bit = 1ull << event.key;
+  if (event.is_pressed) {
+    g_last_key_us = esp_timer_get_time();
+    if (!g_is_display_on) {
+      g_waking_keys |= bit;
+      SetDisplayOn(true);
+      return;
+    }
+  } else if (g_waking_keys & bit) {
+    g_waking_keys &= ~bit;
+    return;
+  }
+  SendScancodes(KeymapHandleEvent(event, NowMs()));
+}
+
 // Every key the T-Deck has pressed since the last batch, or, if none, one
 // from the host, so that typing never runs ahead of the keyboard.
 static void TakeKeys(void) {
   bool did_take = false;
   KeyboardEvent event;
   while (KeyboardNextEvent(&event)) {
-    SendScancodes(KeymapHandleEvent(event, NowMs()));
+    TakeKey(event);
     did_take = true;
   }
   if (!did_take && KeymapNextTyping(&event)) {
-    SendScancodes(KeymapHandleEvent(event, NowMs()));
+    TakeKey(event);
   }
   SendScancodes(KeymapTick(NowMs()));
+  if (g_is_display_on &&
+      esp_timer_get_time() - g_last_key_us > kDisplayTimeoutUs) {
+    SetDisplayOn(false);
+  }
 }
 
 // A batch of kCyclesPerBatch. An invalid opcode is not a stop: an 8088 has
@@ -389,6 +429,9 @@ static Y_NOINLINE void RunReport(const Command* command) {
   const DisplayStats display = DisplayGetStats();
   REPLY_GROUP(
       command, "display", Y_LOG_STRING("video_adapter", "cga"),
+      Y_LOG_BOOL("on", g_is_display_on),
+      Y_LOG_UINT("timeout_s", kDisplayTimeoutUs / 1000000),
+      Y_LOG_UINT("blanks", display.num_blanks),
       Y_LOG_UINT("frames", display.num_frames_drawn),
       Y_LOG_UINT("late", display.num_frames_late),
       Y_LOG_UINT("render_us", display.render_us),
@@ -545,6 +588,7 @@ static void EmulatorTask(void* argument) {
   StartMachine((Font4x9)(uintptr_t)argument);
   g_clock.start_us = esp_timer_get_time();
   g_clock.anchor_us = g_clock.start_us;
+  g_last_key_us = g_clock.start_us;
   uint64_t next_frame = kCyclesPerFrame;
   uint64_t next_status = 0;
   uint64_t next_boot_poll = kCyclesPerBootPoll;
@@ -552,13 +596,19 @@ static void EmulatorTask(void* argument) {
     TakeCommands();
     TakeKeys();
     RunBatch();
+    // Nothing is drawn while the panel is off: what changes waits in the
+    // live state, and the first frame after it comes on draws it.
     if (g_clock.cycles >= next_frame) {
       next_frame += kCyclesPerFrame;
-      DisplaySendFrame(&g_platform.video);
+      if (g_is_display_on) {
+        DisplaySendFrame(&g_platform.video);
+      }
     }
     if (g_clock.cycles >= next_status) {
       next_status += kCyclesPerStatus;
-      SendStatus();
+      if (g_is_display_on) {
+        SendStatus();
+      }
     }
     if (g_clock.cycles >= next_boot_poll && g_boot_state < kBootDone) {
       next_boot_poll += kCyclesPerBootPoll;
