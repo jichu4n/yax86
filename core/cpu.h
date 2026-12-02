@@ -246,14 +246,18 @@ typedef struct YCPUConfig {
   // that cannot promise that leaves it NULL and is asked every time.
   const bool* interrupt_request_hint;
 
-  // Optional storage for the decode cache, which lets an instruction the guest
-  // runs more than once be decoded once. NULL means every instruction is
-  // decoded.
+  // Optional storage for the decode cache, which keeps decoded instructions as
+  // straight-line blocks in a dense ring pool with a 4-way set-associative
+  // address index. NULL means every instruction is decoded on each tick.
   //
-  // Read only by YCPUInit(), which checks the count and clears its own copy of
-  // the pointer if it does not pass.
+  // decode_cache_index must have at least
+  // decode_cache_num_entries * Y_CPU_DECODE_CACHE_INDEX_ENTRIES_PER_SLOT
+  // elements. Read only by YCPUInit(), which checks the pointer and count and
+  // clears its own copy of decode_cache if they do not pass.
   struct YCPUDecodeCacheEntry* decode_cache;
-  // Must be a power of two of at least two. See decode_cache_index_mask.
+  uint16_t* decode_cache_index;
+  // Must be a power of two in [Y_CPU_DECODE_CACHE_MIN_ENTRIES,
+  // Y_CPU_DECODE_CACHE_MAX_ENTRIES].
   uint32_t decode_cache_num_entries;
 
   // Callback to handle an interrupt. If NULL, every interrupt is dispatched
@@ -433,15 +437,34 @@ typedef struct YCPUPagedDataWindow {
 
 enum {
   // The pages the decode cache counts writes to guest memory in: 512-byte
-  // pages over the 8086's 1MB, which is 2,048 counters. Writes to a page make the
-  // cache decode its instructions again, so a page has to be small enough
-  // that the data a program writes seldom shares one with the code it is
+  // pages over the 8086's 1MB, which is 2,048 counters. Writes to a page force
+  // the cache to decode its instructions again, so a page has to be small
+  // enough that the data a program writes seldom shares one with the code it is
   // running. Smaller pages split more instructions across two pages, and an
   // instruction split that way is never cached. See src/cpu/AGENTS.md.
   Y_CPU_CODE_PAGE_SHIFT = 9,
   Y_CPU_CODE_PAGE_SIZE = 1 << Y_CPU_CODE_PAGE_SHIFT,
   Y_CPU_CODE_PAGE_OFFSET_MASK = Y_CPU_CODE_PAGE_SIZE - 1,
   Y_CPU_NUM_CODE_PAGES = 0x100000 >> Y_CPU_CODE_PAGE_SHIFT,
+
+  // Decode cache block pool parameters. The index holds two entries per pool
+  // slot, arranged in 4-way sets, each entry storing a 16-bit byte offset into
+  // decode_cache (slot * sizeof(YCPUDecodeCacheEntry)) or
+  // Y_CPU_DECODE_CACHE_EMPTY_INDEX.
+  Y_CPU_DECODE_CACHE_INDEX_WAYS = 4,
+  Y_CPU_DECODE_CACHE_INDEX_ENTRIES_PER_SLOT = 2,
+  Y_CPU_DECODE_CACHE_EMPTY_INDEX = 0xFFFF,
+  // Sentinel address written into disowned/invalidated pool slots. Outside the
+  // 20-bit linear address space (0..0xFFFFF), so a stale index entry pointing
+  // at a cleared slot can never match candidate->address == address, even when
+  // the page's generation is 0.
+  Y_CPU_DECODE_CACHE_INVALID_ADDRESS = 0x100000,
+  Y_CPU_DECODE_CACHE_MAX_BLOCK_LENGTH = 32,
+  // Minimum of 2 slots gives 4 index entries (one 4-way set); maximum of 1024
+  // keeps every byte offset (slot * sizeof(YCPUDecodeCacheEntry) <= 24,552)
+  // positive as int16_t, distinct from Y_CPU_DECODE_CACHE_EMPTY_INDEX (0xFFFF).
+  Y_CPU_DECODE_CACHE_MIN_ENTRIES = 2,
+  Y_CPU_DECODE_CACHE_MAX_ENTRIES = 1024,
 };
 
 // State of the emulated CPU.
@@ -468,6 +491,12 @@ typedef struct YCPUState {
   // or execute any instructions until an external event (e.g., an interrupt)
   // clears this state.
   bool is_halted;
+
+  // Set by YCPUNotifyMemoryWrite() whenever a write hits a code page holding
+  // cached decodes. Cleared on block entry in YCPUTick() and checked before
+  // stepping to the next slot of a running block so self-modifying code is seen
+  // by the very next instruction. Sits in the padding byte after is_halted.
+  bool did_write_code_page;
 
   // Instructions retired since YCPUInit(), as the two halves of a 64-bit count.
   // A halted tick retires none. Read them as one number with
@@ -517,11 +546,18 @@ typedef struct YCPUState {
   // once instead.
   YCPUDirectDataWindow direct_data_window;
 
-  // One less than YCPUConfig.decode_cache_num_entries, so that an address
-  // becomes an index with a mask rather than a remainder - a remainder by a
-  // runtime value is a division, which this target has no instruction for.
-  // Derived by YCPUInit().
-  uint32_t decode_cache_index_mask;
+  // Block pool pointers and ring/index geometry, derived by YCPUInit(). Kept
+  // ahead of code_page_generation so every field stays inside a Cortex-M0+
+  // immediate ldr offset.
+  struct YCPUDecodeCacheEntry* decode_cache;
+  uint16_t* decode_cache_index;
+  // Number of validated pool slots (0 when no cache is active).
+  uint16_t decode_cache_num_entries;
+  // Next pool slot to allocate in the ring [0, decode_cache_num_entries).
+  uint16_t decode_cache_head;
+  // Byte mask yielding the byte offset of a 4-way set in decode_cache_index:
+  // (num_sets - 1) * Y_CPU_DECODE_CACHE_INDEX_WAYS * sizeof(uint16_t).
+  uint16_t decode_cache_index_set_mask;
 
   // One byte per code page: 0 while the decode cache holds nothing from the
   // page, and otherwise a count of the writes to it that wraps. A cached
@@ -674,6 +710,7 @@ Y_PUBLIC_HEADER inline void YCPUNotifyMemoryWrite(
   if (generation == 0) {
     return;
   }
+  cpu->did_write_code_page = true;
   if (generation == 0xFF) {
     YCPUInvalidateDecodeCachePage(cpu, page);
     return;
@@ -817,15 +854,19 @@ typedef struct YCPUInstruction {
 // instruction handler writes through the YCPUInstruction it is given, so
 // lending out the entry is safe.
 typedef struct YCPUDecodeCacheEntry {
-  // The linear address the instruction starts at, which is the key. First so
-  // that the entry packs into 24 bytes: YCPUInstruction is 18 and needs 2-byte
-  // alignment, where the key needs 4.
+  // The linear address the instruction starts at, which is the tag checked on
+  // an index lookup. First so that the entry packs into 24 bytes:
+  // YCPUInstruction is 18 and needs 2-byte alignment, where the tag needs 4.
   uint32_t address;
   YCPUInstruction instruction;
-  // What code_page_generation said for that address's page when the decode was
-  // taken. A hit requires it to still say the same.
+  // What code_page_generation said for that address's page when the block was
+  // decoded, or 0 when the slot is empty or invalidated. A hit requires this to
+  // match the page's current generation (which is always non-zero while live).
   uint8_t generation;
-  bool is_valid;
+  // True on the last instruction of a block (or an uncached decode). While
+  // false and no code page has been written, the next sequential instruction is
+  // guaranteed to sit in the immediately following pool slot.
+  bool is_block_end;
 } YCPUDecodeCacheEntry;
 
 // ============================================================================
@@ -7363,16 +7404,36 @@ Y_PUBLIC void YCPUInit(YCPUState* cpu) {
   if (cpu->config.decode_cache == NULL) {
     return;
   }
-  if (num_entries == 0 || (num_entries & (num_entries - 1)) != 0) {
+  if (cpu->config.decode_cache_index == NULL ||
+      num_entries < Y_CPU_DECODE_CACHE_MIN_ENTRIES ||
+      num_entries > Y_CPU_DECODE_CACHE_MAX_ENTRIES ||
+      (num_entries & (num_entries - 1)) != 0) {
     // The CPU runs without a cache.
     Y_CPU_ERROR(
-        "decode_cache_size_not_power_of_two",
-        Y_LOG_UINT("entries", num_entries));
+        "decode_cache_invalid_config", Y_LOG_UINT("entries", num_entries),
+        Y_LOG_BOOL("has_index", cpu->config.decode_cache_index != NULL));
     // The CPU's own copy, so a rejected cache is simply not there.
     cpu->config.decode_cache = NULL;
+    cpu->config.decode_cache_index = NULL;
     return;
   }
-  cpu->decode_cache_index_mask = num_entries - 1;
+
+  const uint32_t num_index_entries =
+      num_entries * Y_CPU_DECODE_CACHE_INDEX_ENTRIES_PER_SLOT;
+  const uint32_t num_sets = num_index_entries / Y_CPU_DECODE_CACHE_INDEX_WAYS;
+
+  cpu->decode_cache = cpu->config.decode_cache;
+  cpu->decode_cache_index = cpu->config.decode_cache_index;
+  cpu->decode_cache_num_entries = (uint16_t)num_entries;
+  cpu->decode_cache_head = 0;
+  cpu->decode_cache_index_set_mask =
+      (uint16_t)((num_sets - 1) * Y_CPU_DECODE_CACHE_INDEX_WAYS *
+                 sizeof(uint16_t));
+
+  uint16_t* const index = cpu->decode_cache_index;
+  for (uint32_t i = 0; i < num_index_entries; ++i) {
+    index[i] = Y_CPU_DECODE_CACHE_EMPTY_INDEX;
+  }
 }
 
 // ============================================================================
@@ -7473,6 +7534,14 @@ Y_FILE_PRIVATE bool YCPUApplyPrefixByte(
 typedef struct YCPUInstructionFetchState {
   // The offset within CS of the next byte to read.
   uint16_t next_byte_offset;
+  // Whether YCPUFetchNextInstructionByte() may fall back to
+  // YCPUReadRawMemoryByte() when bytes_remaining reaches zero. True for the
+  // first instruction of a block and standalone fetches, false during
+  // decode-ahead so speculative decoding never crosses a page, segment or open
+  // fetch window boundary or triggers a page fault.
+  bool can_use_slow_path;
+  // Set when bytes_remaining ran out with can_use_slow_path false.
+  bool was_truncated;
   // The next byte to read, and how many may be read directly from it. NULL and
   // zero where there is no window.
   const uint8_t* next_byte;
@@ -7494,6 +7563,10 @@ Y_FILE_PRIVATE inline Y_HOT uint8_t YCPUFetchNextInstructionByte(
     --fetch_state->bytes_remaining;
     ++fetch_state->next_byte_offset;
     return *fetch_state->next_byte++;
+  }
+  if (!fetch_state->can_use_slow_path) {
+    fetch_state->was_truncated = true;
+    return 0;
   }
   return YCPUReadRawMemoryByte(
       cpu, YCPUToRawAddress(cpu, Y_CPU_CS, fetch_state->next_byte_offset++));
@@ -7546,6 +7619,8 @@ Y_FILE_PRIVATE Y_HOT Y_NOINLINE bool YCPUOpenPagedFetchWindow(
 Y_FILE_PRIVATE Y_HOT void YCPUInitInstructionFetchState(
     YCPUState* cpu, uint16_t ip, YCPUInstructionFetchState* fetch_state) {
   fetch_state->next_byte_offset = ip;
+  fetch_state->can_use_slow_path = true;
+  fetch_state->was_truncated = false;
   fetch_state->next_byte = NULL;
   fetch_state->bytes_remaining = 0;
 
@@ -7626,8 +7701,11 @@ Y_FILE_PRIVATE uint8_t YCPUGetImmediateSize(
   }
 }
 
-Y_PUBLIC Y_HOT YCPUFetchNextInstructionStatus
-YCPUFetchNextInstruction(YCPUState* cpu, YCPUInstruction* instruction) {
+// Decodes a single instruction from an already-initialized fetch cursor.
+Y_FILE_PRIVATE Y_HOT YCPUFetchNextInstructionStatus
+YCPUDecodeInstructionFromFetchState(
+    YCPUState* cpu, YCPUInstructionFetchState* fetch_state,
+    YCPUInstruction* instruction) {
   // The prefix fields, which YCPUApplyPrefixByte() writes only where a prefix
   // is actually present. Every other field a decode could leave behind is
   // settled where it becomes known rather than here: opcode, size and
@@ -7639,9 +7717,7 @@ YCPUFetchNextInstruction(YCPUState* cpu, YCPUInstruction* instruction) {
   instruction->repetition_prefix = 0;
 
   uint8_t current_byte;
-  const uint16_t original_ip = cpu->registers[Y_CPU_IP];
-  YCPUInstructionFetchState fetch_state;
-  YCPUInitInstructionFetchState(cpu, original_ip, &fetch_state);
+  const uint16_t original_ip = fetch_state->next_byte_offset;
 
   // Prefix
   //
@@ -7650,12 +7726,12 @@ YCPUFetchNextInstruction(YCPUState* cpu, YCPUInstruction* instruction) {
   // in its size. It exists only to stop a run of prefix bytes from fetching
   // forever - see Y_CPU_MAX_PREFIX_BYTES.
   uint8_t prefix_size = 0;
-  current_byte = YCPUFetchNextInstructionByte(cpu, &fetch_state);
+  current_byte = YCPUFetchNextInstructionByte(cpu, fetch_state);
   while (YCPUApplyPrefixByte(instruction, current_byte)) {
     if (++prefix_size > Y_CPU_MAX_PREFIX_BYTES) {
       return Y_CPU_FETCH_PREFIX_TOO_LONG;
     }
-    current_byte = YCPUFetchNextInstructionByte(cpu, &fetch_state);
+    current_byte = YCPUFetchNextInstructionByte(cpu, fetch_state);
   }
 
   // Opcode
@@ -7668,12 +7744,12 @@ YCPUFetchNextInstruction(YCPUState* cpu, YCPUInstruction* instruction) {
   // computed whether or not the instruction carries a ModR/M byte.
   uint8_t reg = 0;
   if (metadata->has_modrm) {
-    uint8_t mod_rm_byte = YCPUFetchNextInstructionByte(cpu, &fetch_state);
-    reg = (mod_rm_byte >> 3) & 0x07;  // Bits 3-5
+    uint8_t mod_rm_byte = YCPUFetchNextInstructionByte(cpu, fetch_state);
+    reg = (mod_rm_byte >> 3) & 0x07;
     instruction->has_mod_rm = true;
-    instruction->mod_rm.mod = (mod_rm_byte >> 6) & 0x03;  // Bits 6-7
+    instruction->mod_rm.mod = (mod_rm_byte >> 6) & 0x03;
     instruction->mod_rm.reg = reg;
-    instruction->mod_rm.rm = mod_rm_byte & 0x07;  // Bits 0-2
+    instruction->mod_rm.rm = mod_rm_byte & 0x07;
 
     // Displacement
     const uint8_t displacement_size = YCPUGetDisplacementSize(
@@ -7681,7 +7757,7 @@ YCPUFetchNextInstruction(YCPUState* cpu, YCPUInstruction* instruction) {
     instruction->displacement_size = displacement_size;
     for (uint8_t i = 0; i < displacement_size; ++i) {
       instruction->displacement[i] =
-          YCPUFetchNextInstructionByte(cpu, &fetch_state);
+          YCPUFetchNextInstructionByte(cpu, fetch_state);
     }
   } else {
     // Cleared in the arm that skips them rather than before the decode starts,
@@ -7705,10 +7781,10 @@ YCPUFetchNextInstruction(YCPUState* cpu, YCPUInstruction* instruction) {
   }
   instruction->immediate_size = immediate_size;
   for (uint8_t i = 0; i < immediate_size; ++i) {
-    instruction->immediate[i] = YCPUFetchNextInstructionByte(cpu, &fetch_state);
+    instruction->immediate[i] = YCPUFetchNextInstructionByte(cpu, fetch_state);
   }
 
-  instruction->size = (uint8_t)(fetch_state.next_byte_offset - original_ip);
+  instruction->size = (uint8_t)(fetch_state->next_byte_offset - original_ip);
 
   // What the instruction costs before it runs. Settled here because metadata
   // is already in hand, so the base cost is read from an entry the decode has
@@ -7719,113 +7795,307 @@ YCPUFetchNextInstruction(YCPUState* cpu, YCPUInstruction* instruction) {
   return Y_CPU_FETCH_SUCCESS;
 }
 
+Y_PUBLIC YCPUFetchNextInstructionStatus
+YCPUFetchNextInstruction(YCPUState* cpu, YCPUInstruction* instruction) {
+  YCPUInstructionFetchState fetch_state;
+  YCPUInitInstructionFetchState(cpu, cpu->registers[Y_CPU_IP], &fetch_state);
+  return YCPUDecodeInstructionFromFetchState(cpu, &fetch_state, instruction);
+}
+
+// ============================================================================
+// Decode cache (block pool)
+// ============================================================================
+
+// Resolves a non-negative byte offset stored in decode_cache_index to its pool
+// slot. Taking int32_t avoids an extra zero-extend/reload after a signed < 0
+// emptiness test on Cortex-M0+.
+Y_FILE_PRIVATE Y_ALWAYS_INLINE YCPUDecodeCacheEntry*
+YCPUDecodeCacheEntryAtOffset(YCPUDecodeCacheEntry* cache, int32_t byte_offset) {
+  return (YCPUDecodeCacheEntry*)(void*)((uint8_t*)cache + byte_offset);
+}
+
+// Returns a pointer to the 4-way set in decode_cache_index for address.
+// Folding both page and segment bits into the low bits avoids collisions
+// between code at matching offsets across pages or segments while compiling to
+// four shifts/XORs on a Cortex-M0+ (where a 32-bit constant multiply expands
+// to ~14 instructions).
+Y_FILE_PRIVATE Y_ALWAYS_INLINE uint16_t* YCPUDecodeCacheIndexSet(
+    const YCPUState* cpu, uint32_t address) {
+  const uint32_t hash = address ^ (address >> 8) ^ (address >> 14);
+  const uint32_t byte_offset = (hash << 3) & cpu->decode_cache_index_set_mask;
+  return (uint16_t*)(void*)((uint8_t*)cpu->decode_cache_index + byte_offset);
+}
+
+// Pushes a pool slot byte offset into way 0 of a 4-way set, shifting the
+// existing entries down and dropping way 3. Stale entries left behind by
+// ring-pool eviction or page invalidation are rejected by the address and
+// generation tags on lookup and age out here without an extra scan or remove.
+Y_FILE_PRIVATE Y_ALWAYS_INLINE void YCPUDecodeCacheIndexPush(
+    uint16_t* set, uint16_t slot_offset) {
+  set[3] = set[2];
+  set[2] = set[1];
+  set[1] = set[0];
+  set[0] = slot_offset;
+}
+
+// Whether an instruction can transfer control or modify CS/IP. A block ends
+// after any such instruction so that every non-final slot in a block is
+// guaranteed to fall through sequentially to the immediately following slot.
+Y_FILE_PRIVATE bool YCPUInstructionEndsBlock(
+    const YCPUInstruction* instruction) {
+  const uint8_t opcode = instruction->opcode;
+  // Conditional jumps (0x70-0x7F and undocumented 0x60-0x6F aliases).
+  if (opcode >= 0x60 && opcode <= 0x7F) {
+    return true;
+  }
+  // RET/RETF (with 0xC0-0xC1, 0xC8-0xC9 aliases), INT 3, INT n, INTO, IRET.
+  if ((opcode >= 0xC0 && opcode <= 0xC3) ||
+      (opcode >= 0xC8 && opcode <= 0xCF)) {
+    return true;
+  }
+  // LOOPNE, LOOPE, LOOP, JCXZ (0xE0-0xE3) and CALL/JMP (0xE8-0xEB).
+  if ((opcode >= 0xE0 && opcode <= 0xE3) ||
+      (opcode >= 0xE8 && opcode <= 0xEB)) {
+    return true;
+  }
+  switch (opcode) {
+    // POP CS
+    case 0x0F:
+    // CALL ptr16:16
+    case 0x9A:
+      return true;
+    // MOV CS, r/m16 (segment field is 2 bits; value 1 selects CS)
+    case 0x8E:
+      return (instruction->mod_rm.reg & 0x03) == 1;
+    // Group 5: indirect CALL/JMP (REG 2-5)
+    case 0xFF:
+      return instruction->mod_rm.reg >= 2 && instruction->mod_rm.reg <= 5;
+    default:
+      return false;
+  }
+}
+
 Y_PUBLIC void YCPUInvalidateDecodeCache(YCPUState* cpu) {
-  YCPUDecodeCacheEntry* const cache = cpu->config.decode_cache;
+  cpu->did_write_code_page = true;
+  YCPUDecodeCacheEntry* const cache = cpu->decode_cache;
   if (cache == NULL) {
     return;
   }
-  for (uint32_t i = 0; i <= cpu->decode_cache_index_mask; ++i) {
-    cache[i].is_valid = false;
+  const uint32_t num_entries = cpu->decode_cache_num_entries;
+  for (uint32_t i = 0; i < num_entries; ++i) {
+    cache[i].address = Y_CPU_DECODE_CACHE_INVALID_ADDRESS;
+    cache[i].generation = 0;
+    cache[i].is_block_end = true;
   }
+  uint16_t* const index = cpu->decode_cache_index;
+  const uint32_t num_index_entries =
+      num_entries * Y_CPU_DECODE_CACHE_INDEX_ENTRIES_PER_SLOT;
+  for (uint32_t i = 0; i < num_index_entries; ++i) {
+    index[i] = Y_CPU_DECODE_CACHE_EMPTY_INDEX;
+  }
+  for (uint32_t page = 0; page < Y_CPU_NUM_CODE_PAGES; ++page) {
+    cpu->code_page_generation[page] = 0;
+  }
+  cpu->decode_cache_head = 0;
 }
 
 Y_PUBLIC void YCPUInvalidateDecodeCachePage(YCPUState* cpu, uint32_t page) {
   page &= Y_CPU_NUM_CODE_PAGES - 1;
   cpu->code_page_generation[page] = 0;
-  YCPUDecodeCacheEntry* const cache = cpu->config.decode_cache;
+  cpu->did_write_code_page = true;
+  YCPUDecodeCacheEntry* const cache = cpu->decode_cache;
   if (cache == NULL) {
     return;
   }
-  for (uint32_t i = 0; i <= cpu->decode_cache_index_mask; ++i) {
-    if ((cache[i].address >> Y_CPU_CODE_PAGE_SHIFT) == page) {
-      cache[i].is_valid = false;
+  const uint32_t num_entries = cpu->decode_cache_num_entries;
+  for (uint32_t i = 0; i < num_entries; ++i) {
+    if (cache[i].generation != 0 &&
+        (cache[i].address >> Y_CPU_CODE_PAGE_SHIFT) == page) {
+      cache[i].address = Y_CPU_DECODE_CACHE_INVALID_ADDRESS;
+      cache[i].generation = 0;
+      cache[i].is_block_end = true;
     }
   }
 }
 
-// Whether an entry holds a decode of the instruction at address that is still
-// current. The generation is passed in because both callers have it already.
-Y_FILE_PRIVATE Y_ALWAYS_INLINE bool YCPUIsDecodeCacheHit(
-    const YCPUDecodeCacheEntry* entry, uint32_t address, uint8_t generation) {
-  return entry->is_valid && entry->address == address &&
-         entry->generation == generation;
+// Decodes a single instruction into scratch when no decode cache is active.
+// Returns &scratch on success or NULL on fetch failure. Kept out of line so
+// the cached lookup path has no YCPUInstructionFetchState stack frame on hits.
+Y_FILE_PRIVATE Y_NOINLINE YCPUDecodeCacheEntry*
+YCPUFetchNextInstructionUncached(
+    YCPUState* cpu, uint16_t ip, YCPUDecodeCacheEntry* scratch) {
+  scratch->address = 0;
+  scratch->generation = 0;
+  scratch->is_block_end = true;
+  YCPUInstructionFetchState fetch_state;
+  YCPUInitInstructionFetchState(cpu, ip, &fetch_state);
+  if (YCPUDecodeInstructionFromFetchState(
+          cpu, &fetch_state, &scratch->instruction) != Y_CPU_FETCH_SUCCESS) {
+    return NULL;
+  }
+  return scratch;
 }
 
-// Fetches the next instruction, from the decode cache where it is there.
+// Decodes a straight-line block starting at CS:ip into consecutive slots at the
+// head of the ring pool, overwriting the oldest slots lazily. Returns the first
+// slot of the decoded block, or NULL on fetch failure.
 //
-// What comes back through entry is the entry holding the instruction to run:
-// the cache entry on a hit, scratch where there is no cache, and on a miss the
-// entry the decode went straight into. Nothing is ever copied.
-//
-// Handing back the entry rather than the YCPUInstruction inside it is worth
-// 0.68% at -O3, even though YCPUTick() reads nothing from an entry but
-// ->instruction. One entry pointer addresses both the key fields and every
-// instruction field, all inside the 5 bit immediate offset a Cortex-M0+
-// encodes; handing back the YCPUInstruction makes the probe at the bottom of
-// the run loop hold the entry for its hit test and entry->instruction to carry
-// across the back-edge, which is two live pointers where there was one.
-// YCPUTick() has no register to spare for that - its frame grows from 52 bytes
-// to 60 and the loop picks up a spill and reload - so the smaller-looking
-// signature is the slower one.
-//
-// A caller must not hold the pointer across another fetch.
-Y_FILE_PRIVATE Y_HOT YCPUFetchNextInstructionStatus
-YCPUFetchNextInstructionCached(
-    YCPUState* cpu, YCPUDecodeCacheEntry* scratch,
-    YCPUDecodeCacheEntry** entry) {
+// Kept out of line with a single call site to
+// YCPUDecodeInstructionFromFetchState() so the decoder is not duplicated.
+Y_FILE_PRIVATE Y_HOT Y_NOINLINE YCPUDecodeCacheEntry* YCPUDecodeBlock(
+    YCPUState* cpu, uint16_t ip, uint32_t address, uint8_t generation,
+    uint16_t* first_set) {
+  YCPUDecodeCacheEntry* const cache = cpu->decode_cache;
+  const uint32_t num_entries = cpu->decode_cache_num_entries;
+  const uint16_t first_slot = cpu->decode_cache_head;
+
+  YCPUInstructionFetchState fetch_state;
+  YCPUInitInstructionFetchState(cpu, ip, &fetch_state);
+
+  uint32_t slot = first_slot;
+  uint32_t cur_addr = address;
+  uint32_t cur_ip = ip;
+  YCPUDecodeCacheEntry* const first = &cache[first_slot];
+
+  for (uint32_t count = 0;
+       count < Y_CPU_DECODE_CACHE_MAX_BLOCK_LENGTH && slot < num_entries;
+       ++count) {
+    if (count > 0 && fetch_state.bytes_remaining == 0) {
+      break;
+    }
+
+    // Disown whatever this slot used to hold before decoding into it so a
+    // failed, truncated or uncacheable decode never leaves a matchable entry
+    // behind for a stale index pointer.
+    YCPUDecodeCacheEntry* const slot_entry = &cache[slot];
+    slot_entry->address = Y_CPU_DECODE_CACHE_INVALID_ADDRESS;
+    slot_entry->generation = 0;
+    slot_entry->is_block_end = true;
+
+    const YCPUFetchNextInstructionStatus status =
+        YCPUDecodeInstructionFromFetchState(
+            cpu, &fetch_state, &slot_entry->instruction);
+    if (count == 0) {
+      if (status != Y_CPU_FETCH_SUCCESS) {
+        return NULL;
+      }
+      const uint32_t size = slot_entry->instruction.size;
+      if ((cur_addr & Y_CPU_CODE_PAGE_OFFSET_MASK) + size >
+              Y_CPU_CODE_PAGE_SIZE ||
+          cur_ip + size > Y_CPU_SEGMENT_SIZE) {
+        return first;
+      }
+      if (generation == 0) {
+        generation = 1;
+        cpu->code_page_generation[cur_addr >> Y_CPU_CODE_PAGE_SHIFT] = 1;
+      }
+    } else {
+      if (status != Y_CPU_FETCH_SUCCESS || fetch_state.was_truncated) {
+        break;
+      }
+      cache[slot - 1].is_block_end = false;
+    }
+
+    slot_entry->address = cur_addr;
+    slot_entry->generation = generation;
+    YCPUDecodeCacheIndexPush(
+        count == 0 ? first_set : YCPUDecodeCacheIndexSet(cpu, cur_addr),
+        (uint16_t)(slot * sizeof(YCPUDecodeCacheEntry)));
+
+    const uint32_t size = slot_entry->instruction.size;
+    cur_addr += size;
+    cur_ip += size;
+    ++slot;
+
+    if (YCPUInstructionEndsBlock(&slot_entry->instruction) ||
+        (cur_addr & Y_CPU_CODE_PAGE_OFFSET_MASK) == 0 ||
+        cur_ip >= Y_CPU_SEGMENT_SIZE) {
+      break;
+    }
+
+    if (count == 0) {
+      // Bound speculative decode-ahead to the current code page, segment and
+      // open fetch window so it never triggers a page fault or MMIO read.
+      const uint32_t page_remaining =
+          Y_CPU_CODE_PAGE_SIZE - (cur_addr & Y_CPU_CODE_PAGE_OFFSET_MASK);
+      const uint32_t seg_remaining = Y_CPU_SEGMENT_SIZE - cur_ip;
+      uint32_t max_bytes = fetch_state.bytes_remaining;
+      if (max_bytes > page_remaining) {
+        max_bytes = page_remaining;
+      }
+      if (max_bytes > seg_remaining) {
+        max_bytes = seg_remaining;
+      }
+      fetch_state.bytes_remaining = max_bytes;
+      fetch_state.can_use_slow_path = false;
+      fetch_state.was_truncated = false;
+    }
+  }
+
+  cpu->decode_cache_head = (uint16_t)(slot < num_entries ? slot : 0);
+  return first;
+}
+
+// Slow path after way 0 of the index set missed: probes ways 1..3 (promoting a
+// hit to way 0 so the next lookup hits the inline fast path) and falls back to
+// decoding a new block on a full miss. Four register arguments and pointer
+// return keep YCPUTick() free of stack argument spills.
+Y_FILE_PRIVATE Y_HOT Y_NOINLINE YCPUDecodeCacheEntry*
+YCPUFetchNextInstructionSlow(
+    YCPUState* cpu, uint16_t ip, uint32_t address, uint16_t* set) {
+  const uint8_t generation =
+      cpu->code_page_generation[address >> Y_CPU_CODE_PAGE_SHIFT];
+  if (generation != 0) {
+    YCPUDecodeCacheEntry* const cache = cpu->decode_cache;
+    for (uint32_t i = 1; i < Y_CPU_DECODE_CACHE_INDEX_WAYS; ++i) {
+      const int16_t slot_offset = (int16_t)set[i];
+      if (slot_offset < 0) {
+        continue;
+      }
+      YCPUDecodeCacheEntry* const candidate =
+          YCPUDecodeCacheEntryAtOffset(cache, slot_offset);
+      if (candidate->address == address &&
+          candidate->generation == generation) {
+        for (uint32_t j = i; j > 0; --j) {
+          set[j] = set[j - 1];
+        }
+        set[0] = (uint16_t)slot_offset;
+        return candidate;
+      }
+    }
+  }
+  return YCPUDecodeBlock(cpu, ip, address, generation, set);
+}
+
+// Fetches the next instruction at CS:IP. Checks way 0 of the 4-way index
+// inline (which serves ~98% of hits without a call or multiply) and delegates
+// ways 1..3 and block decoding to out-of-line helpers. Returns NULL on fetch
+// failure (Y_CPU_FETCH_PREFIX_TOO_LONG).
+Y_FILE_PRIVATE Y_ALWAYS_INLINE YCPUDecodeCacheEntry*
+YCPUFetchNextInstructionCached(YCPUState* cpu, YCPUDecodeCacheEntry* scratch) {
   const uint16_t ip = cpu->registers[Y_CPU_IP];
-  // NULL covers both having no cache and having asked for an unusable one,
-  // since YCPUInit() clears its own copy of a count that did not pass.
-  YCPUDecodeCacheEntry* const cache = cpu->config.decode_cache;
+  YCPUDecodeCacheEntry* const cache = cpu->decode_cache;
+  if (cache == NULL) {
+    return YCPUFetchNextInstructionUncached(cpu, ip, scratch);
+  }
 
-  // Where the decode is going to land, and the key it would be kept under. The
-  // two paths below join up at the decode rather than each making their own
-  // call, because a second call site is enough for GCC to stop inlining what
-  // it inlines into one.
-  YCPUDecodeCacheEntry* target = scratch;
-  uint32_t address = 0;
-  uint8_t generation = 0;
-
-  if (cache != NULL) {
-    address = YCPUToRawAddress(cpu, Y_CPU_CS, ip);
-    generation = cpu->code_page_generation[address >> Y_CPU_CODE_PAGE_SHIFT];
-    target = &cache[address & cpu->decode_cache_index_mask];
-    if (YCPUIsDecodeCacheHit(target, address, generation)) {
-      *entry = target;
-      return Y_CPU_FETCH_SUCCESS;
+  const uint32_t address = YCPUToRawAddress(cpu, Y_CPU_CS, ip);
+  uint16_t* const set = YCPUDecodeCacheIndexSet(cpu, address);
+  const int16_t slot0 = (int16_t)set[0];
+  // Every cleared or invalidated slot carries
+  // Y_CPU_DECODE_CACHE_INVALID_ADDRESS (outside the 20-bit address space), so
+  // candidate->address == address never matches a disowned slot even when the
+  // page's generation is 0.
+  if (slot0 >= 0) {
+    YCPUDecodeCacheEntry* const candidate =
+        YCPUDecodeCacheEntryAtOffset(cache, slot0);
+    if (candidate->address == address &&
+        candidate->generation ==
+            cpu->code_page_generation[address >> Y_CPU_CODE_PAGE_SHIFT]) {
+      return candidate;
     }
-    // A decode that fails partway leaves the entry holding whatever it got to,
-    // so the entry disowns its contents before the decode rather than after.
-    target->is_valid = false;
   }
-
-  *entry = target;
-  const YCPUFetchNextInstructionStatus status =
-      YCPUFetchNextInstruction(cpu, &target->instruction);
-  if (status != Y_CPU_FETCH_SUCCESS) {
-    return status;
-  }
-
-  // Kept only when the whole instruction came from the page the generation was
-  // read for, and did not run off the end of the segment. Past either boundary
-  // the bytes are somewhere the key says nothing about, and both are too rare
-  // to be worth a second check on every hit. Staying inside the page also
-  // rules out wrapping the top of the address space.
-  const uint32_t size = target->instruction.size;
-  if (cache != NULL &&
-      (address & Y_CPU_CODE_PAGE_OFFSET_MASK) + size <= Y_CPU_CODE_PAGE_SIZE &&
-      (uint32_t)ip + size <= Y_CPU_SEGMENT_SIZE) {
-    // The first decode kept from a page is what starts its writes being
-    // counted.
-    if (generation == 0) {
-      generation = 1;
-      cpu->code_page_generation[address >> Y_CPU_CODE_PAGE_SHIFT] = 1;
-    }
-    target->address = address;
-    target->generation = generation;
-    target->is_valid = true;
-  }
-  return Y_CPU_FETCH_SUCCESS;
+  return YCPUFetchNextInstructionSlow(cpu, ip, address, set);
 }
 
 // ============================================================================
@@ -7998,29 +8268,6 @@ Y_FILE_PRIVATE Y_ALWAYS_INLINE bool YCPUCanContinueRun(
       !*cpu->config.interrupt_request_hint;
 }
 
-// The entry holding the decoded instruction at CS:IP if the cache holds a
-// current one, and NULL otherwise. The entry rather than the instruction for
-// the same reason the fetch hands one back - see there.
-//
-// A run carries on only into a cached instruction, which keeps a step cheap
-// and keeps a cold CPU to one instruction per tick however large its budget.
-Y_FILE_PRIVATE Y_HOT YCPUDecodeCacheEntry* YCPUCachedEntryAtIP(YCPUState* cpu) {
-  YCPUDecodeCacheEntry* const cache = cpu->config.decode_cache;
-  if (cache == NULL) {
-    return NULL;
-  }
-  const uint32_t address =
-      YCPUToRawAddress(cpu, Y_CPU_CS, cpu->registers[Y_CPU_IP]);
-  YCPUDecodeCacheEntry* const entry =
-      &cache[address & cpu->decode_cache_index_mask];
-  if (!YCPUIsDecodeCacheHit(
-          entry, address,
-          cpu->code_page_generation[address >> Y_CPU_CODE_PAGE_SHIFT])) {
-    return NULL;
-  }
-  return entry;
-}
-
 Y_PUBLIC Y_HOT YCPUTickResult
 YCPUTick(YCPUState* cpu, uint16_t max_run_cycles) {
   // Whether this tick ran an instruction. A halted CPU runs none until an
@@ -8040,26 +8287,8 @@ YCPUTick(YCPUState* cpu, uint16_t max_run_cycles) {
 
   // Execute next CPU instruction if not halted.
   if (!cpu->is_halted) {
-    // Step 1: Fetch the next instruction.
-    //
-    // The local entry is only where a decode lands when there is no cache to
-    // decode into. What runs is whatever the fetch points at - the cost of the
-    // instruction rides in the YCPUInstruction, so nothing here reads the entry
-    // for anything but that.
     YCPUDecodeCacheEntry scratch;
-    YCPUDecodeCacheEntry* entry;
-    YCPUFetchNextInstructionStatus fetch_status =
-        YCPUFetchNextInstructionCached(cpu, &scratch, &entry);
-    if (fetch_status != Y_CPU_FETCH_SUCCESS) {
-      // CS:IP, which the logger adds, is where the fetch started.
-      Y_CPU_ERROR(
-          "instruction_fetch_failed", Y_LOG_INT("status", fetch_status));
-      return Y_CPU_TICK_INVALID;
-    }
-
-    // A successful fetch is always followed by an instruction: the only way
-    // out of the loop below without running one is a return.
-    did_execute_instruction = true;
+    YCPUDecodeCacheEntry* entry = NULL;
 
     // A tick that has to trap runs exactly one instruction: TF was set when it
     // started, so the single-step interrupt belongs to the instruction about
@@ -8068,6 +8297,33 @@ YCPUTick(YCPUState* cpu, uint16_t max_run_cycles) {
         was_trap_flag_set ? 1 : (uint8_t)Y_CPU_MAX_INSTRUCTIONS_PER_TICK;
 
     for (;;) {
+      if (entry == NULL) {
+        entry = YCPUFetchNextInstructionCached(cpu, &scratch);
+        if (entry == NULL) {
+          if (did_execute_instruction) {
+            // Leave a failing fetch mid-run to the next tick so CS:IP and error
+            // reporting match the first instruction of a tick.
+            break;
+          }
+          // CS:IP, which the logger adds, is where the fetch started.
+          Y_CPU_ERROR(
+              "instruction_fetch_failed",
+              Y_LOG_INT("status", Y_CPU_FETCH_PREFIX_TOO_LONG));
+          return Y_CPU_TICK_INVALID;
+        }
+        cpu->did_write_code_page = false;
+        // A port handler calls YPlatformSync(), making it the one instruction
+        // that looks at the clock - and part way through a run the clock stops
+        // short of the instructions already run in it, since a tick's cost is
+        // reported once it is over. Ending before one leaves every port access
+        // the first instruction of its tick.
+        if (did_execute_instruction &&
+            YCPUIsPortInstruction(entry->instruction.opcode)) {
+          break;
+        }
+      }
+      did_execute_instruction = true;
+
       YCPUInstruction* const instruction = &entry->instruction;
       const uint16_t instruction_cs = cpu->registers[Y_CPU_CS];
       const uint16_t instruction_ip = cpu->registers[Y_CPU_IP];
@@ -8101,19 +8357,23 @@ YCPUTick(YCPUState* cpu, uint16_t max_run_cycles) {
       }
 
       // Step 3: Carry on into the next instruction where nothing needs the
-      // host's attention and the cache already holds it.
+      // host's attention. Fall straight through to the next pool slot within a
+      // live block, or look up / decode the target block at a block boundary or
+      // after a write to this block's code page.
       if (--remaining == 0 ||
           !YCPUCanContinueRun(cpu, instruction->opcode, max_run_cycles)) {
         break;
       }
-      entry = YCPUCachedEntryAtIP(cpu);
-      // A port handler calls YPlatformSync(), making it the one instruction
-      // that looks at the clock - and part way through a run the clock stops
-      // short of the instructions already run in it, since a tick's cost is
-      // reported once it is over. Ending before one leaves every port access
-      // the first instruction of its tick.
-      if (entry == NULL || YCPUIsPortInstruction(entry->instruction.opcode)) {
-        break;
+      if (!entry->is_block_end && !cpu->did_write_code_page) {
+        ++entry;
+        if (YCPUIsPortInstruction(entry->instruction.opcode)) {
+          break;
+        }
+      } else {
+        if (cpu->decode_cache == NULL) {
+          break;
+        }
+        entry = NULL;
       }
     }
     cpu->cycles_this_tick = cpu->pending_cycles;

@@ -314,14 +314,14 @@ A results table measured on hardware with the `dos-boot` workload:
 The harness reports `elapsed_us`, `cycles` and `instructions` as integers and
 `run.js` derives the rest: for `C` cycles and `I` instructions over `t`
 seconds, emulated MHz = `C / t / 1e6`, MIPS = `I / t / 1e6`, vs a real 8088 =
-`(C / 4.77e6) / t` (a real 8088 takes **6.010 seconds** paged, 5.904
+`(C / 4.77e6) / t` (a real 8088 takes **6.012 seconds** paged, 5.905
 direct), and gain = `t_baseline / t - 1`.
 
 Alongside the table state:
 
-- **The invariant, and that it did not move**: `dos-boot` retires 2,397,216
-  instructions in 28,668,651 emulated cycles paged at 640KB, and 2,348,107
-  in 28,163,841 direct at 128KB (2,396,664 in 28,669,827 direct at 384KB on a
+- **The invariant, and that it did not move**: `dos-boot` retires 2,397,746
+  instructions in 28,674,947 emulated cycles paged at 640KB, and 2,348,578
+  in 28,169,209 direct at 128KB (2,396,874 in 28,672,427 direct at 384KB on a
   bare Pico 2), at every level, every run. If any count moved, behaviour
   changed and the times are not comparable - say so and explain why instead of
   presenting a speedup.

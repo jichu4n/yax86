@@ -864,6 +864,7 @@ Y_FILE_PRIVATE void YPlatformInitCPU(YPlatformState* platform) {
   platform->cpu.config.interrupt_request_hint =
       &platform->pic.has_unmasked_request;
   platform->cpu.config.decode_cache = platform->cpu_decode_cache;
+  platform->cpu.config.decode_cache_index = platform->cpu_decode_cache_index;
   platform->cpu.config.decode_cache_num_entries =
       Y_PLATFORM_DECODE_CACHE_NUM_ENTRIES;
   platform->cpu.config.read_port = YPlatformCPUCallbackReadPortByte;

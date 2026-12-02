@@ -147,27 +147,33 @@ constexpr uint16_t kNumProgramInstructions = 8;
 // not. These pin down both halves of that, and the two debug features that
 // take it away again.
 
-// A run is entered only from the decode cache, so the program is run through
-// once to fill it before any of this is visible.
+// YPlatformRun() runs consecutive instructions in one tick until a run-ending
+// condition (here HLT).
 TEST_F(PlatformExecutionTest, PlatformRunBatchesCachedInstructions) {
-  Load(std::vector<uint8_t>(kNumProgramInstructions, kOpNop));
+  std::vector<uint8_t> program(kNumProgramInstructions - 1, kOpNop);
+  program.push_back(kOpHlt);
+  Load(program);
 
-  // What one instruction costs, from a tick that runs exactly one.
+  // What one NOP and one HLT cost, from single-instruction ticks.
   ASSERT_EQ(YPlatformTick(&platform_), Y_PLATFORM_RUNNING);
-  const uint16_t one_instruction = platform_.cpu.cycles_this_tick;
-  ASSERT_GT(one_instruction, 0);
-  ASSERT_EQ(RunInstructions(kNumProgramInstructions - 1), Y_PLATFORM_RUNNING);
+  const uint16_t nop_cycles = platform_.cpu.cycles_this_tick;
+  ASSERT_GT(nop_cycles, 0);
+  ASSERT_EQ(RunInstructions(kNumProgramInstructions - 1), Y_PLATFORM_HUNG);
+  const uint16_t hlt_cycles = platform_.cpu.cycles_this_tick;
+  ASSERT_TRUE(platform_.cpu.is_halted);
 
-  // All cached and none needing the host's attention, so one tick runs the
-  // lot - which holds only while the program is shorter than a run may be.
+  // Reset to the start of the program with the cache warm: one tick runs all
+  // NOPs and stops at HLT.
   ASSERT_LE(kNumProgramInstructions, Y_CPU_MAX_INSTRUCTIONS_PER_TICK);
+  platform_.cpu.is_halted = false;
   platform_.cpu.registers[Y_CPU_IP] = kProgramOffset;
-  ASSERT_EQ(YPlatformRun(&platform_, one_instruction), Y_PLATFORM_RUNNING);
+  ASSERT_EQ(YPlatformRun(&platform_, nop_cycles), Y_PLATFORM_HUNG);
   // One tick did all of them, so the clock was charged for all at once.
   EXPECT_EQ(
       platform_.cpu.cycles_this_tick,
-      kNumProgramInstructions * one_instruction);
+      (kNumProgramInstructions - 1) * nop_cycles + hlt_cycles);
   EXPECT_EQ(ip(), kProgramOffset + kNumProgramInstructions);
+  EXPECT_TRUE(platform_.cpu.is_halted);
 }
 
 // YPlatformTick() promises one instruction, which is what makes it the entry
@@ -330,8 +336,9 @@ TEST_F(PlatformExecutionTest, HaltedTicksRetireNoInstructions) {
 // YPlatformRun() must agree with YPlatformTick() about what an instruction is,
 // or the count would depend on how the caller chose to drive the machine.
 TEST_F(PlatformExecutionTest, BatchedRunCountsTheSameInstructions) {
-  Load({kOpNop, kOpNop, kOpNop, kOpNop, kOpNop, kOpNop, kOpNop, kOpNop});
-  ASSERT_EQ(RunInstructions(8), Y_PLATFORM_RUNNING);
+  Load({kOpNop, kOpNop, kOpNop, kOpNop, kOpNop, kOpNop, kOpNop, kOpHlt});
+  ASSERT_EQ(RunInstructions(8), Y_PLATFORM_HUNG);
+  ASSERT_TRUE(platform_.cpu.is_halted);
   const uint64_t stepped = YCPUNumInstructionsRetired(&platform_.cpu);
 
   YPlatformState batched = {};
@@ -345,11 +352,13 @@ TEST_F(PlatformExecutionTest, BatchedRunCountsTheSameInstructions) {
   batched.cpu.registers[Y_CPU_IP] = kProgramOffset;
   batched.cpu.registers[Y_CPU_SS] = 0;
   batched.cpu.registers[Y_CPU_SP] = 0xFFFE;
-  for (int i = 0; i < 8; ++i) {
+  for (int i = 0; i < 7; ++i) {
     batched_ram[kProgramOffset + i] = kOpNop;
   }
-  // A NOP is three cycles, so this is comfortably eight of them and no more.
-  ASSERT_EQ(YPlatformRun(&batched, 8 * 3), Y_PLATFORM_RUNNING);
+  batched_ram[kProgramOffset + 7] = kOpHlt;
+  // Run until HLT (which stops the run, and halted ticks retire nothing).
+  ASSERT_EQ(YPlatformRun(&batched, 7 * 3 + 2), Y_PLATFORM_HUNG);
+  ASSERT_TRUE(batched.cpu.is_halted);
 
   EXPECT_EQ(YCPUNumInstructionsRetired(&batched.cpu), stepped);
 }

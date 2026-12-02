@@ -409,7 +409,11 @@ std::string RunMooTest(
   // here can be a hit - what three million encodings check is the fill. The
   // hit is covered by decode_cache_test.cpp and by the dos-boot invariant.
   YCPUDecodeCacheEntry decode_cache[kHardwareTestDecodeCacheEntries] = {};
+  uint16_t decode_cache_index
+      [kHardwareTestDecodeCacheEntries *
+       Y_CPU_DECODE_CACHE_INDEX_ENTRIES_PER_SLOT] = {};
   cpu.config.decode_cache = decode_cache;
+  cpu.config.decode_cache_index = decode_cache_index;
   cpu.config.decode_cache_num_entries = kHardwareTestDecodeCacheEntries;
   YCPUInit(&cpu);
   // Hands the CPU the whole of memory to read and write by indexing, for the

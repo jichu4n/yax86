@@ -8,22 +8,45 @@ namespace {
 
 // Two 64KB segments, so that a segment wrap has somewhere to wrap to.
 constexpr uint32_t kMemorySize = 0x20000;
-// Small enough that two addresses can be made to collide on purpose.
-constexpr uint32_t kNumCacheEntries = 16;
+// Large enough for multi-instruction blocks without accidental ring eviction,
+// while still small enough to force set collisions and ring wrap on demand.
+constexpr uint32_t kNumCacheEntries = 64;
+constexpr uint32_t kNumCacheIndexEntries =
+    kNumCacheEntries * Y_CPU_DECODE_CACHE_INDEX_ENTRIES_PER_SLOT;
 
 constexpr uint32_t kProgramAddress = 0x0100;
 
 enum : uint8_t {
   // MOV AL, imm8
   kOpMovAlImm8 = 0xB0,
+  // MOV CL, imm8
+  kOpMovClImm8 = 0xB1,
   // MOV BL, imm8
   kOpMovBlImm8 = 0xB3,
+  // INC AX
+  kOpIncAx = 0x40,
   // INC BX
   kOpIncBx = 0x43,
   // MOV AL, moffs8
   kOpMovAlMoffs8 = 0xA0,
   // MOV r8, r/m8
   kOpMovR8Rm8 = 0x8A,
+  // RET (near)
+  kOpRet = 0xC3,
+  // JMP rel8
+  kOpJmpRel8 = 0xEB,
+  // JE rel8
+  kOpJeRel8 = 0x74,
+  // POP CS (undocumented 8086)
+  kOpPopCs = 0x0F,
+  // MOV sreg, r/m16
+  kOpMovSregRm16 = 0x8E,
+  // Group 5 (INC/DEC/CALL/JMP/PUSH r/m16)
+  kOpGroup5 = 0xFF,
+  // NOP
+  kOpNop = 0x90,
+  // HLT
+  kOpHlt = 0xF4,
   // ModR/M byte selecting AL as the destination and [BX] as the source, which
   // is an address the CPU has to compute rather than a register.
   kModRmAlFromBx = 0x07,
@@ -36,18 +59,21 @@ enum : uint8_t {
 // exactly what a host must not do, which is what makes it the lever here.
 class DecodeCacheTest : public ::testing::Test {
  protected:
-  void SetUp() override { Init(cache_, kNumCacheEntries); }
+  void SetUp() override { Init(cache_, cache_index_, kNumCacheEntries); }
 
   // The cache is part of the config, so choosing a different one means
   // initializing again.
-  void Init(YCPUDecodeCacheEntry* entries, uint32_t num_entries) {
+  void Init(
+      YCPUDecodeCacheEntry* entries, uint16_t* index, uint32_t num_entries) {
     memory_.assign(kMemorySize, 0);
     cpu_ = YCPUState{};
     cpu_.config.context = this;
     cpu_.config.read_memory_byte = TestReadMemoryByte;
     cpu_.config.write_memory_byte = TestWriteMemoryByte;
     cpu_.config.get_instruction_fetch_window = GetInstructionFetchWindow;
+    cpu_.config.interrupt_request_hint = &interrupt_requested_;
     cpu_.config.decode_cache = entries;
+    cpu_.config.decode_cache_index = index;
     cpu_.config.decode_cache_num_entries = num_entries;
     YCPUInit(&cpu_);
     YCPUSetDirectDataWindow(&cpu_, memory_.data(), kMemorySize);
@@ -56,6 +82,12 @@ class DecodeCacheTest : public ::testing::Test {
     cpu_.registers[Y_CPU_SS] = 0;
     cpu_.registers[Y_CPU_SP] = 0xFFFE;
     cpu_.registers[Y_CPU_IP] = kProgramAddress;
+  }
+
+  // Computes the set byte offset for address matching the CPU's address hash.
+  uint32_t IndexSetOffset(uint32_t address) const {
+    const uint32_t hash = address ^ (address >> 8) ^ (address >> 14);
+    return (hash << 3) & cpu_.decode_cache_index_set_mask;
   }
 
   // Writes the way a host is supposed to, so anything decoded from those bytes
@@ -119,6 +151,8 @@ class DecodeCacheTest : public ::testing::Test {
   std::vector<uint8_t> memory_;
   YCPUState cpu_ = {};
   YCPUDecodeCacheEntry cache_[kNumCacheEntries] = {};
+  uint16_t cache_index_[kNumCacheIndexEntries] = {};
+  bool interrupt_requested_ = false;
 };
 
 TEST_F(DecodeCacheTest, ARepeatedInstructionIsAnsweredFromTheCache) {
@@ -177,8 +211,9 @@ TEST_F(DecodeCacheTest, AWriteToAnotherPageKeepsTheDecode) {
 // point, which is why the wrap discards the page's decodes.
 TEST_F(DecodeCacheTest, AGenerationComingBackRoundDiscardsThePagesDecodes) {
   const uint32_t other = kProgramAddress + 0x21;
-  Write(kProgramAddress, {kOpMovAlImm8, 0x11});
-  Write(other, {kOpMovBlImm8, 0x33});
+  // End each snippet with RET so decoding ahead does not fill the pool.
+  Write(kProgramAddress, {kOpMovAlImm8, 0x11, kOpRet});
+  Write(other, {kOpMovBlImm8, 0x33, kOpRet});
   RunAt(kProgramAddress);
 
   // Exactly as many as bring the count back to where a page starts, then a
@@ -188,7 +223,7 @@ TEST_F(DecodeCacheTest, AGenerationComingBackRoundDiscardsThePagesDecodes) {
     YCPUNotifyMemoryWrite(&cpu_, kProgramAddress);
   }
   RunAt(other);
-  PokeBehindTheCPUsBack(kProgramAddress, {kOpMovAlImm8, 0x22});
+  PokeBehindTheCPUsBack(kProgramAddress, {kOpMovAlImm8, 0x22, kOpRet});
   RunAt(kProgramAddress);
   EXPECT_EQ(cpu_.registers[Y_CPU_AX] & 0xFF, 0x22);
 }
@@ -330,12 +365,13 @@ TEST_F(DecodeCacheTest, AHitChargesForTheAddressItComputes) {
   EXPECT_EQ(cpu_.cycles_this_tick, overridden_cycles);
 }
 
-// A failed decode has already written part of an instruction into its entry,
-// so the entry must disown its contents first - otherwise it goes on offering
-// the address it used to hold alongside the wreckage of a different one. The
-// two instructions are on different pages so that writing one does not bump
-// the other's generation, and a whole cache apart so that they collide.
+// A failed decode has already written part of an instruction into its slot,
+// so the slot must disown its contents first - otherwise it goes on offering
+// the address it used to hold alongside the wreckage of a different one. A
+// 2-slot pool lets us force the failing decode into the exact slot holding
+// `good`.
 TEST_F(DecodeCacheTest, AFailedDecodeLeavesNothingBehindInItsEntry) {
+  Init(cache_, cache_index_, 2);
   // The cached instruction reads through DS, so an ES override left behind in
   // its entry is visible in AL. The prefix fields are exactly what a failed
   // decode writes and an undisowned entry would keep.
@@ -345,11 +381,13 @@ TEST_F(DecodeCacheTest, AFailedDecodeLeavesNothingBehindInItsEntry) {
   Write(through_ds, {0x11});
   Write(through_es, {0x99});
 
-  // MOV AL, [0x0200]
+  // MOV AL, [0x0200]; RET fills slots 0 and 1, wrapping decode_cache_head back
+  // to slot 0 where `good` sits.
   const uint32_t good = kProgramAddress;
-  Write(good, {kOpMovAlMoffs8, through_ds & 0xFF, through_ds >> 8});
+  Write(good, {kOpMovAlMoffs8, through_ds & 0xFF, through_ds >> 8, kOpRet});
 
-  // One prefix longer than a decode will follow.
+  // One prefix longer than a decode will follow, on another page so writing it
+  // does not bump `good`'s generation.
   const uint32_t too_many_prefixes = kProgramAddress + Y_CPU_CODE_PAGE_SIZE;
   std::vector<uint8_t> prefixes(Y_CPU_MAX_PREFIX_BYTES + 1, Y_CPU_PREFIX_ES);
   prefixes.push_back(kOpIncBx);
@@ -357,6 +395,7 @@ TEST_F(DecodeCacheTest, AFailedDecodeLeavesNothingBehindInItsEntry) {
 
   RunAt(good);
   ASSERT_EQ(cpu_.registers[Y_CPU_AX] & 0xFF, 0x11);
+  ASSERT_EQ(cpu_.decode_cache_head, 0u);
 
   cpu_.registers[Y_CPU_IP] = too_many_prefixes;
   ASSERT_EQ(YCPUTick(&cpu_, 0), Y_CPU_TICK_INVALID);
@@ -366,53 +405,71 @@ TEST_F(DecodeCacheTest, AFailedDecodeLeavesNothingBehindInItsEntry) {
 }
 
 TEST_F(DecodeCacheTest, InvalidatingDiscardsEveryDecode) {
-  Write(kProgramAddress, {kOpMovAlImm8, 0x11});
+  Write(kProgramAddress, {kOpMovAlImm8, 0x11, kOpRet});
   RunAt(kProgramAddress);
 
   YCPUInvalidateDecodeCache(&cpu_);
-  PokeBehindTheCPUsBack(kProgramAddress, {kOpMovAlImm8, 0x22});
+  EXPECT_EQ(cpu_.decode_cache_head, 0u);
+  for (uint32_t i = 0; i < kNumCacheIndexEntries; ++i) {
+    EXPECT_EQ(cache_index_[i], Y_CPU_DECODE_CACHE_EMPTY_INDEX);
+  }
+  PokeBehindTheCPUsBack(kProgramAddress, {kOpMovAlImm8, 0x22, kOpRet});
   RunAt(kProgramAddress);
   EXPECT_EQ(cpu_.registers[Y_CPU_AX] & 0xFF, 0x22);
 }
 
 TEST_F(DecodeCacheTest, WithoutACacheEveryInstructionIsDecoded) {
-  Init(nullptr, 0);
-  Write(kProgramAddress, {kOpMovAlImm8, 0x11});
+  Init(nullptr, nullptr, 0);
+  Write(kProgramAddress, {kOpMovAlImm8, 0x11, kOpRet});
   RunAt(kProgramAddress);
 
-  PokeBehindTheCPUsBack(kProgramAddress, {kOpMovAlImm8, 0x22});
+  PokeBehindTheCPUsBack(kProgramAddress, {kOpMovAlImm8, 0x22, kOpRet});
   RunAt(kProgramAddress);
   EXPECT_EQ(cpu_.registers[Y_CPU_AX] & 0xFF, 0x22);
 }
 
-// An index is a mask rather than a remainder, so a count that is not a power
-// of two cannot be honoured. Running without a cache is the safe answer, and
-// the only one that cannot silently index past the storage.
+// A count that is not a power of two cannot be honoured. Running without a
+// cache is the safe answer.
 TEST_F(DecodeCacheTest, ACountThatIsNotAPowerOfTwoIsRefused) {
-  Init(cache_, kNumCacheEntries - 1);
+  Init(cache_, cache_index_, kNumCacheEntries - 1);
   EXPECT_EQ(cpu_.config.decode_cache, nullptr);
 
-  Write(kProgramAddress, {kOpMovAlImm8, 0x11});
+  Write(kProgramAddress, {kOpMovAlImm8, 0x11, kOpRet});
   RunAt(kProgramAddress);
-  PokeBehindTheCPUsBack(kProgramAddress, {kOpMovAlImm8, 0x22});
+  PokeBehindTheCPUsBack(kProgramAddress, {kOpMovAlImm8, 0x22, kOpRet});
   RunAt(kProgramAddress);
   EXPECT_EQ(cpu_.registers[Y_CPU_AX] & 0xFF, 0x22);
 }
 
-// One entry is a legal power of two: every address maps to it, so it holds the
-// last instruction decoded and nothing else.
-TEST_F(DecodeCacheTest, ACountOfOneIsAccepted) {
-  Init(cache_, 1);
+// A count of 1 gives only 2 index entries, fewer than one 4-way set, so 2 is
+// the minimum legal count.
+TEST_F(DecodeCacheTest, ACountBelowMinimumIsRefused) {
+  Init(cache_, cache_index_, 1);
+  EXPECT_EQ(cpu_.config.decode_cache, nullptr);
+}
+
+TEST_F(DecodeCacheTest, AMissingIndexIsRefused) {
+  Init(cache_, nullptr, kNumCacheEntries);
+  EXPECT_EQ(cpu_.config.decode_cache, nullptr);
+}
+
+TEST_F(DecodeCacheTest, ACountAboveMaximumIsRefused) {
+  Init(cache_, cache_index_, Y_CPU_DECODE_CACHE_MAX_ENTRIES * 2);
+  EXPECT_EQ(cpu_.config.decode_cache, nullptr);
+}
+
+TEST_F(DecodeCacheTest, AMinimumCountOfTwoIsAccepted) {
+  Init(cache_, cache_index_, Y_CPU_DECODE_CACHE_MIN_ENTRIES);
   ASSERT_EQ(cpu_.config.decode_cache, cache_);
 
-  Write(kProgramAddress, {kOpMovAlImm8, 0x11});
+  Write(kProgramAddress, {kOpMovAlImm8, 0x11, kOpRet});
   RunAt(kProgramAddress);
-  PokeBehindTheCPUsBack(kProgramAddress, {kOpMovAlImm8, 0x22});
+  PokeBehindTheCPUsBack(kProgramAddress, {kOpMovAlImm8, 0x22, kOpRet});
   RunAt(kProgramAddress);
   EXPECT_EQ(cpu_.registers[Y_CPU_AX] & 0xFF, 0x11);
 }
 
-// A host about to run 10% slower than it asked to should be told why.
+// A host about to run slower than it asked to should be told why.
 TEST_F(DecodeCacheTest, ABadCountIsLogged) {
   YLoggerConfig logger_config = {};
   logger_config.context = this;
@@ -429,6 +486,7 @@ TEST_F(DecodeCacheTest, ABadCountIsLogged) {
   cpu_ = YCPUState{};
   cpu_.config.logger = &logger;
   cpu_.config.decode_cache = cache_;
+  cpu_.config.decode_cache_index = cache_index_;
   cpu_.config.decode_cache_num_entries = kNumCacheEntries - 1;
   YCPUInit(&cpu_);
 
@@ -439,7 +497,7 @@ TEST_F(DecodeCacheTest, ABadCountIsLogged) {
 // A loop is what the cache is for.
 TEST_F(DecodeCacheTest, ALoopRunsTheSameWayEveryTimeRound) {
   // INC BX; JMP -3
-  Write(kProgramAddress, {kOpIncBx, 0xEB, 0xFD});
+  Write(kProgramAddress, {kOpIncBx, kOpJmpRel8, 0xFD});
   cpu_.registers[Y_CPU_IP] = kProgramAddress;
   for (int i = 0; i < 16; ++i) {
     ASSERT_EQ(YCPUTick(&cpu_, 0), Y_CPU_TICK_EXECUTED);
@@ -447,6 +505,338 @@ TEST_F(DecodeCacheTest, ALoopRunsTheSameWayEveryTimeRound) {
     ASSERT_EQ(cpu_.registers[Y_CPU_IP], kProgramAddress);
     ASSERT_EQ(cpu_.registers[Y_CPU_BX], i + 1);
   }
+}
+
+// A block stops after a control transfer instruction, so bytes after it are not
+// decoded into the same block.
+TEST_F(DecodeCacheTest, ABlockEndsAfterAControlTransfer) {
+  // JE +0 (not taken when ZF=0), followed by MOV AL, 0x11; RET.
+  Write(kProgramAddress, {kOpJeRel8, 0x00, kOpMovAlImm8, 0x11, kOpRet});
+  YCPUSetFlag(&cpu_, Y_CPU_ZF, false);
+  RunAt(kProgramAddress);
+  // Only the JE was decoded into slot 0; slot 0 must be marked block end.
+  EXPECT_EQ(cpu_.decode_cache_head, 1u);
+  EXPECT_TRUE(cache_[0].is_block_end);
+
+  // Because MOV AL, 0x11 was not decoded ahead past JE, poking it must be seen.
+  PokeBehindTheCPUsBack(kProgramAddress + 2, {kOpMovAlImm8, 0x22, kOpRet});
+  RunAt(kProgramAddress + 2);
+  EXPECT_EQ(cpu_.registers[Y_CPU_AX] & 0xFF, 0x22);
+}
+
+// POP CS and MOV CS, r/m16 modify CS, so both must end a block.
+TEST_F(DecodeCacheTest, InstructionsModifyingCSEndABlock) {
+  // Push segment 0 so POP CS leaves CS=0.
+  const uint16_t sp = 0xFFFC;
+  cpu_.registers[Y_CPU_SP] = sp;
+  Write(sp, {0x00, 0x00});
+  Write(kProgramAddress, {kOpPopCs, kOpMovAlImm8, 0x11, kOpRet});
+  RunAt(kProgramAddress);
+  EXPECT_EQ(cpu_.decode_cache_head, 1u);
+  EXPECT_TRUE(cache_[0].is_block_end);
+
+  // MOV CS, AX (8E C8: mod=3, reg=1 (CS), rm=0 (AX)), followed by MOV AL, 0x33.
+  cpu_.registers[Y_CPU_AX] = 0;
+  const uint32_t mov_cs_addr = kProgramAddress + 0x20;
+  Write(mov_cs_addr, {kOpMovSregRm16, 0xC8, kOpMovAlImm8, 0x33, kOpRet});
+  const uint16_t head_before = cpu_.decode_cache_head;
+  RunAt(mov_cs_addr);
+  EXPECT_EQ(cpu_.decode_cache_head, head_before + 1);
+  EXPECT_TRUE(cache_[head_before].is_block_end);
+
+  // Group 5 indirect JMP AX (FF E0: mod=3, reg=4, rm=0).
+  const uint32_t jmp_ax_addr = kProgramAddress + 0x40;
+  cpu_.registers[Y_CPU_AX] = jmp_ax_addr + 2;
+  Write(jmp_ax_addr, {kOpGroup5, 0xE0, kOpMovAlImm8, 0x44, kOpRet});
+  const uint16_t head_before_jmp = cpu_.decode_cache_head;
+  RunAt(jmp_ax_addr);
+  EXPECT_EQ(cpu_.decode_cache_head, head_before_jmp + 1);
+  EXPECT_TRUE(cache_[head_before_jmp].is_block_end);
+}
+
+// A block stops before an instruction that would cross a code page boundary,
+// while an instruction ending right at the page boundary is kept and ends it.
+TEST_F(DecodeCacheTest, ABlockEndsAtACodePageBoundary) {
+  // Two 1-byte NOPs ending at byte 511, then a 2-byte MOV AL, 0x11 straddling
+  // 511..512.
+  const uint32_t start = Y_CPU_CODE_PAGE_SIZE - 3;
+  Write(start, {kOpNop, kOpNop, kOpMovAlImm8, 0x11, kOpRet});
+  RunAt(start);
+  // Only the two NOPs fit inside page 0; the straddling MOV AL must not be in
+  // the block.
+  EXPECT_EQ(cpu_.decode_cache_head, 2u);
+  EXPECT_FALSE(cache_[0].is_block_end);
+  EXPECT_TRUE(cache_[1].is_block_end);
+
+  // Now place an instruction ending exactly at byte 512 (offset 510..511).
+  YCPUInvalidateDecodeCache(&cpu_);
+  Write(
+      Y_CPU_CODE_PAGE_SIZE - 3,
+      {kOpNop, kOpMovAlImm8, 0x11, kOpMovBlImm8, 0x22, kOpRet});
+  RunAt(Y_CPU_CODE_PAGE_SIZE - 3);
+  EXPECT_EQ(cpu_.decode_cache_head, 2u);
+  EXPECT_FALSE(cache_[0].is_block_end);
+  EXPECT_TRUE(cache_[1].is_block_end);
+  // The MOV BL on the next page was not cached, so poking it is observed.
+  PokeBehindTheCPUsBack(Y_CPU_CODE_PAGE_SIZE, {kOpMovBlImm8, 0x99, kOpRet});
+  RunAt(Y_CPU_CODE_PAGE_SIZE);
+  EXPECT_EQ(cpu_.registers[Y_CPU_BX] & 0xFF, 0x99);
+}
+
+// A block stops before an instruction wrapping the 64KB segment, while a
+// 1-byte instruction at 0xFFFF is kept and ends the block.
+TEST_F(DecodeCacheTest, ABlockEndsAtASegmentBoundary) {
+  cpu_.registers[Y_CPU_CS] = 0x1000;
+  // 0xFFFE: NOP; 0xFFFF: NOP (ends right at 0x10000); 0x0000: MOV AL, 0x11.
+  Write(0x1FFFE, {kOpNop, kOpNop});
+  Write(0x10000, {kOpMovAlImm8, 0x11, kOpRet});
+  RunAt(0xFFFE);
+  EXPECT_EQ(cpu_.decode_cache_head, 2u);
+  EXPECT_FALSE(cache_[0].is_block_end);
+  EXPECT_TRUE(cache_[1].is_block_end);
+
+  // Poking 0x10000 must be seen because the block did not wrap past 0xFFFF.
+  PokeBehindTheCPUsBack(0x10000, {kOpMovAlImm8, 0x22, kOpRet});
+  RunAt(0x0000);
+  EXPECT_EQ(cpu_.registers[Y_CPU_AX] & 0xFF, 0x22);
+}
+
+// A straight-line block is capped at Y_CPU_DECODE_CACHE_MAX_BLOCK_LENGTH
+// instructions.
+TEST_F(DecodeCacheTest, ABlockEndsAtMaximumLength) {
+  constexpr uint32_t kTotal = Y_CPU_DECODE_CACHE_MAX_BLOCK_LENGTH + 4;
+  std::vector<uint8_t> code(kTotal + 1, kOpIncAx);
+  code[kTotal] = kOpRet;
+  Write(kProgramAddress, code);
+
+  RunAt(kProgramAddress);
+  EXPECT_EQ(cpu_.decode_cache_head, Y_CPU_DECODE_CACHE_MAX_BLOCK_LENGTH);
+  EXPECT_TRUE(cache_[Y_CPU_DECODE_CACHE_MAX_BLOCK_LENGTH - 1].is_block_end);
+  EXPECT_FALSE(cache_[0].is_block_end);
+
+  // The instruction right after the max-length block was not decoded yet, so
+  // poking it must take effect.
+  const uint16_t after_block =
+      kProgramAddress + Y_CPU_DECODE_CACHE_MAX_BLOCK_LENGTH;
+  PokeBehindTheCPUsBack(after_block, {kOpMovAlImm8, 0x55, kOpRet});
+  RunAt(after_block);
+  EXPECT_EQ(cpu_.registers[Y_CPU_AX] & 0xFF, 0x55);
+}
+
+// Within a run, straight-line execution falls through to the next slot in the
+// pool without re-decoding or consulting the index.
+TEST_F(DecodeCacheTest, StraightLineExecutionFallsThroughToNextSlot) {
+  // MOV AL, 0x11; MOV BL, 0x22; MOV CL, 0x33; HLT; RET (RET ends the block).
+  Write(
+      kProgramAddress, {kOpMovAlImm8, 0x11, kOpMovBlImm8, 0x22, kOpMovClImm8,
+                        0x33, kOpHlt, kOpRet});
+  // Decode the whole block by running just the first instruction.
+  RunAt(kProgramAddress);
+  ASSERT_EQ(cpu_.decode_cache_head, 5u);
+
+  // Poke memory behind the CPU's back AND clear the index entries for slots
+  // 1..3 so that executing them in one tick proves fall-through used the pool
+  // directly rather than the index or memory.
+  PokeBehindTheCPUsBack(
+      kProgramAddress, {kOpMovAlImm8, 0x99, kOpMovBlImm8, 0x88, kOpMovClImm8,
+                        0x77, kOpHlt, kOpRet});
+  for (uint32_t i = 0; i < kNumCacheIndexEntries; ++i) {
+    if (cache_index_[i] != 0 &&
+        cache_index_[i] != Y_CPU_DECODE_CACHE_EMPTY_INDEX) {
+      cache_index_[i] = Y_CPU_DECODE_CACHE_EMPTY_INDEX;
+    }
+  }
+
+  cpu_.registers[Y_CPU_AX] = 0;
+  cpu_.registers[Y_CPU_BX] = 0;
+  cpu_.registers[Y_CPU_CX] = 0;
+  cpu_.registers[Y_CPU_IP] = kProgramAddress;
+  ASSERT_EQ(YCPUTick(&cpu_, UINT16_MAX), Y_CPU_TICK_EXECUTED);
+  EXPECT_EQ(cpu_.registers[Y_CPU_AX] & 0xFF, 0x11);
+  EXPECT_EQ(cpu_.registers[Y_CPU_BX] & 0xFF, 0x22);
+  EXPECT_EQ(cpu_.registers[Y_CPU_CX] & 0xFF, 0x33);
+  EXPECT_TRUE(cpu_.is_halted);
+}
+
+// Every instruction in a block is indexed, so a jump into the middle of a live
+// block reuses it from that instruction onwards without re-decoding.
+TEST_F(DecodeCacheTest, JumpingIntoTheMiddleOfABlockReusesIt) {
+  // MOV AL, 0x11 (2B); MOV BL, 0x22 (2B); MOV CL, 0x33 (2B); HLT (1B); RET (1B)
+  Write(
+      kProgramAddress, {kOpMovAlImm8, 0x11, kOpMovBlImm8, 0x22, kOpMovClImm8,
+                        0x33, kOpHlt, kOpRet});
+  RunAt(kProgramAddress);
+  const uint16_t head_after_first = cpu_.decode_cache_head;
+  ASSERT_EQ(head_after_first, 5u);
+
+  // Overwrite memory behind the CPU's back, then jump straight to MOV BL.
+  PokeBehindTheCPUsBack(
+      kProgramAddress + 2,
+      {kOpMovBlImm8, 0x99, kOpMovClImm8, 0x88, kOpHlt, kOpRet});
+  cpu_.registers[Y_CPU_BX] = 0;
+  cpu_.registers[Y_CPU_CX] = 0;
+  cpu_.registers[Y_CPU_IP] = kProgramAddress + 2;
+  ASSERT_EQ(YCPUTick(&cpu_, UINT16_MAX), Y_CPU_TICK_EXECUTED);
+
+  // Must have reused slots 1..3 without allocating any new pool slots.
+  EXPECT_EQ(cpu_.decode_cache_head, head_after_first);
+  EXPECT_EQ(cpu_.registers[Y_CPU_BX] & 0xFF, 0x22);
+  EXPECT_EQ(cpu_.registers[Y_CPU_CX] & 0xFF, 0x33);
+  EXPECT_TRUE(cpu_.is_halted);
+}
+
+// After a page generation wrap drops a page's slots to generation 0, a stale
+// index entry still pointing at one of those slots must not false-hit on the
+// next fetch even while code_page_generation[page] is still 0.
+TEST_F(
+    DecodeCacheTest,
+    APageWrapInvalidatedSlotDoesNotMatchWhileGenerationIsZero) {
+  Write(kProgramAddress, {kOpMovAlImm8, 0x11, kOpRet});
+  RunAt(kProgramAddress);
+
+  // Wrap generation back to 0 without executing anything else on the page.
+  for (int i = 0; i < 255; ++i) {
+    YCPUNotifyMemoryWrite(&cpu_, kProgramAddress);
+  }
+  ASSERT_EQ(
+      cpu_.code_page_generation[kProgramAddress >> Y_CPU_CODE_PAGE_SHIFT], 0u);
+
+  PokeBehindTheCPUsBack(kProgramAddress, {kOpMovAlImm8, 0x44, kOpRet});
+  RunAt(kProgramAddress);
+  EXPECT_EQ(cpu_.registers[Y_CPU_AX] & 0xFF, 0x44);
+}
+
+// Ring eviction overwrites the oldest slots so stale index entries pointing to
+// those slots no longer match their old addresses, while leaving untouched tail
+// slots of a partially overwritten block live and usable.
+TEST_F(DecodeCacheTest, RingEvictionInvalidatesEvictedSlots) {
+  Init(cache_, cache_index_, 4);
+  // Block A at 0x100: MOV AL, 0x11; MOV BL, 0x22; RET -> slots 0, 1, 2.
+  Write(kProgramAddress, {kOpMovAlImm8, 0x11, kOpMovBlImm8, 0x22, kOpRet});
+  RunAt(kProgramAddress);
+  ASSERT_EQ(cpu_.decode_cache_head, 3u);
+
+  // Block B at 0x110: RET -> slot 3, wraps head to 0.
+  Write(kProgramAddress + 0x10, {kOpRet});
+  RunAt(kProgramAddress + 0x10);
+  ASSERT_EQ(cpu_.decode_cache_head, 0u);
+
+  // Block C at 0x120: MOV CL, 0x33; RET -> overwrites slots 0 and 1 (evicting
+  // MOV AL and MOV BL), leaving slot 2 (RET at 0x104) intact.
+  Write(kProgramAddress + 0x20, {kOpMovClImm8, 0x33, kOpRet});
+  RunAt(kProgramAddress + 0x20);
+  ASSERT_EQ(cpu_.decode_cache_head, 2u);
+
+  // Evicted MOV AL at 0x100 must re-decode the new poked bytes.
+  PokeBehindTheCPUsBack(kProgramAddress, {kOpMovAlImm8, 0x77, kOpRet});
+  RunAt(kProgramAddress);
+  EXPECT_EQ(cpu_.registers[Y_CPU_AX] & 0xFF, 0x77);
+}
+
+// When more than 4 live instructions hash to the same 4-way set, the least
+// recently used way is evicted from the index while the other 4 stay hit.
+TEST_F(DecodeCacheTest, AnIndexSetFillingUpEvictsLeastRecentlyUsed) {
+  // Collect 5 addresses that map to the same index set, spaced 4 bytes apart
+  // (each holding a 3-byte MOV AL, imm8; RET block).
+  std::vector<uint32_t> addrs;
+  const uint32_t target_set = IndexSetOffset(kProgramAddress);
+  for (uint32_t a = kProgramAddress; addrs.size() < 5; a += 4) {
+    if (IndexSetOffset(a) == target_set) {
+      addrs.push_back(a);
+    }
+  }
+  ASSERT_EQ(addrs.size(), 5u);
+
+  for (size_t i = 0; i < addrs.size(); ++i) {
+    Write(addrs[i], {kOpMovAlImm8, static_cast<uint8_t>(0x10 + i), kOpRet});
+  }
+
+  // Fill all 4 ways of the set with addrs[0..3].
+  for (size_t i = 0; i < 4; ++i) {
+    RunAt(addrs[i]);
+  }
+  // Touch addrs[0] so it becomes most recently used, leaving addrs[1] as LRU.
+  RunAt(addrs[0]);
+  // Insert addrs[4]: must evict addrs[1] from the set, not addrs[0].
+  RunAt(addrs[4]);
+
+  // Poke both addrs[0] and addrs[1] behind the CPU's back.
+  PokeBehindTheCPUsBack(addrs[0], {kOpMovAlImm8, 0xAA, kOpRet});
+  PokeBehindTheCPUsBack(addrs[1], {kOpMovAlImm8, 0xBB, kOpRet});
+
+  // addrs[0] is still in the index (returns old 0x10); addrs[1] was evicted
+  // from the index and re-decodes (returns new 0xBB).
+  RunAt(addrs[0]);
+  EXPECT_EQ(cpu_.registers[Y_CPU_AX] & 0xFF, 0x10);
+  RunAt(addrs[1]);
+  EXPECT_EQ(cpu_.registers[Y_CPU_AX] & 0xFF, 0xBB);
+}
+
+// If speculative decode-ahead hits an instruction with too many prefixes, the
+// first instruction still succeeds and ends the block cleanly.
+TEST_F(DecodeCacheTest, ADecodeAheadFailureEndsTheBlockWithoutFailingTheTick) {
+  std::vector<uint8_t> code(2 + Y_CPU_MAX_PREFIX_BYTES + 2, Y_CPU_PREFIX_ES);
+  code[0] = kOpMovAlImm8;
+  code[1] = 0x42;
+  code.back() = kOpNop;
+  Write(kProgramAddress, code);
+
+  RunAt(kProgramAddress);
+  EXPECT_EQ(cpu_.registers[Y_CPU_AX] & 0xFF, 0x42);
+  EXPECT_EQ(cpu_.decode_cache_head, 1u);
+  EXPECT_TRUE(cache_[0].is_block_end);
+
+  // Stepping onto the invalid instruction itself still reports failure.
+  cpu_.registers[Y_CPU_IP] = kProgramAddress + 2;
+  EXPECT_EQ(YCPUTick(&cpu_, 0), Y_CPU_TICK_INVALID);
+}
+
+// Even when CS is not aligned to a code page boundary (so CS:0xFFFF sits in the
+// middle of a page), an instruction wrapping IP past 0xFFFF must not be cached.
+TEST_F(DecodeCacheTest, AnInstructionWrappingAnUnalignedSegmentIsNotCached) {
+  cpu_.registers[Y_CPU_CS] = 0x0001;
+  // Linear address 0x0001:0xFFFF = 0x1000F (mid-page); wraps to 0x0001:0x0000 =
+  // 0x00010.
+  memory_[0x1000F] = kOpMovAlImm8;
+  memory_[0x00010] = 0x11;
+  RunAt(0xFFFF);
+  EXPECT_EQ(cpu_.registers[Y_CPU_AX] & 0xFF, 0x11);
+
+  memory_[0x00010] = 0x22;
+  RunAt(0xFFFF);
+  EXPECT_EQ(cpu_.registers[Y_CPU_AX] & 0xFF, 0x22);
+}
+
+// Disowning a pool slot before decoding writes
+// Y_CPU_DECODE_CACHE_INVALID_ADDRESS so that if the new decode fails, a stale
+// index entry for the slot's previous occupant cannot false-match even if that
+// page's generation later returns to 0.
+TEST_F(
+    DecodeCacheTest,
+    AFailedDecodeDoesNotLeaveAnOldAddressMatchableAtGenerationZero) {
+  Init(cache_, cache_index_, 2);
+  // Fill slot 0 (MOV AL, 0x11) and slot 1 (RET); head wraps back to slot 0.
+  Write(kProgramAddress, {kOpMovAlImm8, 0x11, kOpRet});
+  RunAt(kProgramAddress);
+  ASSERT_EQ(cpu_.decode_cache_head, 0u);
+  // Promote slot 0 (kProgramAddress) back to way 0 of the set.
+  RunAt(kProgramAddress);
+
+  // Trigger a failing decode at another address that reuses slot 0.
+  const uint16_t bad_addr = kProgramAddress + Y_CPU_CODE_PAGE_SIZE;
+  std::vector<uint8_t> bad(Y_CPU_MAX_PREFIX_BYTES + 2, Y_CPU_PREFIX_ES);
+  bad.back() = kOpIncAx;
+  Write(bad_addr, bad);
+  cpu_.registers[Y_CPU_IP] = bad_addr;
+  ASSERT_EQ(YCPUTick(&cpu_, 0), Y_CPU_TICK_INVALID);
+
+  // Force the original page's generation back to 0 without invalidating slot 0
+  // (e.g. if slot 0 still held kProgramAddress with generation == 0, the stale
+  // index entry for kProgramAddress would match generation 0 == 0).
+  cpu_.code_page_generation[kProgramAddress >> Y_CPU_CODE_PAGE_SHIFT] = 0;
+  PokeBehindTheCPUsBack(kProgramAddress, {kOpMovAlImm8, 0x55, kOpRet});
+  RunAt(kProgramAddress);
+  EXPECT_EQ(cpu_.registers[Y_CPU_AX] & 0xFF, 0x55);
 }
 
 }  // namespace
