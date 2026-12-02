@@ -70,10 +70,12 @@ CMake. Native and Emscripten output go to `build-native` and
 - **Builds require Node.js ≥ 22.18.** Core CMake targets run the TypeScript
   generators (`core/tools/generate-header-bundle.ts` and
   `core/tools/generate-rom-data-files.ts`) directly via Node's default native
-  type-stripping, with no `package.json` or build step. Note that
-  `source emsdk_env.sh` puts emsdk's bundled `node` first on `PATH`; if that
-  copy is older than 22.18, put a newer `node` ahead of it when building
-  Emscripten locally (CI runs `actions/setup-node` after `setup-emsdk`).
+  type-stripping, with no `package.json` or build step. Node strips types
+  without checking them; `tools/run-typescript-type-check.sh` is what checks
+  them. Note that `source emsdk_env.sh` puts emsdk's bundled `node` first on
+  `PATH`; if that copy is older than 22.18, put a newer `node` ahead of it when
+  building Emscripten locally (CI runs `actions/setup-node` after
+  `setup-emsdk`).
 - **The scripts run on Linux and macOS.** Shell scripts keep to bash 3.2,
   which is macOS's `/bin/bash`: no `mapfile`, no `${var^^}`. Processors are
   counted with `getconf _NPROCESSORS_ONLN`, since macOS has no `nproc`. The
@@ -130,6 +132,14 @@ build-native/core/tests/cpu/cpu_hardware_tests --gtest_filter='*Opcode8D*'
   values and macros - reading a clang JSON AST dump and `clang -E -dM`, and
   recovering owners from the bundle's `#line` directives. It needs `clang`
   whatever `CC` is, and fails rather than skips without it.
+- **`tools/run-typescript-type-check.sh`** type-checks every tracked `.ts` file
+  (`git ls-files '*.ts'`) under strict, erasable-ESM `tsc --noEmit` flags.
+  Because Node's native type-stripping erases annotations without validating
+  them, this is what catches type errors in `run-tests.sh` and CI. It installs
+  pinned versions of `typescript` and `@types/node` into the gitignored
+  `.cache/typescript` directory (cached in CI), keeping `package.json` and
+  `tsconfig.json` out of the repository, and fails rather than skips if the
+  install fails.
 
 ### Debugging the WASM build
 

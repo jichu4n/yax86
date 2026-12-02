@@ -31,6 +31,11 @@ jobs:
           key: 8088-tests-${{ hashFiles('tools/download-cpu-hardware-tests.sh', 'tools/cpu-hardware-tests-opcodes.txt') }}
           restore-keys: |
             8088-tests-
+      - name: Cache TypeScript compiler
+        uses: actions/cache@v6
+        with:
+          path: .cache/typescript
+          key: typescript-${{ hashFiles('tools/run-typescript-type-check.sh') }}
       - name: Cache Emscripten
         uses: actions/cache@v6
         with:
