@@ -144,7 +144,8 @@ static void FloppyWriteByte(
   (void)value;
 }
 
-static void StartMachine(Font4x9 font) {
+// Returns false, having logged why, if the machine could not be brought up.
+static bool StartMachine(Font4x9 font) {
   YPlatformConfig* config = &g_platform.config;
   config->logger_config = &g_machine_log_config;
   config->direct_memory_size = kGuestRAMSize;
@@ -158,11 +159,12 @@ static void StartMachine(Font4x9 font) {
   };
   if (!YPlatformInit(&g_platform)) {
     RUNTIME_ERROR("machine_init_failed");
-    return;
+    return false;
   }
   g_platform.fdc.config.read_image_byte = FloppyReadByte;
   g_platform.fdc.config.write_image_byte = FloppyWriteByte;
   YFDCInsertDisk(&g_platform.fdc, 0, &YFDCFormat360KB);
+  return true;
 }
 
 static void SendScancodes(KeymapOutput out) {
@@ -356,7 +358,9 @@ static void SendStatus(void) {
   }
   // The layer keys and modifiers held, which a T-Deck has no lights for.
   const KeymapHeld held = KeymapGetHeld();
-  column = 40;
+  // Columns 30 to 60, and the locks 63 to 79, so neither runs into the
+  // other or off the row with everything showing.
+  column = 30;
   column = (uint8_t)(PutText(row, column, " Sym ", held.is_sym ? kAttrHeld : kAttrDim) + 1);
   column = (uint8_t)(PutText(row, column, " Fn ", held.is_fn ? kAttrHeld : kAttrDim) + 1);
   column = (uint8_t)(PutText(row, column, " Ctrl ", held.is_ctrl ? kAttrHeld : kAttrDim) + 1);
@@ -365,7 +369,7 @@ static void SendStatus(void) {
   // The guest's locks, shown only while on.
   const uint8_t flags =
       YPlatformReadMemoryByte(&g_platform, kBIOSKeyboardFlags);
-  column = 70;
+  column = 63;
   if (flags & kFlagCapsLock) {
     column = (uint8_t)(PutText(row, column, "CAPS", kAttrBright) + 1);
   }
@@ -585,7 +589,10 @@ static void TakeCommands(void) {
 // ============================================================================
 
 static void EmulatorTask(void* argument) {
-  StartMachine((Font4x9)(uintptr_t)argument);
+  if (!StartMachine((Font4x9)(uintptr_t)argument)) {
+    // Nothing to run. The display and console carry on, so the log says why.
+    vTaskDelete(NULL);
+  }
   g_clock.start_us = esp_timer_get_time();
   g_clock.anchor_us = g_clock.start_us;
   g_last_key_us = g_clock.start_us;

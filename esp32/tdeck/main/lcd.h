@@ -10,9 +10,10 @@ enum {
   kLcdHeight = 240,
 };
 
-// Bring the panel up, cleared to black, with its backlight on. The board's
-// power and the other chip selects must already be set.
-void LcdInit(void);
+// Bring the panel up, cleared to the given frame - kLcdWidth by kLcdHeight,
+// black at startup - with its backlight on. The board's power and the other
+// chip selects must already be set.
+void LcdInit(const uint16_t* frame);
 
 // Send rows [first_row, end_row) of a frame buffer kLcdWidth pixels wide,
 // RGB565 high byte first, and wait until they are on the panel, so the rows

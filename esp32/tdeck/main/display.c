@@ -59,6 +59,8 @@ static uint16_t g_palette[kNumCGAColors];
 // The display task's own while it renders a frame: whether the region being
 // rendered is a graphics mode's, and the rows written to.
 static bool g_is_region_graphics;
+// How many rows the last frame drawn took: 225 for text, 200 for graphics.
+static uint16_t g_frame_height;
 static uint16_t g_dirty_first_row;
 static uint16_t g_dirty_end_row;
 
@@ -131,8 +133,27 @@ static void SendDirtyRows(void) {
   g_dirty_end_row = 0;
 }
 
+// Clear the rows below a frame shorter than the last, which it would leave
+// as they were: going from text, 225 rows, to graphics, 200, the core redraws
+// the 200 and nothing else.
+static void ClearBelowFrame(void) {
+  const uint16_t height = YVideoGetFrameSize(&g_frame).height;
+  const uint16_t end =
+      (uint16_t)(height < kStatusSeparatorY ? height : kStatusSeparatorY);
+  if (end < g_frame_height) {
+    for (uint16_t y = end; y < g_frame_height; ++y) {
+      for (uint16_t x = 0; x < kLcdWidth; ++x) {
+        g_frame_buffer[y][x] = 0;
+      }
+    }
+    MarkDirty(end, g_frame_height);
+  }
+  g_frame_height = end;
+}
+
 static void DrawFrame(void) {
   const int64_t start_us = esp_timer_get_time();
+  ClearBelowFrame();
   YVideoRender(&g_frame);
   const int64_t render_us = esp_timer_get_time() - start_us;
   taskENTER_CRITICAL(&g_stats_lock);
@@ -257,7 +278,8 @@ void DisplayStart(Font4x9 font) {
     const YVideoRGB rgb = YVideoDefaultConfig.cga_palette[i];
     g_palette[i] = LcdColor(rgb.r, rgb.g, rgb.b);
   }
-  LcdInit();
+  // The frame buffer is zeros, black, until the first frame.
+  LcdInit(&g_frame_buffer[0][0]);
   for (uint16_t x = 0; x < kLcdWidth; ++x) {
     g_frame_buffer[kStatusSeparatorY][x] = g_palette[kStatusSeparatorColor];
   }

@@ -96,12 +96,25 @@ export async function listBoards(): Promise<Esp32Board[]> {
   } catch {
     return [];
   }
-  return names
-    .filter((name) => name.startsWith('usb-Espressif_USB_JTAG'))
-    .map((name) => ({
+  const boards: Esp32Board[] = [];
+  for (const name of names) {
+    if (!name.startsWith('usb-Espressif_USB_JTAG')) {
+      continue;
+    }
+    // A board re-enumerating after a flash or reset can go between the
+    // listing and this, which is no board yet rather than an error.
+    let port: string;
+    try {
+      port = fsSync.realpathSync(path.join(dir, name));
+    } catch {
+      continue;
+    }
+    boards.push({
       serial: name.match(/_([0-9A-F:]+)-if\d+$/i)?.[1] ?? null,
-      port: fsSync.realpathSync(path.join(dir, name)),
-    }));
+      port,
+    });
+  }
+  return boards;
 }
 
 // The port of the one board attached, or of the one whose serial is given.

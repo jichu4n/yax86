@@ -51,15 +51,21 @@ export IDF_PATH=~/esp/esp-idf-v6.1.1
   costs nothing on the boot.
 - **Internal RAM is tight**: the 150KB frame buffer, the machine and the
   render copy did not fit beside IRAM until the render copy's video memory
-  moved to the PSRAM and the emulator's stack to 8KB. The report's `system`
-  group has the internal heap and stack left.
+  moved to the PSRAM and the emulator's stack to 8KB. The panel is cleared at
+  startup from the frame buffer, not a buffer of its own: a static one for
+  that alone held 25KB for good. The report's `system` group has the
+  internal heap, 93KB free, and stack left.
 
 ## The display
 
 - **The guest's screen is rendered into a frame buffer in RAM, and the rows
   that changed are sent to the panel** by SPI DMA at 40MHz, in 40-row
   transfers. Text is 320x225 in the 4x9 font; a graphics mode's 640x200 is
-  drawn 320x200, two pixels to one, a pair blended.
+  drawn 320x200, two pixels to one, a pair blended. **A frame shorter than
+  the last has the rows below it cleared**: the core redraws a new mode's
+  whole frame and nothing past it, so going from text to graphics left the
+  last 25 rows of text standing. Checked with DEBUG setting mode 4 over a
+  full text screen.
 - **The panel cannot be read back** - its ID command answers `FF` - so a
   screenshot is the frame buffer, 320x240, sent in the PicoCalc's
   `rgb565_runs`: what was drawn, which a fault on the way to the panel would
@@ -104,6 +110,10 @@ export IDF_PATH=~/esp/esp-idf-v6.1.1
   types `$`; Sym types the symbols printed on the keys; Sym and Shift the
   PC's other symbols. A symbol goes as the PC key that types it, with Shift
   pressed or let go around it; a held key repeats from 500ms, ten a second.
+  **A repeat taps its PC key afresh**, working Shift out each time, rather
+  than replaying what the press sent: replayed, a Sym+Shift symbol whose
+  Shift came up while it repeated pressed Shift again with nothing to let it
+  go.
 - **A key from a host goes through the same keymap**: `key` names a PC key,
   a character or a T-Deck key, and the board queues the physical keys that
   type it, taken one a batch when the keyboard has none.

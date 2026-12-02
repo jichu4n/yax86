@@ -39,7 +39,7 @@ static void SendBand(
   esp_lcd_panel_draw_bitmap(g_panel, 0, first_row, kLcdWidth, end_row, pixels);
 }
 
-void LcdInit(void) {
+void LcdInit(const uint16_t* frame) {
   g_done = xSemaphoreCreateCountingStatic(
       kLcdQueueDepth * 8, 0, &g_done_storage);
   const spi_bus_config_t bus = {
@@ -78,11 +78,9 @@ void LcdInit(void) {
   esp_lcd_panel_mirror(g_panel, true, false);
   esp_lcd_panel_invert_color(g_panel, true);
 
-  static uint16_t black[kLcdWidth * kLcdBandRows];
-  for (uint16_t row = 0; row < kLcdHeight; row += kLcdBandRows) {
-    SendBand(black, row, row + kLcdBandRows);
-    xSemaphoreTake(g_done, portMAX_DELAY);
-  }
+  // From the caller's frame rather than a buffer of its own: internal RAM is
+  // too short to hold one for a single clear.
+  LcdDrawRows(frame, 0, kLcdHeight);
   esp_lcd_panel_disp_on_off(g_panel, true);
   gpio_set_direction(kBoardLcdBacklightPin, GPIO_MODE_OUTPUT);
   gpio_set_level(kBoardLcdBacklightPin, 1);

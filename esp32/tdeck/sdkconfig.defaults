@@ -22,8 +22,8 @@ CONFIG_ESP32S3_INSTRUCTION_CACHE_32KB=y
 CONFIG_ESP32S3_DATA_CACHE_64KB=y
 CONFIG_ESP32S3_DATA_CACHE_LINE_64B=y
 
-# -O2 for ESP-IDF's components; CMakeLists.txt appends the level the bench is
-# built at to every component after it.
+# -O2 for ESP-IDF's components; CMakeLists.txt appends the level the runtime
+# is built at to every component after it.
 CONFIG_COMPILER_OPTIMIZATION_PERF=y
 
 # The console is the S3's own USB Serial/JTAG, not TinyUSB: esptool resets the
@@ -35,7 +35,7 @@ CONFIG_ESP_CONSOLE_USB_SERIAL_JTAG=y
 # which the task watchdog would report or turn into a reset.
 CONFIG_ESP_TASK_WDT_INIT=n
 
-# Only the harness's own lines on the console, which run.ts reads.
+# Only the runtime's own lines on the console, which debug.ts reads.
 CONFIG_BOOTLOADER_LOG_LEVEL_WARN=y
 CONFIG_LOG_DEFAULT_LEVEL_WARN=y
 

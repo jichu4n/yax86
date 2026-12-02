@@ -116,10 +116,13 @@ static bool g_is_held[kKeyNumKeys];
 static uint8_t g_held_scancode[kKeyNumKeys];
 // Whether a key was pressed while $ was held, which keeps it from typing $.
 static bool g_was_fn_used;
-// The held key's repeat.
+// The held key's repeat. A key holding a PC key down repeats its make code;
+// one that taps a PC key taps it again, with Shift worked out afresh each
+// time, since the T-Deck's Shift may have come up since.
 static uint8_t g_repeat_key = kKeyNumKeys;
-static KeymapOutput g_repeat;
 static uint32_t g_repeat_due_ms;
+// The PC key the last Tap() tapped, which a tapping key repeats.
+static CharKey g_last_tap;
 
 static void Emit(KeymapOutput* out, uint8_t scancode) {
   if (out->num_scancodes < kKeymapMaxScancodes) {
@@ -139,6 +142,7 @@ static bool IsScancodeHeld(uint8_t scancode) {
 // A PC key pressed and released, with the PC's Shift as needs_shift says:
 // pressed around it if it is not held, let go around it if it is.
 static void Tap(KeymapOutput* out, uint8_t scancode, bool needs_shift) {
+  g_last_tap = (CharKey){.scancode = scancode, .needs_shift = needs_shift};
   const bool is_left = IsScancodeHeld(kScanLeftShift);
   const bool is_right = IsScancodeHeld(kScanRightShift);
   if (needs_shift && !is_left && !is_right) {
@@ -224,13 +228,20 @@ static bool Press(KeymapOutput* out, uint8_t key) {
       case kKeyEnter:
         Tap(out, kScanInsert, false);
         return true;
-      case kKeyB:
-        // Ctrl-Break: Ctrl and Scroll Lock, which a PC/XT names Break.
-        Emit(out, kScanCtrl);
+      case kKeyB: {
+        // Ctrl-Break: Ctrl and Scroll Lock, which a PC/XT names Break. A Ctrl
+        // already held is left held.
+        const bool is_ctrl = IsScancodeHeld(kScanCtrl);
+        if (!is_ctrl) {
+          Emit(out, kScanCtrl);
+        }
         Emit(out, kScanScrollLock);
         Emit(out, kScanScrollLock | kScanBreakBit);
-        Emit(out, kScanCtrl | kScanBreakBit);
+        if (!is_ctrl) {
+          Emit(out, kScanCtrl | kScanBreakBit);
+        }
         return false;
+      }
     }
     if (matrix->fn_scancode != 0) {
       Hold(out, key, matrix->fn_scancode);
@@ -267,12 +278,10 @@ static void Release(KeymapOutput* out, uint8_t key) {
 
 KeymapOutput KeymapHandleEvent(KeyboardEvent event, uint32_t now_ms) {
   KeymapOutput out = {0};
+  // A trackball step is pressed and released at once and never held, so its
+  // release, like a repeated press or release of any key, does nothing.
   if (event.key >= kKeyNumKeys || event.is_pressed == g_is_held[event.key]) {
-    // A trackball step is pressed and released at once, and is never held.
-    if (!(event.key >= kKeyTrackballUp && event.key < kKeyTrackballClick &&
-          event.is_pressed)) {
-      return out;
-    }
+    return out;
   }
   if (event.is_pressed) {
     const bool does_repeat = Press(&out, event.key);
@@ -280,7 +289,6 @@ KeymapOutput KeymapHandleEvent(KeyboardEvent event, uint32_t now_ms) {
                            event.key == kKeyTrackballClick;
     if (does_repeat) {
       g_repeat_key = event.key;
-      g_repeat = out;
       g_repeat_due_ms = now_ms + kRepeatDelayMs;
     } else if (g_repeat_key != kKeyNumKeys && out.num_scancodes > 0) {
       g_repeat_key = kKeyNumKeys;
@@ -304,11 +312,10 @@ KeymapOutput KeymapTick(uint32_t now_ms) {
   if ((int32_t)(now_ms - g_repeat_due_ms) >= 0) {
     g_repeat_due_ms = now_ms + kRepeatIntervalMs;
   }
-  // A held PC key repeats as its make code alone; a tap, whole.
   if (g_held_scancode[g_repeat_key] != 0) {
     Emit(&out, g_held_scancode[g_repeat_key]);
   } else {
-    out = g_repeat;
+    Tap(&out, g_last_tap.scancode, g_last_tap.needs_shift);
   }
   return out;
 }
