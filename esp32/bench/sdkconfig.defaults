@@ -1,0 +1,40 @@
+# The LilyGO T-Deck Plus: an ESP32-S3 with 16MB of quad flash and 8MB of octal
+# PSRAM.
+CONFIG_IDF_TARGET="esp32s3"
+CONFIG_ESPTOOLPY_FLASHSIZE_16MB=y
+CONFIG_ESPTOOLPY_FLASHMODE_QIO=y
+CONFIG_ESPTOOLPY_FLASHFREQ_80M=y
+# The floppy alone is 360KB, so more room than the default 1MB app partition.
+CONFIG_PARTITION_TABLE_SINGLE_APP_LARGE=y
+
+CONFIG_ESP_DEFAULT_CPU_FREQ_MHZ_240=y
+
+CONFIG_SPIRAM=y
+CONFIG_SPIRAM_MODE_OCT=y
+CONFIG_SPIRAM_SPEED_80M=y
+# Lets guest RAM be a static array in PSRAM, EXT_RAM_BSS_ATTR, rather than an
+# allocation.
+CONFIG_SPIRAM_ALLOW_BSS_SEG_EXTERNAL_MEMORY=y
+
+# The largest caches and lines the S3 has. The interpreter does not fit in the
+# instruction cache, and guest RAM in PSRAM is read through the data cache.
+CONFIG_ESP32S3_INSTRUCTION_CACHE_32KB=y
+CONFIG_ESP32S3_DATA_CACHE_64KB=y
+CONFIG_ESP32S3_DATA_CACHE_LINE_64B=y
+
+# -O2 for ESP-IDF's components; CMakeLists.txt appends the level the bench is
+# built at to every component after it.
+CONFIG_COMPILER_OPTIMIZATION_PERF=y
+
+# The console is the S3's own USB Serial/JTAG, not TinyUSB: esptool resets the
+# chip into its bootloader through it, so the board is flashed with no button
+# pressed, however the last image left it.
+CONFIG_ESP_CONSOLE_USB_SERIAL_JTAG=y
+
+# The run never yields for seconds at a time, which the task watchdog would
+# report - host I/O in the measured run - or turn into a reset.
+CONFIG_ESP_TASK_WDT_INIT=n
+
+# Only the harness's own lines on the console, which run.ts reads.
+CONFIG_BOOTLOADER_LOG_LEVEL_WARN=y
+CONFIG_LOG_DEFAULT_LEVEL_WARN=y

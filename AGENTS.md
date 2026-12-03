@@ -26,6 +26,8 @@ been opened with Read, so do not count on it arriving by itself.
 | `sdl/` | `sdl/AGENTS.md` | the SDL runtime: pacing to the wall clock, speed presets, disks, video adapters, audio, logs |
 | `pico/bench/` or `pico/common/`, or any measurement on hardware | `pico/bench/AGENTS.md` | the `dos-boot` workload and its invariant, building and running on a board, current figures, timing, overclocking, profiling |
 | `pico/picocalc/` | `pico/picocalc/AGENTS.md` - and `pico/bench/AGENTS.md` to measure | the PicoCalc's hardware, pacing, LCD, drawing, keyboard, SD card and disks, speaker, the commands over USB and `debug.ts` |
+| `esp32/bench/` or `esp32/common/` | `esp32/bench/AGENTS.md` - and `pico/bench/AGENTS.md` for the workload | the ESP32-S3 harness for the LilyGO T-Deck Plus: building, the USB Serial/JTAG port and its reset lines, current figures |
+| `esp32/tdeck/` | `esp32/tdeck/AGENTS.md` - and `esp32/bench/AGENTS.md` | the T-Deck runtime: its tasks, the display and screenshots, the keyboard's raw mode, ghosting and layout, and driving it with `debug.ts` |
 
 Logging - the logfmt format, log levels and modules, and replies to
 commands - is in `core/AGENTS.md` for every host. A change to the core's
@@ -43,14 +45,39 @@ touches too.
 | `pico/bench/` | RP2040 benchmark harness. Standalone CMake project. |
 | `pico/picocalc/` | The runtime for the ClockworkPi PicoCalc. Standalone CMake project. |
 | `pico/common/` | What both Pico targets compile in. |
+| `esp32/bench/` | ESP32-S3 benchmark harness, for the LilyGO T-Deck Plus. Standalone ESP-IDF project. |
+| `esp32/tdeck/` | The runtime for the LilyGO T-Deck Plus. Standalone ESP-IDF project. |
+| `esp32/common/` | What the ESP32-S3 targets share: the hot path header, and finding and flashing a board. |
 | `tools/` | Build and test scripts for the native and Emscripten builds. |
 | `resources/` | Floppy and disk images, and third-party code kept as released. |
 | `.cache/` | Downloaded references - GLaBIOS source, the 8088 test suite, other emulators. Not in the repository. |
 
+### Sharing code between the MCU targets - not yet settled
+
+The Pico and ESP32-S3 targets share code by reaching into each other's
+trees, which is to be reorganized; until then, do not add to it without
+deciding where shared code goes.
+
+- **Host tools**: `pico/picocalc/debug.ts` drives the T-Deck too;
+  `esp32/bench/run.ts` and `esp32/common/serial.ts` import
+  `pico/bench/logfmt.ts`, `serial.ts` and `run.ts`, and `pico/bench/serial.ts`
+  mixes generic port I/O with Pico discovery. The direction proposed: a
+  neutral home such as `tools/device/` for logfmt, port I/O, each board
+  kind's discovery and `debug.ts`, with platform trees depending on it and
+  never on each other. Renames only; no firmware image changes.
+- **Firmware**: nothing is shared, so the same portable C is copied - the
+  boot to the prompt (in `pico/bench`, `pico/picocalc`, `esp32/bench` and
+  `esp32/tdeck`), the debug commands' parsing, replies, `screen` and
+  `screenshot` encoding (PicoCalc and T-Deck). It belongs in a directory both
+  compile, over the core's public interface. This is the first slice of
+  splitting the PicoCalc runtime (#215, Phase 3), and moves PicoCalc code, so
+  it is measured on a PicoCalc against `master` (`pico/bench/AGENTS.md`).
+
 ## Building and testing
 
 CMake. Native and Emscripten output go to `build-native` and
-`build-emscripten`; the Pico targets build into `build-pico` and `build-pico2`.
+`build-emscripten`; the Pico targets build into `build-pico` and `build-pico2`,
+and the ESP32-S3 into `build-esp32`.
 
 ```sh
 ./tools/build.sh
@@ -67,6 +94,9 @@ CMake. Native and Emscripten output go to `build-native` and
   others. `MinSizeRel` is not built: nothing ships at it.
 - A separate CI job builds `pico/bench` and `pico/picocalc` for the RP2040 and
   RP2350 - see `pico/bench/AGENTS.md`.
+- Another builds `esp32/bench` and `esp32/tdeck` in Espressif's
+  `espressif/idf` image at the pinned release, and checks the T-Deck's
+  generated fonts are up to date - see `esp32/bench/AGENTS.md`.
 - **Builds require Node.js ≥ 22.18.** Core CMake targets run the TypeScript
   generators (`core/tools/generate-header-bundle.ts` and
   `core/tools/generate-rom-data-files.ts`) directly via Node's default native

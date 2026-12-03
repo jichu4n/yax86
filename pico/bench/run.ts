@@ -106,7 +106,9 @@ async function flash(
 
 // The figures a performance PR reports, from a bench result's integers:
 // seconds, emulated MHz, MIPS and the speed against a real 8088.
-function benchFigures(record: LogfmtRecord): [string, string][] {
+// Exported, with render(), for esp32/bench/run.ts, which shows its board's
+// lines the same way.
+export function benchFigures(record: LogfmtRecord): [string, string][] {
   const us = toNumber(record.elapsed_us);
   const cycles = toNumber(record.cycles);
   const instructions = toNumber(record.instructions);
@@ -129,7 +131,7 @@ function benchFigures(record: LogfmtRecord): [string, string][] {
 
 // How a record is shown: a group of a report, or the bench's header or
 // result, as a table of its fields, and anything else as one line.
-function render(record: LogfmtRecord): string {
+export function render(record: LogfmtRecord): string {
   const fields = Object.entries(record).filter(
     ([key]) => !kPrefixKeys.has(key),
   );

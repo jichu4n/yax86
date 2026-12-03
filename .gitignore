@@ -2,6 +2,7 @@
 /build-emscripten/
 /build-pico/
 /build-pico2/
+/build-esp32/
 /.ccls-cache/
 /.vscode/
 /.cache/

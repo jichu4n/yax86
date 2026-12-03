@@ -1282,6 +1282,9 @@ PICO_SDK_PATH=/usr/share/pico-sdk ./pico/picocalc/build.sh pico2
   about half a second, mostly the read, which the panel bounds. An index of
   recent colors, as QOI keeps, would halve the data again but save little
   time; deflate needs RAM the board lacks.
+- **`debug.ts` drives the T-Deck's runtime too** (`esp32/tdeck/AGENTS.md`),
+  which answers the same commands: it picks the kind of board attached, or
+  `--board`. Changing a command's reply changes both.
 - **`debug.ts` is the host's side**: `screen`, `screenshot FILE.png`,
   `type`, `key`, `wait`, `report`, `ping`, or `run` with a script of them, a
   step a line. `type` sends the keys that type its text, Shift included.
