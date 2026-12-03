@@ -354,15 +354,72 @@ round-trips through memory costs more than its instruction count suggests.**
 
 - **`YCPUTick()` dispatches every decoded slot through
   `YCPUFormHandlers[instruction->form](cpu, instruction)`**, a table of `Y_HOT`
-  leaf handlers in SRAM indexed by `YCPUInstruction.form` (settled once at
-  decode time by `YCPUClassifyInstructionForm()` in byte 11 of the 12-byte
+  handlers in SRAM indexed by `YCPUInstruction.form` (settled once at decode
+  time by `YCPUClassifyInstructionForm()` in byte 11 of the 12-byte
   `YCPUInstruction`, keeping 16-byte slots). Entry 0
   (`Y_CPU_FORM_GENERIC`) is `YCPUExecuteGenericForm()`, which falls back to
-  `YCPUOpcodeTable[instruction->opcode]`. The other 15 entries cover the
-  hottest register and immediate forms (`Jcc` unsigned and signed including
-  `0x60`-`0x6F` aliases, `MOV r16,r16` both directions, `MOV r16,imm16`,
-  `PUSH`/`POP r16`, `ADD`/`SUB`/`CMP r16,simm8`, `TEST r8,r8`, `CALL rel16`,
-  `RET` including `0xC1`, `LOOP`, `JMP rel8`).
+  `YCPUOpcodeTable[instruction->opcode]`. The other 40 entries cover:
+  - 15 register and immediate forms (`Jcc` unsigned and signed including
+    `0x60`-`0x6F` aliases, `MOV r16,r16` both directions, `MOV r16,imm16`,
+    `PUSH`/`POP r16`, `ADD`/`SUB`/`CMP r16,simm8`, `TEST r8,r8`, `CALL rel16`,
+    `RET` including `0xC1`, `LOOP`, `JMP rel8`).
+  - 25 memory, stack and non-REP string forms (`MOV AX,moffs`, `MOV` r16/m16
+    and r8/m8 both directions, `MOV Sreg,m16`, `MOV m16,imm16`, `MOV m8,imm8`,
+    `LES`/`LDS`, `LEA`, `PUSH`/`POP Sreg`, `PUSH m16` including REG 7 alias,
+    `RETF` including `0xC9`, `SUB`/`ADD`/`CMP r16,m16`, `CMP m16,r16`,
+    `CMP r8,m8`, `CMP m8,r8`, `CMP m16,simm8`, `CMP m8,imm8` including `0x82`,
+    `INC m16`, non-REP `LODSW` and `STOSW`).
+- **Keep `YCPUClassifyInstructionForm()` `Y_NOINLINE` in flash**: classification
+  runs only once per decoded instruction on cache miss, so inlining it into
+  `YCPUDecodeInstructionFromFetchState()` inflated SRAM by +544 B on RP2040 and
+  +920 B on RP2350 for ~0.2-0.5% on `dos-boot` (which `Y_NOIPA` below more than
+  recovered while saving another ~330 B of SRAM).
+- **Memory form helpers fuse effective-address resolution with the direct and
+  resident paged fast paths, marked `Y_HOT Y_NOIPA`**:
+  - `YCPUReadEffectiveMemoryByte/Word()` and
+    `YCPUWriteEffectiveMemoryByte/Word()` resolve ModR/M effective addresses
+    inline via `YCPUComputeMemoryOperandAddress()` and check both
+    `direct_data_window` and resident `paged_data_window` frames before falling
+    back to the cold byte/wrap helpers in flash, so single-access memory forms
+    make one call instead of three (`GetMemoryOperandAddress` ->
+    `ReadMemoryAddressWord` -> `OutsideDirectWindow`). Forms with an explicit
+    or reused address (`MOV AX,moffs`, `LODSW`, `STOSW`, `LES`/`LDS`,
+    `INC m16`) call `YCPUReadMemoryAddressWord()` /
+    `YCPUWriteMemoryAddressWord()` (`Y_HOT Y_NOINLINE`, also with the resident
+    paged check inline).
+  - `Y_NOIPA` (`__attribute__((noipa))` on GCC, `Y_NOINLINE` elsewhere, in
+    `util/common.h`) on `YCPUGetMemoryOperandAddress()` and the four
+    `YCPU*EffectiveMemory*()` helpers stops GCC's IPA-SRA from splitting
+    `const YCPUInstruction* instruction` into four scalar fields (5-6 total
+    arguments), which otherwise forced a 12-24 byte stack frame and stack-arg
+    spills in every ModR/M memory form handler (e.g. `YCPUFormMovR16M16` drops
+    from 36 to 18 bytes and `YCPUFormMovM16Imm16` to 12 bytes).
+  - Measured on 640KB paged `dos-boot` at 250MHz, `-O3`, against the 15-form
+    baseline (`4.3386s` RP2040 / `2.7579s` RP2350, invariant unchanged at
+    `2,397,746` / `28,674,947`):
+    - Separate `GetMemoryOperandAddress` + `Read/WriteMemoryAddress*` calling
+      `OutsideDirectWindow`: `3.9105s` (+10.95%) RP2040, `2.4404s` (+13.01%)
+      RP2350.
+    - Inlining the resident paged fast path inside `Read/WriteMemoryAddress*`:
+      `3.8202s` (+13.57%) RP2040, `2.4142s` (+14.24%) RP2350.
+    - Fused `Read/WriteEffectiveMemory*` (with `YCPUClassifyInstructionForm`
+      inlined): `3.7633s` (+15.29%) RP2040, `2.3874s` (+15.52%) RP2350 (5,360 B
+      / 3,912 B free SRAM in `pico/picocalc`).
+    - **`Y_NOINLINE` on `YCPUClassifyInstructionForm` + `Y_NOIPA` on the five
+      EA helpers**: **`3.7633s` (+15.29%, 7.620 MHz, 159.7% of 8088)** RP2040
+      and **`2.3897s` (+15.41%, 12.000 MHz, 1.003 MIPS, 251.6%)** RP2350,
+      leaving **6,240 B** free SRAM on RP2040 and **5,152 B** on RP2350 in
+      `pico/picocalc`. Routing `YCPUPop()`/`YCPUWriteToStackTop()` through
+      `Read/WriteMemoryAddressWord` saved another 416 B of SRAM and was 0.06%
+      faster on RP2350 (`2.3882s`) but 0.61% slower on RP2040 (`3.7865s`)
+      because GCC stopped constant-propagating `Y_CPU_SS`, so `YCPUPop()` and
+      `YCPUWriteToStackTop()` stay unchanged.
+    - On the seven DOS commands (`workloads/bench.txt`), total processor time
+      drops from `118.941s` to **`106.556s` (+11.62%)** on RP2040 and
+      `70.958s` to **`64.521s` (+9.98%)** on RP2350 (faster on every command,
+      up to +23.06% / +21.02% on `SIEVE` and +15.35% / +13.42% on
+      `LINK QCARDS`), and CheckIt 3.0 (`CHECKMAX`, RP2350) rises from
+      `1,754`-`1,768` to **`2,232`-`2,302` Dhrystones (+28.7%)**.
 - **Why a form-indexed function pointer table beat both `switch(form)` and
   per-slot function pointers** (all measured with the same 15 forms and folded
   continue checks on 640KB paged `dos-boot` at 250MHz, `-O3`, against master
