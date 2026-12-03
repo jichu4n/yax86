@@ -71,14 +71,18 @@ round-trips through memory costs more than its instruction count suggests.**
     (`3.515s` vs `3.530s`) at 512 slots with the same invariant.
   - `base_cycles` is `uint8_t` (largest value is 46): neutral on both chips
     inside this layout (`5.495s` RP2040, `3.515s` RP2350).
-  - `prefixes` packs `segment_override` in bits 4..7 (`0` or
-    `Y_CPU_ES..Y_CPU_DS`) and `repetition_prefix` in bits 0..1 (`0`, `2`, `3`),
-    so `YCPUApplySegmentOverride()` extracts and tests the segment with one
-    `lsrs #4` (no extra instructions on Cortex-M0+). `YCPUExecuteMovsIteration()`
-    is marked `inline` because the extra shift inside `YCPUGetStringSourceOperand()`
-    otherwise pushed it over GCC's `-O3` two-call-site inline threshold and sent
-    paged `REP MOVS` iterations through a flash veneer (`5.536s` vs `5.506s` on
-    RP2040, -0.54%).
+  - Packing `tag` (32 bits) and `prefixes` (high nibble `segment_override`, low
+    two bits `repetition_prefix`) shrinks the entry from 20 to 16 bytes with one
+    byte spare. At 512 slots, packing costs the RP2040 about 0.21% against the
+    20-byte entry (`5.495s` -> `5.500s` for `tag`, `5.506s` with `prefixes`)
+    while gaining +1.34% on RP2350 (`3.515s` -> `3.469s`), a trade on the
+    reference board that the 50% larger pool at 768 slots more than repays
+    (`5.463s`). `YCPUApplySegmentOverride()` extracts and tests the segment with
+    one `lsrs #4` (no extra instructions on Cortex-M0+);
+    `YCPUExecuteMovsIteration()` is marked `inline` because the shift inside
+    `YCPUGetStringSourceOperand()` otherwise pushed it over GCC's `-O3`
+    two-call-site inline threshold and sent paged `REP MOVS` iterations through
+    a flash veneer (`5.536s` vs `5.506s` on RP2040, -0.54%).
 - **The ModR/M `REG` field is read before it is known to exist**, by
   `YCPUGetImmediateSize()`. Only `0xF6`/`0xF7` use it and both have a ModR/M
   byte, but it must be defined, so it lives in a local initialized to 0 -
@@ -266,10 +270,13 @@ round-trips through memory costs more than its instruction count suggests.**
 - **Changing where runs end moves `dos-boot`'s counts, not emulation**: the
   block pool moved `dos-boot` to 2,397,746 instructions / 28,674,947 cycles
   paged at 640KB, 2,348,578 / 28,169,209 direct at 128KB, and 2,396,874 /
-  28,672,427 direct at 384KB. With `Y_CPU_MAX_INSTRUCTIONS_PER_TICK` at 1,
-  `master` and the block pool give identical counts on every layout (2,396,864 /
-  28,664,660 paged, 2,347,759 / 28,159,784 direct 128KB, 2,396,312 / 28,665,836
-  direct 384KB).
+  28,672,427 direct at 384KB. Because `YCPUTick()` decodes a missed target block
+  mid-run and carries on rather than ending the tick on a miss, pool size no
+  longer affects where runs end, so growing from 512 to 768 slots leaves these
+  counts unchanged. With `Y_CPU_MAX_INSTRUCTIONS_PER_TICK` at 1, `master` and
+  the block pool give identical counts on every layout (2,396,864 / 28,664,660
+  paged, 2,347,759 / 28,159,784 direct 128KB, 2,396,312 / 28,665,836 direct
+  384KB).
 - **The 8088 suite supplies a cache** (`max_run_cycles = 0`, running one
   instruction per tick); hits, fall-through, mid-block jumps, eviction,
   invalidation and self-modifying code are covered by `decode_cache_test.cpp`,
