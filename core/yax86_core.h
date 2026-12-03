@@ -10510,12 +10510,9 @@ YCPUFetchNextInstructionCached(YCPUState* cpu, YCPUDecodeCacheEntry* scratch) {
 // ============================================================================
 
 // Runs an instruction whose opcode table entry the caller already has, and
-// which the caller has already established the entry agrees with.
-//
-// Kept out of line. Inlined into YCPUTick() this measured 31% slower on a
-// Cortex-M0+: the execute path wants registers, the core has few, and folding
-// the two together makes both spill. It only shows up once the hot path is in
-// SRAM - from flash the XIP cache dominates and hides it.
+// which the caller has already established the entry agrees with. Called only
+// from YCPUExecuteInstruction(); kept with its existing Y_HOT Y_NOINLINE marks
+// (20 bytes) so leaving superseded marks untouched avoids flash layout shifts.
 Y_FILE_PRIVATE Y_HOT Y_NOINLINE YCPUInstructionResult
 YCPUExecuteDecodedInstruction(
     YCPUState* cpu, YCPUInstruction* instruction,
@@ -10529,10 +10526,11 @@ YCPUExecuteDecodedInstruction(
   return metadata->handler(&context);
 }
 
-// Outcome of executing one decoded instruction through YCPUExecuteForm().
-// Specialised forms cannot fail or trigger any mid-run stop condition, so they
-// return Y_CPU_FORM_CONTINUE unconditionally and YCPUTick() tests one status
-// value instead of re-checking interrupt/halt/TF/port flags per instruction.
+// Outcome of executing one decoded instruction through the YCPUFormHandlers[]
+// dispatch in YCPUTick(). Specialised forms cannot fail or trigger any mid-run
+// stop condition, so they return Y_CPU_FORM_CONTINUE unconditionally and
+// YCPUTick() tests one status value instead of re-checking interrupt/halt/TF/
+// port flags per instruction.
 typedef enum YCPUFormResult {
   Y_CPU_FORM_CONTINUE = 0,
   Y_CPU_FORM_STOP_RUN = 1,

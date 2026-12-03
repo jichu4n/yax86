@@ -406,9 +406,16 @@ round-trips through memory costs more than its instruction count suggests.**
   `opcode` after a fetch; they point at `YCPUExecuteInvalidOpcode()` for a
   hand-built instruction. `EveryEntryHasAHandler` keeps a later entry from
   being a call through null.
-- **`YCPUExecuteDecodedInstruction()` is `Y_NOINLINE`**: inlined into
-  `YCPUTick()` it is 31% slower, both spilling. The effect only appears with
-  the hot path in SRAM. Worth 1.84% at `-O3` and 4.58% at `-O2`.
+- **Keep instruction execution out of line from `YCPUTick()`**: on Cortex-M0+,
+  the run loop and executor compete for the same few registers, so folding the
+  executor into `YCPUTick()` spills both (inlining `switch(form)` into
+  `YCPUTick()` measured 2.8% slower on RP2040 and 3.0% slower on RP2350 than
+  calling the out-of-line `YCPUFormHandlers[]` leaf handlers, consistent with
+  the earlier 31% slowdown when `YCPUExecuteDecodedInstruction()` was inlined
+  into `YCPUTick()`). `YCPUExecuteDecodedInstruction()` is now reached only
+  from `YCPUExecuteInstruction()` and keeps its existing `Y_HOT Y_NOINLINE`
+  marks (20 bytes in SRAM) for the same layout reason as the superseded generic
+  handlers above.
 
 ## Operand dispatch
 
