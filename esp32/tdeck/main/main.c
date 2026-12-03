@@ -49,4 +49,6 @@ void app_main(void) {
       Y_LOG_BOOL("speaker", is_speaker_ok),
       Y_LOG_BOOL("battery", is_battery_ok));
   EmulatorStart(kFont4x9Default);
+  // Now that the boot is drawing on the bus the card shares.
+  SdcardRunReadTest();
 }

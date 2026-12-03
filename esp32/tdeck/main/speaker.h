@@ -3,8 +3,8 @@
 // The core reports the speaker as the frequency of the square wave it should
 // make, or 0 for silence, as on the PicoCalc. Here the amplifier takes
 // samples over I2S, so a task on the first core keeps its DMA buffers filled:
-// the square wave at the frequency last set, or silence. A change is heard at
-// the next buffer, within a few milliseconds.
+// the square wave at the frequency last set, or silence. A change is heard
+// once the buffers ahead of it have played, within about 17ms.
 #ifndef YAX86_TDECK_SPEAKER_H
 #define YAX86_TDECK_SPEAKER_H
 

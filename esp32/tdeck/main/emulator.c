@@ -537,7 +537,8 @@ static Y_NOINLINE void RunReport(const Command* command) {
       Y_LOG_UINT("clock_khz", sd.clock_khz),
       Y_LOG_BOOL("boot_signature", sd.has_boot_signature),
       Y_LOG_UINT("test_bytes", kSdcardTestBytes),
-      Y_LOG_UINT("test_read_us", sd.test_read_us));
+      Y_LOG_UINT("test_read_us", sd.test_read_us),
+      Y_LOG_UINT("test_frames_drawn", sd.test_frames_drawn));
   REPLY_GROUP(
       command, "pacing",
       Y_LOG_UINT("real_us", (uint64_t)(esp_timer_get_time() - g_clock.start_us)),

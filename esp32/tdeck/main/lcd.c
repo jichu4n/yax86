@@ -70,6 +70,9 @@ static void DriveBacklight(uint8_t level) {
   // Each pulse is one level down, so going up wraps round past the dimmest.
   const uint8_t num_pulses =
       (uint8_t)((g_backlight - level + kLcdMaxBacklight) % kLcdMaxBacklight);
+  if (num_pulses == 0) {
+    return;
+  }
   // With interrupts off, so that none holds the pin low long enough to turn
   // the backlight off: 16 pulses take 32us.
   static portMUX_TYPE lock = portMUX_INITIALIZER_UNLOCKED;

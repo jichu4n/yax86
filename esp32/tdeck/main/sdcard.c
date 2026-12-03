@@ -3,6 +3,8 @@
 #include <string.h>
 
 #include "board.h"
+#include "console.h"
+#include "display.h"
 #include "driver/sdspi_host.h"
 #include "esp_timer.h"
 #include "sd_protocol_defs.h"
@@ -59,19 +61,31 @@ SdcardInfo SdcardStart(void) {
   }
   g_info.has_boot_signature =
       g_buffer[kSectorSize - 2] == 0x55 && g_buffer[kSectorSize - 1] == 0xAA;
+  g_info.state = kSdcardReady;
+  return g_info;
+}
 
+void SdcardRunReadTest(void) {
+  if (g_info.state != kSdcardReady) {
+    return;
+  }
+  const uint32_t frames_before = DisplayGetStats().num_frames_drawn;
   const int64_t start_us = esp_timer_get_time();
   for (uint32_t sector = 0; sector < kSdcardTestBytes / kSectorSize;
        sector += kTestChunkSectors) {
     if (sdmmc_read_sectors(&g_card, g_buffer, sector, kTestChunkSectors) !=
         ESP_OK) {
       g_info.state = kSdcardError;
-      return g_info;
+      RUNTIME_ERROR("sdcard_read_test_failed", Y_LOG_UINT("sector", sector));
+      return;
     }
   }
+  g_info.test_frames_drawn = DisplayGetStats().num_frames_drawn - frames_before;
   g_info.test_read_us = (uint32_t)(esp_timer_get_time() - start_us);
-  g_info.state = kSdcardReady;
-  return g_info;
+  RUNTIME_INFO(
+      "sdcard_read_test", Y_LOG_UINT("bytes", kSdcardTestBytes),
+      Y_LOG_UINT("us", g_info.test_read_us),
+      Y_LOG_UINT("frames_drawn", g_info.test_frames_drawn));
 }
 
 SdcardInfo SdcardGetInfo(void) { return g_info; }

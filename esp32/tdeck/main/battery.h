@@ -1,10 +1,14 @@
-// The battery: its voltage, through a divider on an ADC pin, and a charge
-// worked out from it. There is no charging indication and no fuel gauge, so
-// the charge is from a LiPo's resting voltage curve, approximate.
+// The battery: its voltage, through a 2:1 divider on an ADC pin, and a charge
+// worked out from it, as LilyGO's own firmware does it - LilyGoLib's
+// src/LilyGo_T_Deck.cpp, its factory firmware's library - so a T-Deck shows
+// the charge it would there. There is no fuel gauge and no charging
+// indication: LilyGO's notes say a precise charge is not available.
 //
-// On USB power the pin reads about 4.8V, more than a LiPo ever holds: the
-// system's supply, not the battery. A reading above kBatteryExternalMillivolts
-// is taken as external power, with no charge known.
+// Under the T-Deck's own load a full battery reads about 4.1V, so it shows
+// about 90%, as LilyGO's firmware shows it too. On USB power the pin reads
+// the supply, about 4.8V, more than a LiPo holds; above
+// kBatteryExternalMillivolts it is taken as external power, as LilyGO takes
+// it, with no charge known.
 #ifndef YAX86_TDECK_BATTERY_H
 #define YAX86_TDECK_BATTERY_H
 
@@ -31,14 +35,14 @@ typedef struct BatteryRange {
 } BatteryRange;
 
 enum {
-  // A full LiPo is 4.2V; above this the reading is the external supply.
-  kBatteryExternalMillivolts = 4400,
+  // Above this the reading is the external supply: LilyGO's threshold.
+  kBatteryExternalMillivolts = 4200,
 };
 
 // Bring the ADC up. Returns false if it could not be.
 bool BatteryInit(void);
 
-// Read the battery. Takes a few hundred microseconds.
+// Read the battery. Takes about 1.5ms.
 BatteryReading BatteryRead(void);
 
 BatteryRange BatteryGetRange(void);

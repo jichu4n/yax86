@@ -60,7 +60,7 @@ export IDF_PATH=~/esp/esp-idf-v6.1.1
   moved to the PSRAM and the emulator's stack to 8KB. The panel is cleared at
   startup from the frame buffer, not a buffer of its own: a static one for
   that alone held 25KB for good. The report's `system` group has the
-  internal heap, 69KB free with the speaker's buffers and the SD card's, and
+  internal heap, 73KB free with the speaker's buffers and the SD card's, and
   stack left.
 
 ## The display
@@ -131,8 +131,11 @@ export IDF_PATH=~/esp/esp-idf-v6.1.1
   (`main/speaker.c`). The core reports a square wave's frequency or 0, as on
   the PicoCalc, but here the amplifier takes samples, so a task on the first
   core keeps its DMA buffers filled at 22,050Hz: the wave by a phase
-  accumulator, or silence. A change is heard at the next buffer, within about
-  6ms. Above 20kHz is played as silence.
+  accumulator, or silence. The DMA ring is three buffers of 128 frames, so a
+  change is heard within about 17ms; the driver's default, six of 240, was
+  65ms. **Above half the sample rate, 11,025Hz, a tone plays as silence**: it
+  would fold back to an audible one, a 20kHz tone - which programs use for
+  silence - to a loud 2kHz.
 - **The same sample goes to both channels**: the amplifier plays their
   average, so a sample in one alone would play at half the level.
 - **The volume is `kAmplitude`, 3,000 of 32,767**, which sounded right on the
@@ -150,24 +153,32 @@ export IDF_PATH=~/esp/esp-idf-v6.1.1
   so the card and the LCD's DMA take turns. Up at 400kHz, then 20MHz. The
   radio's chip select is held high so it stays off the bus.
 - **There is no card detect**, so a card is looked for once, at startup, and
-  checked at the block level: its size, sector 0's `55 AA`, and a 1MB read
-  timed while the LCD draws. A 16GB SDHC card read 1MB in 0.63 seconds, about
-  1.7MB/s. The report's `sdcard` group has it all.
+  checked at the block level: its size and sector 0's `55 AA`. Then, once the
+  emulator has started, a 1MB read is timed while the boot redraws the
+  screen. A 16GB SDHC card read it in 0.81 seconds, about 1.3MB/s, while the
+  display drew 21 frames; on an idle bus, 0.63 seconds. The report's `sdcard`
+  group has it all.
 - **No file system yet**: FatFs and its configuration are the PicoCalc's, and
   using them here waits on "Sharing code between the MCU targets" in the root
   `AGENTS.md`.
 
 ## The battery
 
-- **Read on GPIO 4 through a 2:1 divider** with the ADC's curve-fitting
-  calibration, 16 samples averaged, every ten seconds (`main/battery.c`), and
-  shown on the status row as the PicoCalc shows it: five cells and the
-  percentage, from a LiPo's resting voltage curve.
+- **Read as LilyGO's own firmware reads it**, LilyGoLib's
+  `src/LilyGo_T_Deck.cpp`, the library of its factory firmware, so a T-Deck
+  shows the charge it would there (`main/battery.c`): GPIO 4 through the 2:1
+  divider, the median of 7 calibrated readings 200us apart, and LilyGO's
+  curve from 3,300mV, 0%, to 4,200mV, 100%, interpolated. Every ten seconds,
+  on the status row as the PicoCalc shows it: five cells and the percentage.
+- **A full battery shows about 90%**: under the T-Deck's own load, with the
+  backlight on, it reads about 4.1V - the development unit, unplugged after
+  hours of charging, read 4.09V, 89%. LilyGO's firmware shows it the same.
+  Meshtastic multiplies by 2.11 instead of 2, "for correction of display
+  undervoltage"; that is not followed, to match the manufacturer.
 - **On USB power the pin reads the supply, 4.75 to 4.83V**, not the battery,
-  so above 4.4V the row says `USB` and no charge is known. There is no
-  charging indication. Unplugged, the development unit read 4.09V, 92%,
-  which is how the divider was checked. The report's `battery` group has the
-  reading and the lowest and highest since startup.
+  so above 4.2V - LilyGO's threshold - the row says `USB` and no charge is
+  known. There is no fuel gauge and no charging indication. The report's
+  `battery` group has the reading and the lowest and highest since startup.
 
 ## The backlights
 

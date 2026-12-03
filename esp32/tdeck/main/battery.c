@@ -4,19 +4,26 @@
 #include "esp_adc/adc_cali.h"
 #include "esp_adc/adc_cali_scheme.h"
 #include "esp_adc/adc_oneshot.h"
+#include "esp_rom_sys.h"
 
 enum {
   // The board halves the battery's voltage onto the pin, which with the 12dB
   // attenuation reads up to about 3.1V.
   kDividerRatio = 2,
-  // Readings averaged, against the ADC's noise.
-  kNumSamples = 16,
+  // LilyGO's reading: the median of 7 calibrated samples 200us apart.
+  kNumSamples = 7,
+  kSampleSpacingUs = 200,
 };
 
-// A LiPo cell's resting voltage at each tenth of its charge, from empty to
-// full: the usual curve, approximate for any one cell.
-static const uint16_t kChargeCurveMillivolts[] = {
-    3300, 3600, 3700, 3750, 3790, 3830, 3870, 3920, 3980, 4060, 4200,
+// LilyGO's curve, millivolts to percent, interpolated between points.
+typedef struct ChargePoint {
+  uint16_t millivolts;
+  uint8_t percent;
+} ChargePoint;
+
+static const ChargePoint kChargeCurve[] = {
+    {3300, 0},  {3500, 5},  {3600, 10}, {3700, 20}, {3750, 30}, {3800, 40},
+    {3850, 50}, {3900, 60}, {3950, 70}, {4000, 80}, {4100, 90}, {4200, 100},
 };
 
 static adc_oneshot_unit_handle_t g_adc;
@@ -53,19 +60,18 @@ bool BatteryInit(void) {
 }
 
 static uint8_t PercentFromMillivolts(uint32_t millivolts) {
-  enum {
-    kNumPoints = sizeof(kChargeCurveMillivolts) / sizeof(kChargeCurveMillivolts[0]),
-    kPercentPerPoint = 100 / (kNumPoints - 1),
-  };
-  if (millivolts <= kChargeCurveMillivolts[0]) {
+  enum { kNumPoints = sizeof(kChargeCurve) / sizeof(kChargeCurve[0]) };
+  if (millivolts <= kChargeCurve[0].millivolts) {
     return 0;
   }
   for (uint8_t i = 1; i < kNumPoints; ++i) {
-    const uint32_t low = kChargeCurveMillivolts[i - 1];
-    const uint32_t high = kChargeCurveMillivolts[i];
-    if (millivolts < high) {
-      return (uint8_t)((i - 1) * kPercentPerPoint +
-                       (millivolts - low) * kPercentPerPoint / (high - low));
+    const ChargePoint low = kChargeCurve[i - 1];
+    const ChargePoint high = kChargeCurve[i];
+    if (millivolts < high.millivolts) {
+      return (uint8_t)(low.percent +
+                       (millivolts - low.millivolts) *
+                           (uint32_t)(high.percent - low.percent) /
+                           (uint32_t)(high.millivolts - low.millivolts));
     }
   }
   return 100;
@@ -78,18 +84,26 @@ BatteryReading BatteryRead(void) {
   if (!g_is_ok) {
     return reading;
   }
-  uint32_t total = 0;
+  int samples[kNumSamples];
   for (uint8_t i = 0; i < kNumSamples; ++i) {
     int raw;
-    int millivolts;
     if (adc_oneshot_read(g_adc, g_channel, &raw) != ESP_OK ||
-        adc_cali_raw_to_voltage(g_calibration, raw, &millivolts) != ESP_OK) {
+        adc_cali_raw_to_voltage(g_calibration, raw, &samples[i]) != ESP_OK) {
       return reading;
     }
-    total += (uint32_t)millivolts;
+    esp_rom_delay_us(kSampleSpacingUs);
+  }
+  // The median, by insertion sort: seven samples.
+  for (uint8_t i = 1; i < kNumSamples; ++i) {
+    const int sample = samples[i];
+    uint8_t j = i;
+    for (; j > 0 && samples[j - 1] > sample; --j) {
+      samples[j] = samples[j - 1];
+    }
+    samples[j] = sample;
   }
   reading.is_ok = true;
-  reading.millivolts = total / kNumSamples * kDividerRatio;
+  reading.millivolts = (uint32_t)samples[kNumSamples / 2] * kDividerRatio;
   reading.is_external = reading.millivolts > kBatteryExternalMillivolts;
   reading.percent =
       reading.is_external ? 0 : PercentFromMillivolts(reading.millivolts);

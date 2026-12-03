@@ -9,10 +9,15 @@ enum {
   // Ample for a square wave of the PC speaker's range, whose fundamentals
   // run to a few kilohertz.
   kSampleRateHz = 22050,
-  // Above this a tone is played as silence, unheard anyway.
-  kMaxFrequencyHz = 20000,
-  // Samples a buffer: about 6ms, the most a change waits to be heard.
+  // Above half the sample rate a tone would fold back to an audible one - a
+  // 20kHz tone, which programs use for silence, to a loud 2kHz - so it is
+  // played as silence, as near inaudible as it is on a PC/XT anyway.
+  kMaxFrequencyHz = kSampleRateHz / 2,
+  // Frames a write, and the DMA ring the driver plays from: three buffers
+  // of this, about 17ms, which is how long a change waits to be heard. The
+  // driver's default ring, six of 240 frames, was 65ms.
   kBufferFrames = 128,
+  kNumDmaBuffers = 3,
   // The square wave's amplitude, of 32767. The amplifier's own gain is 9dB,
   // and the speaker is small and close to the ear.
   kAmplitude = 3000,
@@ -58,8 +63,10 @@ static void SpeakerTask(void* argument) {
 }
 
 bool SpeakerStart(void) {
-  const i2s_chan_config_t channel_config =
+  i2s_chan_config_t channel_config =
       I2S_CHANNEL_DEFAULT_CONFIG(I2S_NUM_0, I2S_ROLE_MASTER);
+  channel_config.dma_desc_num = kNumDmaBuffers;
+  channel_config.dma_frame_num = kBufferFrames;
   if (i2s_new_channel(&channel_config, &g_channel, NULL) != ESP_OK) {
     return false;
   }

@@ -59,9 +59,9 @@ static KeyboardStats g_stats;
 
 static volatile uint32_t g_trackball_edges[4];
 
-// A backlight level asked for, and whether one is waiting to be sent.
-static volatile uint8_t g_backlight_request;
-static volatile bool g_has_backlight_request;
+// A backlight level asked for and not yet sent, or kNoBacklightRequest.
+enum { kNoBacklightRequest = -1 };
+static volatile int16_t g_backlight_request = kNoBacklightRequest;
 
 static void IRAM_ATTR OnTrackballEdge(void* argument) {
   ++g_trackball_edges[(uintptr_t)argument];
@@ -155,10 +155,12 @@ static void SetRawMode(void) {
 }
 
 static void SendBacklight(void) {
-  if (!__atomic_exchange_n(&g_has_backlight_request, false, __ATOMIC_ACQ_REL)) {
+  const int16_t request = __atomic_exchange_n(
+      &g_backlight_request, kNoBacklightRequest, __ATOMIC_ACQ_REL);
+  if (request == kNoBacklightRequest) {
     return;
   }
-  const uint8_t level = g_backlight_request;
+  const uint8_t level = (uint8_t)request;
   const uint8_t command[] = {kControllerBacklightCommand, level};
   if (i2c_master_transmit(
           g_controller, command, sizeof(command), kControllerTimeoutMs) ==
@@ -246,8 +248,7 @@ void KeyboardStart(void) {
 }
 
 void KeyboardSetBacklight(uint8_t level) {
-  g_backlight_request = level;
-  __atomic_store_n(&g_has_backlight_request, true, __ATOMIC_RELEASE);
+  __atomic_store_n(&g_backlight_request, (int16_t)level, __ATOMIC_RELEASE);
 }
 
 bool KeyboardNextEvent(KeyboardEvent* event) {
