@@ -402,8 +402,10 @@ YCPUGetRegisterAddress(YCPUState* cpu, uint8_t reg_or_rm, YCPUWidth width) {
 // override prefix names, if it carries one.
 Y_MODULE_PRIVATE void YCPUApplySegmentOverride(
     const YCPUInstruction* instruction, uint8_t* segment_register_index) {
-  if (instruction->segment_override != Y_CPU_NO_SEGMENT_OVERRIDE) {
-    *segment_register_index = instruction->segment_override;
+  const uint8_t segment_override =
+      YCPUGetInstructionSegmentOverride(instruction);
+  if (segment_override != Y_CPU_NO_SEGMENT_OVERRIDE) {
+    *segment_register_index = segment_override;
   }
 }
 
@@ -463,27 +465,9 @@ Y_MODULE_PRIVATE Y_HOT YCPUMemoryAddress YCPUGetMemoryOperandAddress(
   // Apply segment override prefixes if present
   YCPUApplySegmentOverride(instruction, &address.segment_register_index);
 
-  // Add displacement if present
-  switch (instruction->displacement_size) {
-    case 1: {
-      uint8_t raw_displacement = instruction->displacement[0];
-      address.offset =
-          YCPUAddSignedOffsetByte(address.offset, raw_displacement);
-      break;
-    }
-    case 2: {
-      // Concatenate the two displacement bytes as an unsigned 16-bit integer
-      uint16_t raw_displacement =
-          ((uint16_t)instruction->displacement[0]) |
-          (((uint16_t)instruction->displacement[1]) << 8);
-      address.offset =
-          YCPUAddSignedOffsetWord(address.offset, raw_displacement);
-      break;
-    }
-    default:
-      // No displacement
-      break;
-  }
+  // Add the displacement, which the decoder already sign-extended to 16 bits
+  // (or set to 0 when the addressing mode carries none).
+  address.offset = (uint16_t)(address.offset + instruction->displacement);
 
   return address;
 }
@@ -527,14 +511,13 @@ YCPUGetRegisterOrMemoryOperandAddress(const YCPUInstructionContext* ctx) {
 // Read an 8-bit immediate value.
 Y_MODULE_PRIVATE Y_HOT YCPUOperandValue
 YCPUReadImmediateOperandByte(const YCPUInstruction* instruction) {
-  return instruction->immediate[0];
+  return (uint8_t)instruction->immediate;
 }
 
 // Read a 16-bit immediate value.
 Y_MODULE_PRIVATE Y_HOT YCPUOperandValue
 YCPUReadImmediateOperandWord(const YCPUInstruction* instruction) {
-  return (YCPUOperandValue)(((uint16_t)instruction->immediate[0]) |
-                            (((uint16_t)instruction->immediate[1]) << 8));
+  return instruction->immediate;
 }
 
 // Read an immediate value of the given width.

@@ -62,13 +62,12 @@ enum {
   // Maximum number of memory map entries.
   Y_PLATFORM_MAX_MEMORY_MAP_ENTRIES = 16,
 
-  // How many decoded instructions the CPU keeps in its block pool: 512 slots
-  // (12KB) plus a 1,024-entry address index (2KB). Fits both RP2040 and RP2350
-  // without taking SRAM from paging frames. See src/cpu/AGENTS.md.
-  Y_PLATFORM_DECODE_CACHE_NUM_ENTRIES = 512,
-  Y_PLATFORM_DECODE_CACHE_INDEX_NUM_ENTRIES =
-          Y_PLATFORM_DECODE_CACHE_NUM_ENTRIES *
-      Y_CPU_DECODE_CACHE_INDEX_ENTRIES_PER_SLOT,
+  // How many decoded instructions the CPU keeps in its block pool: 768 slots
+  // (12KB at 16 bytes each) plus a 1,024-entry 4-way address index (2KB). Fits
+  // both RP2040 and RP2350 in the same SRAM budget without taking SRAM from
+  // paging frames. See src/cpu/AGENTS.md.
+  Y_PLATFORM_DECODE_CACHE_NUM_ENTRIES = 768,
+  Y_PLATFORM_DECODE_CACHE_INDEX_NUM_ENTRIES = 1024,
 
   // The memory map is indexed by page so that a lookup is a load rather than a
   // walk. 4KB pages over the 8086's 1MB address space, which is 256 bytes of

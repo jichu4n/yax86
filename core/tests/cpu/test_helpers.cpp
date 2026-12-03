@@ -17,47 +17,39 @@ ostream& operator<<(ostream& os, const YCPUInstruction& instruction) {
   // Prefixes, as what they selected rather than as the bytes that encoded
   // them. A LOCK prefix selects nothing and is not recorded, so it does not
   // appear here - only the instruction's size shows it was there.
-  if (instruction.segment_override != Y_CPU_NO_SEGMENT_OVERRIDE ||
-      instruction.repetition_prefix) {
+  const uint8_t segment_override =
+      YCPUGetInstructionSegmentOverride(&instruction);
+  const uint8_t repetition_prefix =
+      YCPUGetInstructionRepetitionPrefix(&instruction);
+  if (segment_override != Y_CPU_NO_SEGMENT_OVERRIDE || repetition_prefix) {
     os << "p[";
     const char* separator = "";
-    if (instruction.segment_override != Y_CPU_NO_SEGMENT_OVERRIDE) {
+    if (segment_override != Y_CPU_NO_SEGMENT_OVERRIDE) {
       static const char* const kSegmentNames[] = {"es", "cs", "ss", "ds"};
-      os << kSegmentNames[instruction.segment_override - Y_CPU_ES];
+      os << kSegmentNames[segment_override - Y_CPU_ES];
       separator = ",";
     }
-    if (instruction.repetition_prefix) {
+    if (repetition_prefix) {
       os << separator
-         << (instruction.repetition_prefix == Y_CPU_PREFIX_REP ? "rep"
-                                                               : "repnz");
+         << (repetition_prefix == Y_CPU_PREFIX_REP ? "rep" : "repnz");
     }
     os << "] ";
   }
   // Opcode
   os << hex << setw(2) << setfill('0') << static_cast<int>(instruction.opcode);
   // YCPUModRM
-  if (instruction.has_mod_rm) {
-    os << " m[" << static_cast<int>(instruction.mod_rm.mod) << ","
-       << static_cast<int>(instruction.mod_rm.reg) << ","
-       << static_cast<int>(instruction.mod_rm.rm) << "]";
-  }
+  os << " m[" << static_cast<int>(instruction.mod_rm.mod) << ","
+     << static_cast<int>(instruction.mod_rm.reg) << ","
+     << static_cast<int>(instruction.mod_rm.rm) << "]";
   // Displacement
-  if (instruction.displacement_size > 0) {
-    os << " d[";
-    for (size_t i = 0; i < instruction.displacement_size; ++i) {
-      os << (i ? "," : "") << hex << setw(2) << setfill('0')
-         << static_cast<int>(instruction.displacement[i]);
-    }
-    os << "]";
+  if (instruction.displacement != 0) {
+    os << " d[" << hex << setw(4) << setfill('0')
+       << static_cast<int>(instruction.displacement) << "]";
   }
   // Immediate
-  if (instruction.immediate_size > 0) {
-    os << " i[";
-    for (size_t i = 0; i < instruction.immediate_size; ++i) {
-      os << (i ? "," : "") << hex << setw(2) << setfill('0')
-         << static_cast<int>(instruction.immediate[i]);
-    }
-    os << "]";
+  if (instruction.immediate != 0) {
+    os << " i[" << hex << setw(4) << setfill('0')
+       << static_cast<int>(instruction.immediate) << "]";
   }
 
   return os;

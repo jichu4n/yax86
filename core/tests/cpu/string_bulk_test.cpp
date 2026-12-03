@@ -398,12 +398,12 @@ TEST_F(StringBulkTest, ACopyOverCachedCodeDiscardsTheDecodes) {
       kMemorySize);
   helper->cpu_.registers[Y_CPU_DS] = 0;
   helper->cpu_.registers[Y_CPU_ES] = 0;
-  YCPUDecodeCacheEntry decode_cache[16] = {};
-  uint16_t decode_cache_index[16 * Y_CPU_DECODE_CACHE_INDEX_ENTRIES_PER_SLOT] =
-      {};
+  YCPUDecodeCacheEntry decode_cache[12] = {};
+  uint16_t decode_cache_index[32] = {};
   helper->cpu_.config.decode_cache = decode_cache;
   helper->cpu_.config.decode_cache_index = decode_cache_index;
-  helper->cpu_.config.decode_cache_num_entries = 16;
+  helper->cpu_.config.decode_cache_num_entries = 12;
+  helper->cpu_.config.decode_cache_index_num_entries = 32;
   // Only the flags and the cache fields, so the loaded program and where CS:IP
   // points at it survive this.
   YCPUInit(&helper->cpu_);

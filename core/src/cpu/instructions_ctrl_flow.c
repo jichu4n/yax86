@@ -60,12 +60,8 @@ Y_MODULE_PRIVATE YCPUInstructionResult YCPUExecuteFarJump(
 // JMP ptr16:16
 Y_MODULE_PRIVATE YCPUInstructionResult
 YCPUExecuteDirectFarJump(const YCPUInstructionContext* ctx) {
-  YCPUOperandValue new_cs =
-      (YCPUOperandValue)(((uint16_t)ctx->instruction->immediate[2]) |
-                         (((uint16_t)ctx->instruction->immediate[3]) << 8));
-  YCPUOperandValue new_ip =
-      (YCPUOperandValue)(((uint16_t)ctx->instruction->immediate[0]) |
-                         (((uint16_t)ctx->instruction->immediate[1]) << 8));
+  YCPUOperandValue new_cs = ctx->instruction->displacement;
+  YCPUOperandValue new_ip = ctx->instruction->immediate;
   return YCPUExecuteFarJump(ctx, new_cs, new_ip);
 }
 
