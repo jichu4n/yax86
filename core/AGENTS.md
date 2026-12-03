@@ -201,9 +201,10 @@ visibility, and how performance work is measured - are in the root
   invalidation loop into SRAM write helpers and lets `YCPUWriteRawMemoryByte()`
   inline cleanly out of flash. Together, these changes gain **+12.7% on RP2040**
   (`4.847s` vs `5.463s`) and **+10.0% on RP2350** (`3.119s` vs `3.431s`) on
-  640KB paged `dos-boot` at 250MHz, `-O3`, while also speeding up direct builds
-  by **+1.8%** (`4.129s` vs `4.204s` RP2040, `2.701s` vs `2.750s` RP2350) and
-  saving ~416B/536B of SRAM.
+  640KB paged `dos-boot` at 250MHz, `-O3`, **+9.0% / +10.2%** total processor
+  time across the seven DOS commands (`workloads/bench.txt`, RP2040/RP2350), and
+  **+2.6% / +2.1%** on direct `dos-boot` (`4.097s` vs `4.204s` RP2040, `2.693s`
+  vs `2.750s` RP2350), while saving 416B/536B of SRAM.
 - **Why the direct-window check stays and the paged helpers stay `Y_NOINLINE`**:
   measured on 640KB paged `dos-boot` at 250MHz, `-O3`:
   - Removing `Y_NOINLINE` from the word paged helpers slowed `dos-boot` by
