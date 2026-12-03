@@ -415,7 +415,9 @@ typedef struct YCPUPagedDataWindow {
   // never checks pages against NULL.
   uint32_t size;
   // log2 of the page size: a page, and a frame, is 1 << page_shift bytes.
-  uint8_t page_shift;
+  // Held as uint32_t (using what would otherwise be trailing struct padding) so
+  // Cortex-M0+ loads it with a single immediate ldr offset.
+  uint32_t page_shift;
 } YCPUPagedDataWindow;
 
 enum {
@@ -556,6 +558,13 @@ typedef struct YCPUState {
   // (num_sets - 1) * Y_CPU_DECODE_CACHE_INDEX_WAYS * sizeof(uint16_t).
   uint16_t decode_cache_index_set_mask;
 
+  // Paged guest memory. The platform assigns it whole from
+  // YPlatformConfig.paged_memory, and leaves it zero for none. Changing page
+  // table entries needs no update here: the CPU reads them on every access.
+  // Kept ahead of code_page_generation so its 32-bit fields stay within a
+  // Cortex-M0+ immediate ldr offset without moving any earlier field.
+  YCPUPagedDataWindow paged_data_window;
+
   // One byte per code page: 0 while the decode cache holds nothing from the
   // page, and otherwise a count of the writes to it that wraps. A cached
   // decode records what its page stood at and is discarded once the two
@@ -573,13 +582,6 @@ typedef struct YCPUState {
   // path that reads a config field every instruction, and made the config an
   // object the caller had to keep alive for as long as the CPU.
   YCPUConfig config;
-
-  // Paged guest memory. The platform assigns it whole from
-  // YPlatformConfig.paged_memory, and leaves it zero for none. Changing page
-  // table entries needs no update here: the CPU reads them on every access.
-  // Read only where the direct data window does not reach, so it is last,
-  // where it moves no hotter field's offset.
-  YCPUPagedDataWindow paged_data_window;
 } YCPUState;
 
 // Initialize CPU state. The caller zero-initializes the YCPUState and fills in

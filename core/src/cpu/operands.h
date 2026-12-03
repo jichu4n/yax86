@@ -34,10 +34,8 @@ YCPUFromSignedOperand(YCPUWidth width, const YCPUOperand* operand);
 // pages, entry 0x4005 names frame 5, which starts at frames + 0x500.
 //
 // Only the entry's frame number is read: the caller checks the flags first.
-// YCPUGetPagedDataByte() and YCPUOpenPagedFetchWindow() share this, each
-// keeping its own checks inline: moving those here as well changed which way
-// the compiler laid out the branches, making a page in its frame the taken
-// branch, a cycle slower on a Cortex-M0+.
+// Used by YCPUOpenPagedFetchWindow(), which keeps its own checks inline so the
+// compiler keeps the resident hit path as fall-through on Cortex-M0+.
 Y_MODULE_PRIVATE_HEADER inline uint8_t* YCPUGetPagedFrame(
     const YCPUPagedDataWindow* window, uint16_t entry) {
   const uint32_t frame = entry & Y_CPU_PAGED_DATA_FRAME_MASK;

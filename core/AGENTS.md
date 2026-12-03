@@ -168,30 +168,63 @@ visibility, and how performance work is measured - are in the root
   it; and neither, for the CPU tests' helper and mocks. Both is for a host
   that holds part of memory directly and pages the rest, which the PicoCalc
   measured and dropped (`pico/picocalc/AGENTS.md`).
-- **A paged-only build pays for the direct window it does not have**, by
-  reading of the disassembly, not yet measured. Every inlined data access
-  first loads `direct_data_window.end`, compares and falls through, about 4
-  cycles on a Cortex-M0+, and then makes a call: the paged lookup is in the
-  out-of-line `YCPUReadMemoryByteOutsideDirectWindow()` and its write twin, an
-  arrangement measured only with paging off, where it won. So every data
-  access in a paged-only build costs a failed compare, a call and a return
-  before the lookup itself. And `paged_data_window` is last in `YCPUState`,
-  past the offsets a Cortex-M0+ load encodes, so the paged path spends 4-5
-  instructions forming addresses (`adds #117; adds #255`,
-  `movs #186; lsls #1`). It is last so that no field the direct path reads moves. Against
-  roughly 500 host cycles an emulated instruction on that board, each is
-  probably around 1%. Changes to try, measured with `pico/picocalc` on the
-  PicoCalc's RP2040 at 250MHz, `-O3`, running its seven DOS commands and the
-  DOS330 boot; and with `dos-boot` (`pico/bench`, RP2040 at 250MHz, `-O3`) to
-  show direct-only builds lose nothing:
-  - a core build option compiling the direct check out, the PicoCalc's
-    no-PSRAM fallback then paging its 128KB to itself with every page in its
-    frame;
-  - in that build, the paged lookup inlined at each access in place of the
-    direct check, so a page in its frame costs no call, weighed against the
-    larger code at every access site, all of it in SRAM;
-  - `paged_data_window` near the front of `YCPUState`, checking with
-    `objdump` that the direct path's fields stay within reach.
+- **Word accesses resolve their page once, not twice**, for both direct and
+  paged memory: `YCPUReadRawMemoryWord()`, `YCPUReadMemoryOperandWord()` and
+  `YCPUWriteMemoryOperandWord()` check that the 16-bit offset is not `0xFFFF`
+  (where the high byte wraps to offset 0 of the segment) and either read/write
+  two bytes directly from `direct_data_window` or call
+  `YCPUReadMemoryWordOutsideDirectWindow()` /
+  `YCPUWriteMemoryWordOutsideDirectWindow()` (`Y_HOT Y_NOINLINE` in SRAM),
+  which check `((offset + 1) >> page_shift) == page` and do one page-table
+  lookup and two byte accesses on the frame. Page straddles, segment wraps,
+  unmapped regions, and missing `RESIDENT`/`DIRTY` bits fall back to two
+  single-byte accesses (`Y_NOINLINE` in flash). Word writes report to the
+  decode cache through `YCPUNotifyMemoryWriteWord()`, which checks
+  `code_page_generation[page] == 0` and same-512B-code-page inline and sends
+  writes to active code pages or code-page straddles to a `Y_NOINLINE` slow
+  path (`YCPUNotifyMemoryWriteWordSlow()`), leaving `code_page_generation`
+  (including wraps from `0xFE`/`0xFF` via `YCPUInvalidateDecodeCachePage()`)
+  identical to two byte reports.
+- **Paged translation and `YCPUState` layout**: `paged_data_window` sits right
+  before `code_page_generation` in `YCPUState` (offset 80, leaving every
+  earlier field at its original offset), with `page_shift` stored as `uint32_t`
+  in what would otherwise be trailing padding, so all five fields (`pages`,
+  `frames`, `start`, `size`, `page_shift`) load via single Cortex-M0+ immediate
+  `ldr` offsets (`#80..#96`). Moving `paged_data_window` forward alone gained
+  **+0.83% on RP2040** (`5.418s` vs `5.463s`, -32B `core .text`). The four
+  paged helpers compute the frame index as
+  `((frame - page) << page_shift) + offset` (avoiding a `page_mask` calculation
+  and redundant null check) and keep the host callback in a `Y_NOINLINE` helper
+  so the resident hit path stays straight-line fall-through (+0.85% on RP2040,
+  +1.29% on RP2350 over the helper returning a nullable pointer). Marking
+  `YCPUInvalidateDecodeCachePage()` `Y_NOINLINE` stops GCC duplicating the
+  invalidation loop into SRAM write helpers and lets `YCPUWriteRawMemoryByte()`
+  inline cleanly out of flash. Together, these changes gain **+12.7% on RP2040**
+  (`4.847s` vs `5.463s`) and **+10.0% on RP2350** (`3.119s` vs `3.431s`) on
+  640KB paged `dos-boot` at 250MHz, `-O3`, while also speeding up direct builds
+  by **+1.8%** (`4.129s` vs `4.204s` RP2040, `2.701s` vs `2.750s` RP2350) and
+  saving ~416B/536B of SRAM.
+- **Why the direct-window check stays and the paged helpers stay `Y_NOINLINE`**:
+  measured on 640KB paged `dos-boot` at 250MHz, `-O3`:
+  - Removing `Y_NOINLINE` from the word paged helpers slowed `dos-boot` by
+    **1.9% on RP2040** (`4.983s` vs `4.890s`) and **0.9% on RP2350** (`3.157s`
+    vs `3.129s`) because `YCPUReadMemoryOperandWord()` /
+    `YCPUWriteMemoryOperandWord()` stopped inlining into
+    `YCPUReadRegisterOrMemoryOperand()` / `YCPUWriteOperandAddress()` and
+    pushed `YCPUReadRawMemoryWord()` to flash. Removing `Y_NOINLINE` from all
+    four paged helpers was also slower (`4.908s` RP2040, `3.144s` RP2350), even
+    with the direct check compiled out (`4.840s` vs `4.769s` on RP2040).
+  - Compiling out the direct-window check entirely (a paged-only core build)
+    gained a further **+2.54% on RP2040** (`4.769s` vs `4.890s`) and **+1.25%
+    on RP2350** (`3.091s` vs `3.129s`), but would force `pico/picocalc` to
+    page 128KB/256KB/384KB VMs and its no-PSRAM fallback to themselves (about
+    15-16% slower than direct and losing bulk `REP MOVS`/`STOS` runs) and split
+    the core build matrix. Keeping both windows gives most of the gain in one
+    build while speeding up direct hosts too.
+  - `Y_HOT` on `YCPUWriteRawMemoryByte()` measured slightly slower with paging
+    as well (`5.073s` vs `5.071s` RP2040, `3.246s` vs `3.244s` RP2350, +96-112B
+    SRAM), and with `YCPUInvalidateDecodeCachePage()` marked `Y_NOINLINE` it
+    inlines completely with no out-of-line copy left in flash.
 - **REP string runs plan only over the direct data window**, so in paged
   memory they go element by element, and a boot with more of memory paged
   retires a few hundred fewer instructions - the difference the bulk runs'

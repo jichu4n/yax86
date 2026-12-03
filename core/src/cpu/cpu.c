@@ -550,7 +550,8 @@ Y_PUBLIC void YCPUInvalidateDecodeCache(YCPUState* cpu) {
   cpu->decode_cache_head = 0;
 }
 
-Y_PUBLIC void YCPUInvalidateDecodeCachePage(YCPUState* cpu, uint32_t page) {
+Y_PUBLIC Y_NOINLINE void YCPUInvalidateDecodeCachePage(
+    YCPUState* cpu, uint32_t page) {
   page &= Y_CPU_NUM_CODE_PAGES - 1;
   cpu->code_page_generation[page] = 0;
   cpu->did_write_code_page = true;

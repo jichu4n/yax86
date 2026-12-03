@@ -282,7 +282,10 @@ round-trips through memory costs more than its instruction count suggests.**
   invalidation and self-modifying code are covered by `decode_cache_test.cpp`,
   `instructions_per_tick_test.cpp`, and `platform_decode_cache_test.cpp`.
 - `YCPUWriteRawMemoryByte()` stays unmarked: `Y_HOT` is **0.71% worse at
-  `-O3`** and 0.68% better at `-O2`, and `-O3` decides.
+  `-O3`** without paging and neutral-to-worse with paging (`5.073s` vs `5.071s`
+  RP2040, `3.246s` vs `3.244s` RP2350). With `YCPUInvalidateDecodeCachePage()`
+  marked `Y_NOINLINE`, `YCPUWriteRawMemoryByte()` inlines completely at `-O3`
+  with no out-of-line flash copy or veneer.
 
 ## The direct data window
 
@@ -308,17 +311,18 @@ round-trips through memory costs more than its instruction count suggests.**
   callback, so it is correctly excluded. Registration recomputes it.
 - A word straddling the top has its halves take different paths
   (`WordStraddlingTheTopOfTheWindow`).
-- **Outside the direct window, an access is a call to
-  `YCPUReadMemoryByteOutsideDirectWindow()` or
-  `YCPUWriteMemoryByteOutsideDirectWindow()`**, both `Y_HOT` and `Y_NOINLINE`,
-  which try the paged data window and then the host's callback. They are the
-  slow halves of `YCPUReadRawMemoryByte()` and `YCPUWriteRawMemoryByte()`,
-  which are inlined at every memory access, so each inlined copy carries only
-  the direct window's compare and load and a call. Measured with paging off,
-  with `dos-boot` (`pico/bench`, RP2040 at 250MHz, `-O3`): the paged test
-  inlined into every access cost 2.6%. With the callback moved out of line as
-  well, it is **2.6% faster** than with the callback inline: 4.6269 seconds
-  against 4.7458. The helpers in flash rather than SRAM measured 0.26% slower.
+- **Outside the direct window, an access calls one of four `Y_HOT Y_NOINLINE`
+  paged helpers** (`YCPUReadMemoryByteOutsideDirectWindow()`,
+  `YCPUWriteMemoryByteOutsideDirectWindow()`,
+  `YCPUReadMemoryWordOutsideDirectWindow()`,
+  `YCPUWriteMemoryWordOutsideDirectWindow()`), which try the paged data window
+  and fall back through `Y_NOINLINE` flash helpers to the host callbacks (or
+  two byte accesses when a word straddles a page boundary). Keeping the four
+  helpers `Y_NOINLINE` keeps the inlined direct-window fast paths small enough
+  for `YCPUReadMemoryOperandWord()` and `YCPUWriteMemoryOperandWord()` to
+  inline into `YCPUReadRegisterOrMemoryOperand()`, `YCPUWriteOperandAddress()`,
+  and stack handlers in SRAM — winning on both direct and paged builds (see
+  "platform - paged memory" in `core/AGENTS.md`).
 - The 8088 suite supplies a window - a sabotaged read fails within one opcode
   - and `CPUTestHelper` and the mocks run without one.
 
