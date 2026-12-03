@@ -168,23 +168,25 @@ export IDF_PATH=~/esp/esp-idf-v6.1.1
 
 ## The battery
 
-- **GPIO 4 (`BAT_ADC`) through the 2:1 divider**, median of 7 curve-fitting-
-  calibrated samples 200us apart, ×2 (`main/battery.c`), every ten seconds, on
-  the status row as the PicoCalc shows it: five cells and the percentage. No
-  smoothing is applied; wait for a logged battery run to show flicker before
-  adding any.
-- **The curve is LilyGO's shifted down 100mV, with 0% kept at 3,300mV**
-  (`4,100mV = 100%` down to `3,300mV = 0%`, #240). Per the T-Deck schematic,
-  `BAT_ADC`'s 100k/100k divider taps the switched `BAT` net downstream of `Q5`
-  (SI2307), `SW1` and `Q4` (SI2301), not the battery connector `P3` directly,
-  so on battery power it sees the cell under load minus the path drop. The
-  development unit read 4,092mV (99%) unplugged after hours of charging under
-  full backlight at 240MHz.
-- **`kDividerRatio` stays 2, not Meshtastic's 2.11**: Meshtastic's `2.11`
-  ("2.0 + 10% for correction of display undervoltage") was copied verbatim from
-  T-LoRa (`tlora_v2_1_18`) rather than measured on a T-Deck, and a proportional
-  multiplier distorts `millivolts` and inflates low-battery readings for a
-  roughly fixed load drop.
+- **GPIO 4 (`BAT_ADC`) through the 2:1 divider**, sampled as in LilyGoLib's
+  `src/LilyGo_T_Deck.cpp` (median of 7 calibrated samples 200us apart, using
+  ESP-IDF's curve-fitting calibration, ×2, in `main/battery.c`), every ten
+  seconds, on the status row as the PicoCalc shows it: five cells and the
+  percentage. No smoothing is applied; wait for a logged battery run to show
+  flicker before adding any.
+- **The curve is LilyGoLib's `src/LilyGo_T_Deck.cpp` curve shifted down 100mV,
+  with 0% kept at 3,300mV** (`4,100mV = 100%` down to `3,300mV = 0%`, #240).
+  Per the T-Deck schematic, `BAT_ADC`'s 100k/100k divider taps the switched
+  `BAT` net downstream of `Q5` (SI2307), `SW1` and `Q4` (SI2301, gated by
+  `PWR_EN`), not the battery connector `P3` directly, so on battery power it
+  sees the cell under load minus the path drop (and reads nothing unless
+  peripheral power is on). The development unit read 4,092mV (99%) unplugged
+  after hours of charging under full backlight at 240MHz.
+- **`kDividerRatio` stays 2, not Meshtastic's 2.11**: the same line, comment
+  and all ("2.0 + 10% for correction of display undervoltage"), appears in
+  seven other Meshtastic variants and was not measured on a T-Deck, and a
+  proportional multiplier distorts `millivolts` and inflates low-battery
+  readings for a roughly fixed load drop.
 - **On USB power the row shows `USB` with no percentage, above 4,400mV.** When
   `VBUS` is present it drives `Q5`'s gate high, cutting `VBAT` off from the
   system bus, and `BAT_ADC` reads `VBUS` through `D1` (1N5819): 4.75 to 4.83V

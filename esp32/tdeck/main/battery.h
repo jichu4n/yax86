@@ -1,8 +1,9 @@
 // The battery: its voltage, through a 2:1 divider on an ADC pin (GPIO 4,
-// downstream of Q5, SW1 and Q4), and a charge worked out from LilyGO's curve
-// shifted down 100mV for the loaded path drop (with 0% kept at 3,300mV). There
-// is no fuel gauge and no charging indication: the TP4065B's CHRG pin drives
-// only the blue LED.
+// downstream of Q5, SW1 and Q4, so peripheral power on GPIO 10 must be on),
+// sampled as in LilyGoLib's src/LilyGo_T_Deck.cpp, and a charge worked out
+// from LilyGO's curve shifted down 100mV for the loaded path drop (with 0%
+// kept at 3,300mV). There is no fuel gauge and no charging indication: the
+// TP4065B's CHRG pin drives only the blue LED.
 //
 // On USB power, VBUS turns Q5 off and isolates the battery from the divider,
 // so the pin reads VBUS through D1 (1N5819), about 4.75 to 4.83V; above
