@@ -61,6 +61,10 @@ void DisplayEndStatus(void);
 // live state, and the next frame draws it.
 void DisplaySetPower(bool is_on);
 
+// Set the backlight, 1 to kLcdMaxBacklight, from the display task, which owns
+// the panel.
+void DisplaySetBacklight(uint8_t level);
+
 // Send the frame buffer as the reply to the screenshot command with this id,
 // from the display task. Returns false if one is already being sent.
 bool DisplaySendScreenshot(uint32_t id);

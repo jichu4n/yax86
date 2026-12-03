@@ -5,6 +5,7 @@ set(floppy_data_prefix "${CMAKE_CURRENT_BINARY_DIR}/generated/dos_floppy_data")
 
 idf_component_register(
     SRCS
+        "battery.c"
         "console.c"
         "display.c"
         "emulator.c"
@@ -13,6 +14,8 @@ idf_component_register(
         "keymap.c"
         "lcd.c"
         "main.c"
+        "sdcard.c"
+        "speaker.c"
         "${floppy_data_prefix}.c"
         "${YAX86_CORE_ROOT}/core/yax86_core.c"
     INCLUDE_DIRS
@@ -20,14 +23,18 @@ idf_component_register(
         "${YAX86_CORE_ROOT}"
         "${CMAKE_CURRENT_BINARY_DIR}"
     PRIV_REQUIRES
+        esp_adc
         esp_driver_gpio
         esp_driver_i2c
+        esp_driver_i2s
+        esp_driver_sdspi
         esp_driver_spi
         esp_driver_usb_serial_jtag
         esp_lcd
         esp_psram
         esp_timer
         freertos
+        sdmmc
 )
 
 # ESP-IDF also reads this file in script mode, to collect requirements, where

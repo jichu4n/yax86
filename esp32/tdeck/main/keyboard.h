@@ -50,6 +50,8 @@ typedef struct KeyboardStats {
   uint32_t num_ghost_holds;
   uint32_t num_events;
   uint32_t num_dropped;
+  // The keyboard's backlight, 0 to 255, as last set.
+  uint8_t backlight;
 } KeyboardStats;
 
 // Start reading on the first core. The board's power must already be on.
@@ -57,6 +59,10 @@ void KeyboardStart(void);
 
 // Take the next event, without waiting. Called from one task only.
 bool KeyboardNextEvent(KeyboardEvent* event);
+
+// Set the keyboard's backlight, 0 for off to 255, from the keyboard's task,
+// which owns the bus.
+void KeyboardSetBacklight(uint8_t level);
 
 KeyboardStats KeyboardGetStats(void);
 

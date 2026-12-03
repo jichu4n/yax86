@@ -7,9 +7,10 @@ Read `pico/bench/AGENTS.md` for the workload; this file has what differs.
 - A consumer of the core like `pico/bench`: `main/main.c` uses only the public
   interface. A standalone ESP-IDF project, pinned to **ESP-IDF v6.1.1**
   (Xtensa GCC 15.2.0). Figures compare only within one compiler version.
-- **The invariant is `pico/bench`'s**: 640KB retires 2,397,216 instructions
-  in 28,668,651 cycles whether it is paged or direct, and 128KB direct
-  2,348,107 in 28,163,841. Both reproduce on the board and natively.
+- **The invariant is `pico/bench`'s**: 640KB retires 2,397,746 instructions
+  in 28,674,947 cycles whether it is paged or direct, and 128KB direct
+  2,348,578 in 28,169,209. Both reproduce on the board and natively. When
+  the core moves them, `pico/bench/AGENTS.md` has the new counts first.
 - `esp32/common/yax86_hot.h` is force-included as the Pico's is, putting
   `Y_HOT` in IRAM and `Y_HOT_DATA` in DRAM. Data goes in DRAM, not IRAM:
   data read a byte at a time does not belong on the instruction bus.
@@ -77,30 +78,37 @@ button pressed, whatever the last image did.
 ## Current figures
 
 ESP-IDF v6.1.1, GCC 15.2.0, 240MHz, flash QIO 80MHz, PSRAM octal 80MHz,
-32KB instruction cache and 64KB data cache with 64-byte lines, on a T-Deck
-Plus (ESP32-S3 v0.2), three runs each but the first row:
+32KB instruction cache and 64KB data cache with 64-byte lines, `Y_HOT` in
+IRAM, `-O3`, on a T-Deck Plus (ESP32-S3 v0.2), at #233's decode cache:
+
+| guest memory | seconds | emulated MHz | MIPS | vs a real 8088 | spread |
+| --- | --- | --- | --- | --- | --- |
+| 640KB PSRAM | **3.117978** | **9.197** | **0.769** | **192.8%** | 0.013%, three runs |
+| 128KB SRAM | 3.063710 | 9.194 | 0.767 | 192.8% | one run |
+
+- #233's decode cache made the 640KB boot 4.4% faster here, from 3.255074
+  seconds. The core's `.text` is 105,438 bytes.
+
+Measured before #233, each against the others in its set, three runs each
+but the last:
 
 | layout | seconds | emulated MHz | MIPS | vs a real 8088 | spread |
 | --- | --- | --- | --- | --- | --- |
-| 640KB PSRAM, `Y_HOT` in IRAM, `-O3` | **3.255074** | **8.807** | **0.736** | **184.6%** | 0.012% |
+| 640KB PSRAM, `Y_HOT` in IRAM, `-O3` | **3.257892** | **8.800** | **0.736** | **184.5%** | 0.012% |
 | 640KB PSRAM, all in flash, `-O3` | 3.256602 | 8.803 | 0.736 | 184.6% | 0.005% |
 | 640KB PSRAM, `Y_HOT` in IRAM, `-O2` | 3.514449 | 8.157 | 0.682 | 171.0% | 0.011% |
 | 128KB SRAM, `Y_HOT` in IRAM, `-O3` | 3.191683 | 8.824 | 0.736 | 185.0% | one run |
 
-- The first row is with request ids, which moved it 0.09% from 3.257892
-  seconds by moving the harness's code; the others are from before, so
-  compare each with 3.257892.
-- **Guest RAM in PSRAM costs `dos-boot` nothing measurable**: 0.736 MIPS
+- **Guest RAM in PSRAM costs `dos-boot` nothing measurable**: the same MIPS
   either way, the data cache holding what the boot touches. No pager is
   needed for this workload. It touches little memory, so the PicoCalc's
   longer workloads (`pico/bench/AGENTS.md`, "PicoCalc workloads") are the
   test that remains, once there is a runtime to run them.
-- **`Y_HOT` in IRAM is worth nothing here**: all in flash is 0.04% faster,
+- **`Y_HOT` in IRAM is worth nothing here**: all in flash was 0.04% faster,
   the hot path running from the 32KB instruction cache as fast as from IRAM.
   This is with nothing else running; display and SD traffic, sharing the
   caches and the MSPI bus, may change it.
-- `-O3` is 7.9% faster than `-O2`.
-- Against the Pico 2's 3.584092 seconds at 250MHz, 640KB paged
-  (`pico/bench/AGENTS.md`, a cross-check rather than a baseline: another
-  compiler), the S3 is 10.0% faster.
-- The core's `.text` is 104,635 bytes at `-O3`.
+- `-O3` was 7.9% faster than `-O2`.
+- Against the Pico 2's 3.584092 seconds at 250MHz, 640KB paged, also before
+  #233 (`pico/bench/AGENTS.md`, a cross-check rather than a baseline: another
+  compiler), the S3 was 10.0% faster.

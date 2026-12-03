@@ -11,6 +11,10 @@ enum {
   // The controller's commands: raw mode answers each read with the whole
   // matrix, a byte a column and a bit a row, set while held.
   kControllerRawModeCommand = 0x03,
+  // The backlight, its level the next byte. The controller's handler for it
+  // falls through into the next command's and reads one more byte, which
+  // missing reads as -1 and changes nothing.
+  kControllerBacklightCommand = 0x01,
   kControllerI2cHz = 100000,
   kControllerTimeoutMs = 50,
   // Raw mode is asked for again now and then, in case the controller has
@@ -54,6 +58,10 @@ static portMUX_TYPE g_stats_lock = portMUX_INITIALIZER_UNLOCKED;
 static KeyboardStats g_stats;
 
 static volatile uint32_t g_trackball_edges[4];
+
+// A backlight level asked for and not yet sent, or kNoBacklightRequest.
+enum { kNoBacklightRequest = -1 };
+static volatile int16_t g_backlight_request = kNoBacklightRequest;
 
 static void IRAM_ATTR OnTrackballEdge(void* argument) {
   ++g_trackball_edges[(uintptr_t)argument];
@@ -146,6 +154,23 @@ static void SetRawMode(void) {
   taskEXIT_CRITICAL(&g_stats_lock);
 }
 
+static void SendBacklight(void) {
+  const int16_t request = __atomic_exchange_n(
+      &g_backlight_request, kNoBacklightRequest, __ATOMIC_ACQ_REL);
+  if (request == kNoBacklightRequest) {
+    return;
+  }
+  const uint8_t level = (uint8_t)request;
+  const uint8_t command[] = {kControllerBacklightCommand, level};
+  if (i2c_master_transmit(
+          g_controller, command, sizeof(command), kControllerTimeoutMs) ==
+      ESP_OK) {
+    taskENTER_CRITICAL(&g_stats_lock);
+    g_stats.backlight = level;
+    taskEXIT_CRITICAL(&g_stats_lock);
+  }
+}
+
 static void KeyboardTask(void* argument) {
   (void)argument;
   uint8_t accepted[kKeyboardNumColumns] = {0};
@@ -172,6 +197,7 @@ static void KeyboardTask(void* argument) {
       TakeScan(scan, accepted);
     }
     TakeTrackball(consumed, &was_click_held);
+    SendBacklight();
   }
 }
 
@@ -219,6 +245,10 @@ void KeyboardStart(void) {
   xTaskCreateStaticPinnedToCore(
       KeyboardTask, "keyboard", kTaskStackSize, NULL, kTaskPriority, stack,
       &task, kTaskCore);
+}
+
+void KeyboardSetBacklight(uint8_t level) {
+  __atomic_store_n(&g_backlight_request, (int16_t)level, __ATOMIC_RELEASE);
 }
 
 bool KeyboardNextEvent(KeyboardEvent* event) {

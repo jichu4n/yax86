@@ -14,6 +14,7 @@ enum {
 
 YLogger g_runtime_logger;
 YLogger g_display_logger;
+YLogger g_startup_logger;
 YLoggerConfig g_machine_log_config;
 
 const YLogModule kRuntimeLogModule = {
@@ -54,6 +55,7 @@ void ConsoleInit(void) {
   g_log_config.min_level = Y_LOG_LEVEL_INFO;
   YLoggerInit(&g_runtime_logger, &g_log_config);
   YLoggerInit(&g_display_logger, &g_log_config);
+  YLoggerInit(&g_startup_logger, &g_log_config);
 
   g_machine_log_config.write_line = ConsoleWriteLine;
   g_machine_log_config.enabled_modules = 0xFFFFFFFF;
