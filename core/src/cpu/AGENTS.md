@@ -55,12 +55,11 @@ round-trips through memory costs more than its instruction count suggests.**
   because a reused destination - `YCPUTick()` reuses one for the life of the
   CPU - keeps nothing an executing instruction reads from the last decode,
   which `ADecodeKeepsNothingOfThePreviousInstruction` pins.
-- **`YCPUInstruction` is 12 bytes (11 bytes used + 1 trailing spare byte), and
-  `YCPUModRM` keeps whole bytes.** Bitfields for `mod`/`reg`/`rm` measured
-  **0.95% slower at `-O3` and 2.18% at `-O2`** (112-120 bytes larger), since
-  every memory operand and cycle computation reads them. The rest is packed to
-  hold `YCPUDecodeCacheEntry` to 16 bytes so 768 slots fit in 12KB with one
-  byte left spare for a per-slot form selector:
+- **`YCPUInstruction` is 12 bytes, and `YCPUModRM` keeps whole bytes.**
+  Bitfields for `mod`/`reg`/`rm` measured **0.95% slower at `-O3` and 2.18% at
+  `-O2`** (112-120 bytes larger), since every memory operand and cycle
+  computation reads them. The rest is packed to hold `YCPUDecodeCacheEntry` to
+  16 bytes so 768 slots fit in 12KB, with byte 11 holding `form`:
   - `has_mod_rm`, `displacement_size` and `immediate_size` live only as locals
     during decode; `displacement` is sign-extended to `uint16_t` at decode time
     so `YCPUGetMemoryOperandAddress()` adds it directly with no size switch;
@@ -118,8 +117,8 @@ round-trips through memory costs more than its instruction count suggests.**
   4-way set-associative table of 16-bit byte offsets (`slot *
   sizeof(YCPUDecodeCacheEntry)`) covering every decoded instruction. Each slot
   (`YCPUDecodeCacheEntry`) is 16 bytes: a 4-byte packed `tag` followed by a
-  12-byte `YCPUInstruction` (11 bytes used + 1 trailing byte kept spare). A run
-  steps through consecutive pool slots via `++entry` while
+  12-byte `YCPUInstruction` (whose trailing byte holds `form`). A run steps
+  through consecutive pool slots via `++entry` while
   `!YCPUIsDecodeCacheEntryBlockEnd(entry)` and `!cpu->did_write_code_page`,
   consulting the index only at block entries and control transfers (~15% of
   instructions on CheckIt, ~27% on `dos-boot`, and 32-42% across the seven DOS
@@ -353,17 +352,70 @@ round-trips through memory costs more than its instruction count suggests.**
 
 ## The execute path
 
-- `YCPUExecuteInstruction()` looks up `YCPUOpcodeTable[instruction->opcode]`
-  and delegates to `YCPUExecuteDecodedInstruction()`; `YCPUTick()` calls
-  `YCPUExecuteDecodedInstruction()` directly with the table entry already in
-  hand.
+- **`YCPUTick()` dispatches every decoded slot through
+  `YCPUFormHandlers[instruction->form](cpu, instruction)`**, a table of `Y_HOT`
+  leaf handlers in SRAM indexed by `YCPUInstruction.form` (settled once at
+  decode time by `YCPUClassifyInstructionForm()` in byte 11 of the 12-byte
+  `YCPUInstruction`, keeping 16-byte slots). Entry 0
+  (`Y_CPU_FORM_GENERIC`) is `YCPUExecuteGenericForm()`, which falls back to
+  `YCPUOpcodeTable[instruction->opcode]`. The other 15 entries cover the
+  hottest register and immediate forms (`Jcc` unsigned and signed including
+  `0x60`-`0x6F` aliases, `MOV r16,r16` both directions, `MOV r16,imm16`,
+  `PUSH`/`POP r16`, `ADD`/`SUB`/`CMP r16,simm8`, `TEST r8,r8`, `CALL rel16`,
+  `RET` including `0xC1`, `LOOP`, `JMP rel8`).
+- **Why a form-indexed function pointer table beat both `switch(form)` and
+  per-slot function pointers** (all measured with the same 15 forms and folded
+  continue checks on 640KB paged `dos-boot` at 250MHz, `-O3`, against master
+  `4.8470s` RP2040 / `3.1193s` RP2350, invariant unchanged at `2,397,746` /
+  `28,674,947`):
+  - Out-of-line `switch(form)` (`Y_NOINLINE`): `4.6333s` (+4.61%) RP2040,
+    `2.9231s` (+6.71%) RP2350 (+1,024 B SRAM). GCC pushes 5 registers and
+    allocates a 20-byte stack frame for the shared switch body even on leaf
+    forms like `MOV r16,r16`, and generic instructions take an extra call hop.
+  - Inlined `switch(form)` in `YCPUTick()`: `4.4588s` (+8.71%) RP2040,
+    `2.8418s` (+9.76%) RP2350 (+1,088 B SRAM).
+  - Per-slot function pointer in `YCPUDecodeCacheEntry` (20-byte slots, +3,072 B
+    SRAM): `4.3160s` (+12.30%) RP2040, `2.7991s` (+11.44%) RP2350 (1.47% slower
+    than the table on RP2350 because of 20-byte stride arithmetic and 3KB more
+    SRAM).
+  - **`YCPUFormHandlers[form]` table (16-byte slots, `uint32_t remaining`)**:
+    **`4.3388s` (+11.71%, 6.609 MHz, 138.6% of 8088)** RP2040 and **`2.7579s`
+    (+13.10%, 10.397 MHz, 218.0%)** RP2350, for +1,168 B / +1,216 B SRAM in
+    `pico/picocalc` (leaving 9,216 B free on RP2040 and 8,400 B on RP2350).
+    Each form is an independent leaf function (e.g. 16 bytes with zero stack
+    pushes for `MOV r16,r16`), so adding further forms adds no register
+    pressure to `YCPUTick()` or sibling handlers. On the seven DOS commands
+    (`workloads/bench.txt`), total processor time drops from `128.795s` to
+    `118.816s` (**+8.40%**) on RP2040 and `77.045s` to `70.960s` (**+8.57%**)
+    on RP2350 (faster on every command, up to +23.1% / +22.8% on `SIEVE`), and
+    CheckIt 3.0 (`CHECKMAX`, RP2350) rises from `1,535` to `1,754`-`1,768`
+    Dhrystones (**+14.7%**).
+- **Keep `YCPUFormHandlers` and `YCPUFormJccFlagBitmasks` in flash**, and leave
+  the existing `Y_HOT` marks on superseded generic handlers alone: placing the
+  two small tables in SRAM with `Y_HOT_DATA` measured neutral (`4.3498s` vs
+  `4.3491s` RP2040, `2.7563s` vs `2.7580s` RP2350), and stripping `Y_HOT` from
+  the seven superseded generic handlers shifted code layout and slowed both
+  chips by 0.6-0.8% (`4.3731s` RP2040, `2.7756s` RP2350).
+- **`YCPUExecuteInstruction()` stays the generic reference path**: it looks up
+  `YCPUOpcodeTable[instruction->opcode]` and delegates to
+  `YCPUExecuteDecodedInstruction()`. `specialised_handler_test.cpp` and
+  `hardware_test.cpp` run instructions through both `YCPUExecuteInstruction()`
+  and `YCPUTick()` in lockstep and assert identical registers, all 16 flag
+  bits, memory, cycles, and `code_page_generation` write counts.
 - **Every table entry has a handler.** The eight prefix bytes can never reach
   `opcode` after a fetch; they point at `YCPUExecuteInvalidOpcode()` for a
   hand-built instruction. `EveryEntryHasAHandler` keeps a later entry from
   being a call through null.
-- **`YCPUExecuteDecodedInstruction()` is `Y_NOINLINE`**: inlined into
-  `YCPUTick()` it is 31% slower, both spilling. The effect only appears with
-  the hot path in SRAM. Worth 1.84% at `-O3` and 4.58% at `-O2`.
+- **Keep instruction execution out of line from `YCPUTick()`**: on Cortex-M0+,
+  the run loop and executor compete for the same few registers, so folding the
+  executor into `YCPUTick()` spills both (inlining `switch(form)` into
+  `YCPUTick()` measured 2.8% slower on RP2040 and 3.0% slower on RP2350 than
+  calling the out-of-line `YCPUFormHandlers[]` leaf handlers, consistent with
+  the earlier 31% slowdown when `YCPUExecuteDecodedInstruction()` was inlined
+  into `YCPUTick()`). `YCPUExecuteDecodedInstruction()` is now reached only
+  from `YCPUExecuteInstruction()` and keeps its existing `Y_HOT Y_NOINLINE`
+  marks (20 bytes in SRAM) for the same layout reason as the superseded generic
+  handlers above.
 
 ## Operand dispatch
 
@@ -566,10 +618,32 @@ round-trips through memory costs more than its instruction count suggests.**
   normalizes for each cap's own invariant: 2 gives 5.349, 4 5.554, 8 5.657, 16
   5.719, 32 5.746. **16 is where it stops paying** - 2.9% over 4, where 32
   adds 0.5% for twice the overshoot.
-- **A run ends at whatever the end of a tick would have handled**: the
-  budget, a self-raised interrupt (`has_pending_internal_interrupt` - `INT
-  n`, `INTO`, divide error), a requested stop, `HLT`, TF, and the interrupt
-  hint. Without a hint it ends the run rather than guessing.
+- **A run ends at whatever the end of a tick would have handled**, folded out
+  of the per-instruction loop where possible (worth **+1.84% on RP2040** and
+  **+2.49% on RP2350** on top of the form plumbing, with identical `dos-boot`
+  counts):
+  - Conditions invariant across a run - `TF` on entry, `max_run_cycles == 0`,
+    `decode_cache == NULL`, `interrupt_request_hint == NULL`, or
+    `*interrupt_request_hint == true` - are tested once before the loop and
+    clamp the `uint32_t remaining` countdown to `1` (`uint32_t` rather than
+    `uint8_t` avoids a `uxtb` + `cmp #0` per instruction, worth +0.24% on
+    RP2040). While the hint reads false on entry, no non-port instruction in
+    the run can raise an external IRQ because devices only advance between
+    ticks.
+  - Mid-run stop conditions (`has_pending_internal_interrupt`, `is_halted`,
+    port instructions, and setting `TF` via `POPF`/`IRET`) cannot happen in
+    specialised forms; they are checked only inside `YCPUExecuteGenericForm()`
+    and reported via `YCPUStepResult` (`Y_CPU_STEP_CONTINUE` /
+    `Y_CPU_STEP_STOP_RUN` / `Y_CPU_STEP_INVALID`), so the loop tests one status
+    code, `--remaining`, and `pending_cycles >= max_run_cycles`.
+  - `YCPUDecodeBlock()` ends a block before any port instruction (and
+    `YCPUInstructionEndsBlock()` ends a block after one), so straight-line
+    `++entry` fall-through never lands on a port instruction and skips the port
+    check; block entry (`entry == NULL`) still stops before a port instruction
+    when `did_execute_instruction` is true.
+  - `instruction_cs` and `instruction_ip` for `invalid_instruction` logging are
+    recovered on the cold `Y_CPU_STEP_INVALID` path (`IP - instruction->size`),
+    avoiding two live registers across every handler call.
 - **A port access gets a tick to itself**: a run ends after one, since it can
   move the deadline, and does not continue into one, since a port handler
   calls `YPlatformSync()` and mid-run the clock lags the instructions already

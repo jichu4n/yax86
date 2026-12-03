@@ -244,6 +244,8 @@ bool LoadMooFile(const std::string& path, std::vector<MooTest>* tests) {
 // ============================================================================
 
 uint8_t g_memory[kMemorySize];
+uint8_t g_generic_memory[kMemorySize];
+std::vector<uint32_t> g_generic_written_addresses;
 
 uint8_t TestReadMemoryByte(Y_UNUSED YCPUState* cpu, uint32_t address) {
   return address < kMemorySize ? g_memory[address] : 0xFF;
@@ -254,6 +256,29 @@ void TestWriteMemoryByte(
   if (address < kMemorySize) {
     g_memory[address] = value;
   }
+}
+
+uint8_t TestGenericReadMemoryByte(Y_UNUSED YCPUState* cpu, uint32_t address) {
+  return address < kMemorySize ? g_generic_memory[address] : 0xFF;
+}
+
+void TestGenericWriteMemoryByte(
+    Y_UNUSED YCPUState* cpu, uint32_t address, uint8_t value) {
+  if (address < kMemorySize) {
+    g_generic_memory[address] = value;
+    g_generic_written_addresses.push_back(address);
+  }
+}
+
+void GetGenericInstructionFetchWindow(YCPUState* cpu, uint32_t address) {
+  YCPUInstructionFetchWindow* window = &cpu->instruction_fetch_window;
+  if (address >= kMemorySize) {
+    window->data = NULL;
+    return;
+  }
+  window->data = g_generic_memory;
+  window->start = 0;
+  window->end = kMemorySize;
 }
 
 // Hands instruction fetch a direct window over the whole of memory.
@@ -467,6 +492,154 @@ std::string RunMooTest(
   }
 
   YCPUTick(&cpu, UINT16_MAX);
+
+  // When this instruction executed through a specialised form (and TF was clear
+  // so YCPUTick() did not also dispatch a single-step interrupt), run the same
+  // initial state through the generic opcode-table path
+  // (YCPUExecuteInstruction) and verify that registers, all 16 flag bits,
+  // memory, cycles and write counts match identically.
+  const bool was_tf_set = test.initial.registers.present[13] &&
+                          (test.initial.registers.value[13] & Y_CPU_TF) != 0;
+  if (decode_cache[0].instruction.form != 0 && !was_tf_set) {
+    g_generic_written_addresses.clear();
+    YCPUState generic_cpu = {};
+    generic_cpu.config.read_memory_byte = TestGenericReadMemoryByte;
+    generic_cpu.config.write_memory_byte = TestGenericWriteMemoryByte;
+    generic_cpu.config.get_instruction_fetch_window =
+        GetGenericInstructionFetchWindow;
+    YCPUInit(&generic_cpu);
+    for (int i = 0; i < kNumMooRegisters; ++i) {
+      if (!test.initial.registers.present[i]) {
+        continue;
+      }
+      const int reg = kMooRegisterOrder[i];
+      if (reg == kFlagsPseudoRegister) {
+        generic_cpu.flags = test.initial.registers.value[i];
+      } else {
+        generic_cpu.registers[reg] = test.initial.registers.value[i];
+      }
+    }
+    for (const auto& entry : test.initial.ram) {
+      if (entry.first < kMemorySize) {
+        g_generic_memory[entry.first] = entry.second;
+      }
+    }
+    // Match the code page generation that YCPUDecodeBlock() initialized when
+    // decoding the instruction at CS:IP.
+    const uint32_t cs_ip_page = (ToLinearAddress(
+                                     generic_cpu.registers[Y_CPU_CS],
+                                     generic_cpu.registers[Y_CPU_IP]) >>
+                                 Y_CPU_CODE_PAGE_SHIFT) &
+                                (Y_CPU_NUM_CODE_PAGES - 1);
+    if (cpu.code_page_generation[cs_ip_page] != 0 || cpu.did_write_code_page) {
+      generic_cpu.code_page_generation[cs_ip_page] = 1;
+    }
+
+    YCPUInstruction generic_instr = {};
+    YCPUFetchNextInstruction(&generic_cpu, &generic_instr);
+    generic_cpu.pending_cycles = 0;
+    generic_cpu.registers[Y_CPU_IP] += generic_instr.size;
+    YCPUAddCycles(&generic_cpu, generic_instr.base_cycles);
+    YCPUExecuteInstruction(&generic_cpu, &generic_instr);
+
+    char lockstep_msg[512];
+    for (int r = 0; r < Y_CPU_NUM_REGISTERS; ++r) {
+      if (cpu.registers[r] != generic_cpu.registers[r]) {
+        snprintf(
+            lockstep_msg, sizeof(lockstep_msg),
+            "%s [lockstep]: reg %d spec=%04X gen=%04X [%s]", test.name.c_str(),
+            r, cpu.registers[r], generic_cpu.registers[r],
+            DescribeBytes(test.bytes).c_str());
+        for (const auto& entry : test.initial.ram) {
+          if (entry.first < kMemorySize) {
+            g_generic_memory[entry.first] = 0;
+          }
+        }
+        for (uint32_t addr : g_generic_written_addresses) {
+          g_generic_memory[addr] = 0;
+        }
+        return lockstep_msg;
+      }
+    }
+    if (cpu.flags != generic_cpu.flags) {
+      snprintf(
+          lockstep_msg, sizeof(lockstep_msg),
+          "%s [lockstep]: flags spec=%04X gen=%04X [%s]", test.name.c_str(),
+          cpu.flags, generic_cpu.flags, DescribeBytes(test.bytes).c_str());
+      for (const auto& entry : test.initial.ram) {
+        if (entry.first < kMemorySize) {
+          g_generic_memory[entry.first] = 0;
+        }
+      }
+      for (uint32_t addr : g_generic_written_addresses) {
+        g_generic_memory[addr] = 0;
+      }
+      return lockstep_msg;
+    }
+    if (cpu.cycles_this_tick != generic_cpu.pending_cycles) {
+      snprintf(
+          lockstep_msg, sizeof(lockstep_msg),
+          "%s [lockstep]: cycles spec=%u gen=%u [%s]", test.name.c_str(),
+          cpu.cycles_this_tick, generic_cpu.pending_cycles,
+          DescribeBytes(test.bytes).c_str());
+      for (const auto& entry : test.initial.ram) {
+        if (entry.first < kMemorySize) {
+          g_generic_memory[entry.first] = 0;
+        }
+      }
+      for (uint32_t addr : g_generic_written_addresses) {
+        g_generic_memory[addr] = 0;
+      }
+      return lockstep_msg;
+    }
+    if (cpu.code_page_generation[cs_ip_page] !=
+            generic_cpu.code_page_generation[cs_ip_page] ||
+        cpu.did_write_code_page != generic_cpu.did_write_code_page) {
+      snprintf(
+          lockstep_msg, sizeof(lockstep_msg),
+          "%s [lockstep]: code_page_gen spec=%u/%d gen=%u/%d [%s]",
+          test.name.c_str(), cpu.code_page_generation[cs_ip_page],
+          (int)cpu.did_write_code_page,
+          generic_cpu.code_page_generation[cs_ip_page],
+          (int)generic_cpu.did_write_code_page,
+          DescribeBytes(test.bytes).c_str());
+      for (const auto& entry : test.initial.ram) {
+        if (entry.first < kMemorySize) {
+          g_generic_memory[entry.first] = 0;
+        }
+      }
+      for (uint32_t addr : g_generic_written_addresses) {
+        g_generic_memory[addr] = 0;
+      }
+      return lockstep_msg;
+    }
+    for (uint32_t addr : g_generic_written_addresses) {
+      if (g_memory[addr] != g_generic_memory[addr]) {
+        snprintf(
+            lockstep_msg, sizeof(lockstep_msg),
+            "%s [lockstep]: mem %05X spec=%02X gen=%02X [%s]",
+            test.name.c_str(), addr, g_memory[addr], g_generic_memory[addr],
+            DescribeBytes(test.bytes).c_str());
+        for (const auto& entry : test.initial.ram) {
+          if (entry.first < kMemorySize) {
+            g_generic_memory[entry.first] = 0;
+          }
+        }
+        for (uint32_t waddr : g_generic_written_addresses) {
+          g_generic_memory[waddr] = 0;
+        }
+        return lockstep_msg;
+      }
+    }
+    for (const auto& entry : test.initial.ram) {
+      if (entry.first < kMemorySize) {
+        g_generic_memory[entry.first] = 0;
+      }
+    }
+    for (uint32_t addr : g_generic_written_addresses) {
+      g_generic_memory[addr] = 0;
+    }
+  }
 
   char message[512];
   for (int i = 0; i < kNumMooRegisters; ++i) {

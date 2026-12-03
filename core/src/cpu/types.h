@@ -132,6 +132,45 @@ typedef struct YCPUOperand {
   YCPUOperandValue value;
 } YCPUOperand;
 
+// Specialised execution form selected at decode time and stored in
+// YCPUInstruction.form. Zero selects the generic opcode-table path.
+typedef enum YCPUInstructionForm {
+  Y_CPU_FORM_GENERIC = 0,
+  // Jcc rel8 is a single encoding form split into two handlers because the
+  // condition codes use different flag tests: 0x60..0x6B / 0x70..0x7B test a
+  // single flag bitmask (YCPUFormJccFlagBitmasks[]), while 0x6C..0x6F /
+  // 0x7C..0x7F compare SF against OF (plus ZF for JLE/JG).
+  Y_CPU_FORM_JCC_UNSIGNED,
+  Y_CPU_FORM_JCC_SIGNED,
+  // 0x8B mod=3: MOV r16, r16 (reg <- rm)
+  Y_CPU_FORM_MOV_R16_R16,
+  // 0x89 mod=3: MOV r16, r16 (rm <- reg)
+  Y_CPU_FORM_MOV_RM16_R16,
+  // 0xB8..0xBF: MOV r16, imm16
+  Y_CPU_FORM_MOV_R16_IMM16,
+  // 0x50..0x57: PUSH r16
+  Y_CPU_FORM_PUSH_R16,
+  // 0x58..0x5F: POP r16
+  Y_CPU_FORM_POP_R16,
+  // 0x83 mod=3 reg=0: ADD r16, simm8
+  Y_CPU_FORM_ADD_R16_SIMM8,
+  // 0x83 mod=3 reg=5: SUB r16, simm8
+  Y_CPU_FORM_SUB_R16_SIMM8,
+  // 0x83 mod=3 reg=7: CMP r16, simm8
+  Y_CPU_FORM_CMP_R16_SIMM8,
+  // 0x84 mod=3: TEST r8, r8
+  Y_CPU_FORM_TEST_R8_R8,
+  // 0xE8: CALL rel16
+  Y_CPU_FORM_CALL_REL16,
+  // 0xC1, 0xC3: RET
+  Y_CPU_FORM_RET,
+  // 0xE2: LOOP rel8
+  Y_CPU_FORM_LOOP,
+  // 0xEB: JMP rel8
+  Y_CPU_FORM_JMP_REL8,
+  Y_CPU_NUM_FORMS,
+} YCPUInstructionForm;
+
 // Instruction types.
 
 struct YCPUOpcodeMetadata;
