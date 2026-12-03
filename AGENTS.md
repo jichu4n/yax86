@@ -52,6 +52,27 @@ touches too.
 | `resources/` | Floppy and disk images, and third-party code kept as released. |
 | `.cache/` | Downloaded references - GLaBIOS source, the 8088 test suite, other emulators. Not in the repository. |
 
+### Sharing code between the MCU targets - not yet settled
+
+The Pico and ESP32-S3 targets share code by reaching into each other's
+trees, which is to be reorganized; until then, do not add to it without
+deciding where shared code goes.
+
+- **Host tools**: `pico/picocalc/debug.ts` drives the T-Deck too;
+  `esp32/bench/run.ts` and `esp32/common/serial.ts` import
+  `pico/bench/logfmt.ts`, `serial.ts` and `run.ts`, and `pico/bench/serial.ts`
+  mixes generic port I/O with Pico discovery. The direction proposed: a
+  neutral home such as `tools/device/` for logfmt, port I/O, each board
+  kind's discovery and `debug.ts`, with platform trees depending on it and
+  never on each other. Renames only; no firmware image changes.
+- **Firmware**: nothing is shared, so the same portable C is copied - the
+  boot to the prompt (in `pico/bench`, `pico/picocalc`, `esp32/bench` and
+  `esp32/tdeck`), the debug commands' parsing, replies, `screen` and
+  `screenshot` encoding (PicoCalc and T-Deck). It belongs in a directory both
+  compile, over the core's public interface. This is the first slice of
+  splitting the PicoCalc runtime (#215, Phase 3), and moves PicoCalc code, so
+  it is measured on a PicoCalc against `master` (`pico/bench/AGENTS.md`).
+
 ## Building and testing
 
 CMake. Native and Emscripten output go to `build-native` and
