@@ -1,14 +1,13 @@
-// The battery: its voltage, through a 2:1 divider on an ADC pin, and a charge
-// worked out from it by the same computation as LilyGO's own firmware -
-// LilyGoLib's src/LilyGo_T_Deck.cpp, its factory firmware's library. There
-// is no fuel gauge and no charging indication: LilyGO's notes say a precise
-// charge is not available.
+// The battery: its voltage, through a 2:1 divider on an ADC pin (GPIO 4,
+// downstream of Q5, SW1 and Q4), and a charge worked out from LilyGO's curve
+// shifted down 100mV for the loaded path drop (with 0% kept at 3,300mV). There
+// is no fuel gauge and no charging indication: the TP4065B's CHRG pin drives
+// only the blue LED.
 //
-// A full battery reads about 4.1V, so it shows about 90% - why, and whether
-// to calibrate it, is open: see esp32/tdeck/AGENTS.md. On USB power the pin
-// reads the supply, about 4.8V, more than a LiPo holds; above
-// kBatteryExternalMillivolts it is taken as external power, as LilyGO takes
-// it, with no charge known.
+// On USB power, VBUS turns Q5 off and isolates the battery from the divider,
+// so the pin reads VBUS through D1 (1N5819), about 4.75 to 4.83V; above
+// kBatteryExternalMillivolts it is taken as external power with no charge
+// known.
 #ifndef YAX86_TDECK_BATTERY_H
 #define YAX86_TDECK_BATTERY_H
 
@@ -35,8 +34,9 @@ typedef struct BatteryRange {
 } BatteryRange;
 
 enum {
-  // Above this the reading is the external supply: LilyGO's threshold.
-  kBatteryExternalMillivolts = 4200,
+  // Above this the reading is the external supply: ~200mV above a 4.2V cell's
+  // termination, and below a 4.75V USB port minus D1's Schottky drop (~4.45V).
+  kBatteryExternalMillivolts = 4400,
 };
 
 // Bring the ADC up. Returns false if it could not be.

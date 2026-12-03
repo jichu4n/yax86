@@ -15,15 +15,17 @@ enum {
   kSampleSpacingUs = 200,
 };
 
-// LilyGO's curve, millivolts to percent, interpolated between points.
+// LilyGO's curve shifted down 100mV for the loaded drop across the cell, Q5,
+// SW1 and Q4, with 0% kept at 3,300mV until a real shut-off is measured;
+// interpolated between points.
 typedef struct ChargePoint {
   uint16_t millivolts;
   uint8_t percent;
 } ChargePoint;
 
 static const ChargePoint kChargeCurve[] = {
-    {3300, 0},  {3500, 5},  {3600, 10}, {3700, 20}, {3750, 30}, {3800, 40},
-    {3850, 50}, {3900, 60}, {3950, 70}, {4000, 80}, {4100, 90}, {4200, 100},
+    {3300, 0},  {3400, 5},  {3500, 10}, {3600, 20}, {3650, 30}, {3700, 40},
+    {3750, 50}, {3800, 60}, {3850, 70}, {3900, 80}, {4000, 90}, {4100, 100},
 };
 
 static adc_oneshot_unit_handle_t g_adc;
