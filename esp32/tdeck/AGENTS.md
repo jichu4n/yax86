@@ -179,14 +179,14 @@ export IDF_PATH=~/esp/esp-idf-v6.1.1
   a charger stopping short of 4.2V, the cell's sag under the T-Deck's load,
   ADC error - nor whether LilyGO's firmware shows the same; nothing
   published says either way.
-- **To address later: calibrate the reading.** Meshtastic's T-Deck variant
-  multiplies by 2.11, "for correction of display undervoltage", and its docs
-  calibrate so a full battery reads 4.2V; LilyGO's code corrects nothing.
-  Settle it by measuring the battery's terminals with a meter while the
-  T-Deck runs unplugged, against the report's `battery` group at the same
-  moment. Open with it: what to show on USB power, where the battery cannot
-  be read - `USB`, or the last charge read on battery, dimmed, with a `+` as
-  the PicoCalc shows charging.
+- **To address later, #240: calibrate the reading.** Meshtastic's T-Deck
+  variant multiplies by 2.11, "for correction of display undervoltage", and
+  its docs calibrate so a full battery reads 4.2V; LilyGO's code corrects
+  nothing. Settle it by measuring the battery's terminals with a meter while
+  the T-Deck runs unplugged, against the report's `battery` group at the
+  same moment. Open with it: what to show on USB power, where the battery
+  cannot be read - `USB`, or the last charge read on battery, dimmed, with a
+  `+` as the PicoCalc shows charging.
 - **On USB power the pin reads the supply, 4.75 to 4.83V**, not the battery,
   so above 4.2V - LilyGO's threshold - the row says `USB` and no charge is
   known. There is no fuel gauge and no charging indication. The report's
