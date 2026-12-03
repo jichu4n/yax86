@@ -168,17 +168,25 @@ export IDF_PATH=~/esp/esp-idf-v6.1.1
 
 ## The battery
 
-- **Read as LilyGO's own firmware reads it**, LilyGoLib's
-  `src/LilyGo_T_Deck.cpp`, the library of its factory firmware, so a T-Deck
-  shows the charge it would there (`main/battery.c`): GPIO 4 through the 2:1
+- **Computed as LilyGO's own firmware computes it**, LilyGoLib's
+  `src/LilyGo_T_Deck.cpp`, the library of its factory firmware
+  (`main/battery.c`): GPIO 4 through the 2:1
   divider, the median of 7 calibrated readings 200us apart, and LilyGO's
   curve from 3,300mV, 0%, to 4,200mV, 100%, interpolated. Every ten seconds,
   on the status row as the PicoCalc shows it: five cells and the percentage.
-- **A full battery shows about 90%**: under the T-Deck's own load, with the
-  backlight on, it reads about 4.1V - the development unit, unplugged after
-  hours of charging, read 4.09V, 89%. LilyGO's firmware shows it the same.
-  Meshtastic multiplies by 2.11 instead of 2, "for correction of display
-  undervoltage"; that is not followed, to match the manufacturer.
+- **A full battery shows about 90%** on this reading: the development unit,
+  unplugged after hours of charging, read 4.09V, 89%. Why is not known -
+  a charger stopping short of 4.2V, the cell's sag under the T-Deck's load,
+  ADC error - nor whether LilyGO's firmware shows the same; nothing
+  published says either way.
+- **To address later: calibrate the reading.** Meshtastic's T-Deck variant
+  multiplies by 2.11, "for correction of display undervoltage", and its docs
+  calibrate so a full battery reads 4.2V; LilyGO's code corrects nothing.
+  Settle it by measuring the battery's terminals with a meter while the
+  T-Deck runs unplugged, against the report's `battery` group at the same
+  moment. Open with it: what to show on USB power, where the battery cannot
+  be read - `USB`, or the last charge read on battery, dimmed, with a `+` as
+  the PicoCalc shows charging.
 - **On USB power the pin reads the supply, 4.75 to 4.83V**, not the battery,
   so above 4.2V - LilyGO's threshold - the row says `USB` and no charge is
   known. There is no fuel gauge and no charging indication. The report's

@@ -1,12 +1,12 @@
 // The battery: its voltage, through a 2:1 divider on an ADC pin, and a charge
-// worked out from it, as LilyGO's own firmware does it - LilyGoLib's
-// src/LilyGo_T_Deck.cpp, its factory firmware's library - so a T-Deck shows
-// the charge it would there. There is no fuel gauge and no charging
-// indication: LilyGO's notes say a precise charge is not available.
+// worked out from it by the same computation as LilyGO's own firmware -
+// LilyGoLib's src/LilyGo_T_Deck.cpp, its factory firmware's library. There
+// is no fuel gauge and no charging indication: LilyGO's notes say a precise
+// charge is not available.
 //
-// Under the T-Deck's own load a full battery reads about 4.1V, so it shows
-// about 90%, as LilyGO's firmware shows it too. On USB power the pin reads
-// the supply, about 4.8V, more than a LiPo holds; above
+// A full battery reads about 4.1V, so it shows about 90% - why, and whether
+// to calibrate it, is open: see esp32/tdeck/AGENTS.md. On USB power the pin
+// reads the supply, about 4.8V, more than a LiPo holds; above
 // kBatteryExternalMillivolts it is taken as external power, as LilyGO takes
 // it, with no charge known.
 #ifndef YAX86_TDECK_BATTERY_H
