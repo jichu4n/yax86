@@ -65,6 +65,7 @@ class InstructionsPerTickTest : public ::testing::Test {
     cpu_.config.acknowledge_interrupt = AcknowledgeInterrupt;
     cpu_.config.interrupt_request_hint = &interrupt_requested_;
     cpu_.config.decode_cache = cache_;
+    cpu_.config.decode_cache_index = cache_index_;
     cpu_.config.decode_cache_num_entries = kNumCacheEntries;
     YCPUInit(&cpu_);
     YCPUSetDirectDataWindow(&cpu_, memory_.data(), kMemorySize);
@@ -154,6 +155,8 @@ class InstructionsPerTickTest : public ::testing::Test {
   std::vector<uint8_t> memory_;
   YCPUState cpu_ = {};
   YCPUDecodeCacheEntry cache_[kNumCacheEntries] = {};
+  uint16_t cache_index_
+      [kNumCacheEntries * Y_CPU_DECODE_CACHE_INDEX_ENTRIES_PER_SLOT] = {};
   bool interrupt_requested_ = false;
   int interrupts_acknowledged_ = 0;
 };
@@ -162,9 +165,12 @@ TEST_F(InstructionsPerTickTest, ARunRetiresSeveralInstructionsInOneTick) {
   Load(kProgramAddress, {kOpIncAx, kOpIncAx, kOpIncAx, kOpHlt});
   WarmCache(3);
 
-  EXPECT_EQ(RunOneTick(), 3u);
+  // The block holds all three INC AX instructions plus the trailing HLT, which
+  // stops the run after executing.
+  EXPECT_EQ(RunOneTick(), 4u);
   EXPECT_EQ(cpu_.registers[Y_CPU_AX], 3u);
-  EXPECT_EQ(cpu_.registers[Y_CPU_IP], kProgramAddress + 3);
+  EXPECT_EQ(cpu_.registers[Y_CPU_IP], kProgramAddress + 4);
+  EXPECT_TRUE(cpu_.is_halted);
 }
 
 // The carry into the high half is unreachable in any run a test could make -
@@ -175,8 +181,8 @@ TEST_F(InstructionsPerTickTest, TheRetiredCountCarriesIntoItsHighHalf) {
   WarmCache(2);
   cpu_.num_instructions_retired_low = UINT32_MAX;
 
-  EXPECT_EQ(RunOneTick(), 2u);
-  EXPECT_EQ(YCPUNumInstructionsRetired(&cpu_), (uint64_t)UINT32_MAX + 2u);
+  EXPECT_EQ(RunOneTick(), 3u);
+  EXPECT_EQ(YCPUNumInstructionsRetired(&cpu_), (uint64_t)UINT32_MAX + 3u);
   EXPECT_EQ(cpu_.num_instructions_retired_high, 1u);
 }
 
@@ -214,21 +220,22 @@ TEST_F(InstructionsPerTickTest, ARunIsBoundedToAMaximumNumberOfInstructions) {
   EXPECT_EQ(cpu_.registers[Y_CPU_AX], Y_CPU_MAX_INSTRUCTIONS_PER_TICK);
 }
 
-// A run is entered only from the decode cache, so a CPU that has not run the
-// code before runs one instruction per tick however large its budget - which
-// is what keeps the 8088 hardware suite a single-instruction test.
-TEST_F(InstructionsPerTickTest, AColdCacheRunsOneInstructionPerTick) {
+// On a cold cache, decoding a block fills consecutive slots so the run can
+// execute straight through the block in one tick instead of stopping after one
+// instruction.
+TEST_F(InstructionsPerTickTest, AColdCacheDecodesAndRunsABlockInOneTick) {
   Load(kProgramAddress, {kOpIncAx, kOpIncAx, kOpIncAx, kOpHlt});
 
-  EXPECT_EQ(RunOneTick(), 1u);
-  EXPECT_EQ(cpu_.registers[Y_CPU_AX], 1u);
+  EXPECT_EQ(RunOneTick(), 4u);
+  EXPECT_EQ(cpu_.registers[Y_CPU_AX], 3u);
+  EXPECT_TRUE(cpu_.is_halted);
 }
 
 TEST_F(InstructionsPerTickTest, NoDecodeCacheRunsOneInstructionPerTick) {
   Load(kProgramAddress, {kOpIncAx, kOpIncAx, kOpIncAx, kOpHlt});
   WarmCache(3);
   // A host that supplies no cache runs one instruction per tick.
-  cpu_.config.decode_cache = nullptr;
+  cpu_.decode_cache = nullptr;
 
   EXPECT_EQ(RunOneTick(), 1u);
 }
@@ -335,6 +342,21 @@ TEST_F(InstructionsPerTickTest, APortWriteGetsATickToItself) {
   EXPECT_EQ(RunOneTick(), 2u);
 }
 
+// A taken branch landing directly on a port instruction must still end the run
+// before the port access, so the port handler sees an up-to-date clock.
+TEST_F(InstructionsPerTickTest, ATakenBranchToAPortInstructionStopsTheRun) {
+  // JMP +2 (to kProgramAddress + 4); NOP; NOP; IN AL, 0x40; HLT
+  Load(
+      kProgramAddress,
+      {kOpJmpRel8, 0x02, kOpIncAx, kOpIncAx, kOpInAlImm8, 0x40, kOpHlt});
+  // First tick runs JMP and must stop before executing IN AL, 0x40.
+  EXPECT_EQ(RunOneTick(), 1u);
+  EXPECT_EQ(cpu_.registers[Y_CPU_IP], kProgramAddress + 4);
+  // Next tick runs IN AL, 0x40 on its own.
+  EXPECT_EQ(RunOneTick(), 1u);
+  EXPECT_EQ(cpu_.registers[Y_CPU_IP], kProgramAddress + 6);
+}
+
 // TF raises a single-step interrupt after every instruction, taken at the end
 // of the tick, so a tick that owes a trap runs exactly one instruction.
 TEST_F(InstructionsPerTickTest, TheTrapFlagRunsOneInstructionPerTick) {
@@ -400,40 +422,120 @@ TEST_F(InstructionsPerTickTest, NoInterruptHintRunsOneInstructionPerTick) {
   EXPECT_EQ(RunOneTick(), 1u);
 }
 
-// A run is not limited to straight-line code: the next instruction is looked
-// up at CS:IP, wherever the one before it left that.
+// A run is not limited to straight-line code: at the end of a block, the
+// target is looked up in the index (and decoded on a miss) so the run follows
+// taken branches.
 TEST_F(InstructionsPerTickTest, ARunFollowsATakenBranch) {
-  // INC AX / JMP +1 / INC AX (skipped) / INC AX
+  // INC AX / JMP +1 / INC AX (skipped) / INC AX / HLT
   Load(
       kProgramAddress,
       {kOpIncAx, kOpJmpRel8, 0x01, kOpIncAx, kOpIncAx, kOpHlt});
   WarmCache(3);
 
-  EXPECT_EQ(RunOneTick(), 3u);
+  EXPECT_EQ(RunOneTick(), 4u);
   // The INC AX that the jump went over did not run.
   EXPECT_EQ(cpu_.registers[Y_CPU_AX], 2u);
+  EXPECT_TRUE(cpu_.is_halted);
 }
 
-// A run takes its second instruction and every one after it from the cache, so
-// it ends where the cache does not have one.
-TEST_F(InstructionsPerTickTest, ARunStopsAtAnUncachedInstruction) {
-  Load(kProgramAddress, {kOpIncAx, kOpIncAx, kOpIncAx, kOpHlt});
+// A branch into uncached code decodes the target block mid-run and carries on
+// rather than cutting the tick short.
+TEST_F(InstructionsPerTickTest, ARunDecodesTargetBlockOnAMiss) {
+  // INC AX / JMP +1 / INC AX (skipped) / INC AX / HLT - completely cold cache.
+  Load(
+      kProgramAddress,
+      {kOpIncAx, kOpJmpRel8, 0x01, kOpIncAx, kOpIncAx, kOpHlt});
+
+  EXPECT_EQ(RunOneTick(), 4u);
+  EXPECT_EQ(cpu_.registers[Y_CPU_AX], 2u);
+  EXPECT_TRUE(cpu_.is_halted);
+}
+
+// A write to the running block's page mid-block must be seen by the very next
+// instruction in the same tick, rather than falling through to the stale slot.
+TEST_F(
+    InstructionsPerTickTest,
+    AWriteToTheRunningBlocksPageIsSeenByTheVeryNextInstruction) {
+  // MOV BYTE [kProgramAddress + 5], 0x22 (5 bytes); MOV AL, 0x11; HLT.
+  // All three decode into one block; executing the first modifies the second's
+  // immediate in place before the second runs in the same tick.
+  const uint16_t immediate_addr = kProgramAddress + 6;
+  Load(
+      kProgramAddress,
+      {0xC6, 0x06, static_cast<uint8_t>(immediate_addr & 0xFF),
+       static_cast<uint8_t>(immediate_addr >> 8), 0x22, 0xB0, 0x11, kOpHlt});
+
+  EXPECT_EQ(RunOneTick(), 3u);
+  EXPECT_EQ(cpu_.registers[Y_CPU_AX] & 0xFF, 0x22u);
+  EXPECT_TRUE(cpu_.is_halted);
+}
+
+// Even when the write to the running block's page is the 255th write that wraps
+// its page generation back to 0 and invalidates the page, the very next
+// instruction in the same tick must still re-decode and see the new bytes.
+TEST_F(
+    InstructionsPerTickTest,
+    AGenerationWrapMidBlockIsSeenByTheVeryNextInstruction) {
+  const uint16_t immediate_addr = kProgramAddress + 6;
+  Load(
+      kProgramAddress,
+      {0xC6, 0x06, static_cast<uint8_t>(immediate_addr & 0xFF),
+       static_cast<uint8_t>(immediate_addr >> 8), 0x22, 0xB0, 0x11, kOpHlt});
+  // Warm the block at generation 1, then advance the page to 0xFF so the store
+  // inside the block is the write that wraps it to 0.
+  WarmCache(1);
+  // Restore original immediate before poking generation to 0xFF, keeping the
+  // cached block valid at generation 0xFF.
+  memory_[immediate_addr] = 0x11;
+  cpu_.code_page_generation[kProgramAddress >> Y_CPU_CODE_PAGE_SHIFT] = 0xFF;
+  for (uint32_t i = 0; i < kNumCacheEntries; ++i) {
+    if (cache_[i].generation != 0) {
+      cache_[i].generation = 0xFF;
+    }
+  }
+
+  EXPECT_EQ(RunOneTick(), 3u);
+  EXPECT_EQ(cpu_.registers[Y_CPU_AX] & 0xFF, 0x22u);
+  EXPECT_TRUE(cpu_.is_halted);
+}
+
+// An interrupt enabled mid-block (STI with an external request already
+// pending) must end the run immediately so the interrupt is serviced before
+// the rest of the block runs.
+TEST_F(InstructionsPerTickTest, AnInterruptArrivingMidBlockStopsTheRun) {
+  // INC AX; STI; INC AX; HLT - all in one straight-line block.
+  Load(kProgramAddress, {kOpIncAx, 0xFB, kOpIncAx, kOpHlt});
+  Load(8 * 4, {kHandlerAddress & 0xFF, kHandlerAddress >> 8, 0x00, 0x00});
+  Load(kHandlerAddress, {kOpIret});
   WarmCache(2);
 
-  // Only the first two instructions were ever run, so only they are cached.
-  EXPECT_EQ(RunOneTick(), 2u);
+  // Interrupt is already requested while IF is clear; the hint is true so the
+  // run stops after the first instruction and acknowledges once IF becomes set.
+  YCPUSetFlag(&cpu_, Y_CPU_IF, false);
+  interrupt_requested_ = true;
+
+  // First tick: runs INC AX, stops because hint is true (IF is clear so not
+  // yet taken).
+  EXPECT_EQ(RunOneTick(), 1u);
+  EXPECT_EQ(interrupts_acknowledged_, 0);
+  // Second tick: runs STI mid-block, stops because hint is true, and takes IRQ.
+  EXPECT_EQ(RunOneTick(), 1u);
+  EXPECT_EQ(interrupts_acknowledged_, 1);
+  EXPECT_EQ(cpu_.registers[Y_CPU_IP], kHandlerAddress);
+  EXPECT_EQ(cpu_.registers[Y_CPU_AX], 1u);
 }
 
-// Writing over cached code invalidates it, so a run ends there too - the point
-// being that a run can never execute a decode the cache should have thrown
-// away.
-TEST_F(InstructionsPerTickTest, ARunStopsAtCodeThatHasBeenWrittenOver) {
-  Load(kProgramAddress, {kOpIncAx, kOpIncAx, kOpIncAx, kOpHlt});
-  WarmCache(3);
-  // Rewriting the second instruction, as a host must, discards its decode.
-  Load(kProgramAddress + 1, {kOpIncAx});
+// Writing over cached code invalidates it so the next tick executes the new
+// bytes rather than the stale decode.
+TEST_F(InstructionsPerTickTest, ARunReDecodesCodeThatHasBeenWrittenOver) {
+  Load(kProgramAddress, {0xB0, 0x11, 0xB3, 0x22, kOpHlt});
+  WarmCache(2);
+  // Rewriting the second instruction discards the page's decodes.
+  Load(kProgramAddress + 2, {0xB3, 0x99});
 
-  EXPECT_EQ(RunOneTick(), 1u);
+  EXPECT_EQ(RunOneTick(), 3u);
+  EXPECT_EQ(cpu_.registers[Y_CPU_AX] & 0xFF, 0x11u);
+  EXPECT_EQ(cpu_.registers[Y_CPU_BX] & 0xFF, 0x99u);
 }
 
 // The clock is charged what the whole run cost, since that is what the caller
@@ -443,11 +545,15 @@ TEST_F(InstructionsPerTickTest, TheTickIsChargedForTheWholeRun) {
   WarmCache(3);
 
   YCPUTick(&cpu_, 0);
-  const uint16_t one_instruction = cpu_.cycles_this_tick;
+  const uint16_t inc_cycles = cpu_.cycles_this_tick;
+  Reset();
+  cpu_.registers[Y_CPU_IP] = kProgramAddress + 3;
+  YCPUTick(&cpu_, 0);
+  const uint16_t hlt_cycles = cpu_.cycles_this_tick;
   Reset();
 
-  EXPECT_EQ(RunOneTick(), 3u);
-  EXPECT_EQ(cpu_.cycles_this_tick, 3 * one_instruction);
+  EXPECT_EQ(RunOneTick(), 4u);
+  EXPECT_EQ(cpu_.cycles_this_tick, 3 * inc_cycles + hlt_cycles);
 }
 
 }  // namespace

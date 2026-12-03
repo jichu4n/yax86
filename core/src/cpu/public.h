@@ -226,14 +226,18 @@ typedef struct YCPUConfig {
   // that cannot promise that leaves it NULL and is asked every time.
   const bool* interrupt_request_hint;
 
-  // Optional storage for the decode cache, which lets an instruction the guest
-  // runs more than once be decoded once. NULL means every instruction is
-  // decoded.
+  // Optional storage for the decode cache, which keeps decoded instructions as
+  // straight-line blocks in a dense ring pool with a 4-way set-associative
+  // address index. NULL means every instruction is decoded on each tick.
   //
-  // Read only by YCPUInit(), which checks the count and clears its own copy of
-  // the pointer if it does not pass.
+  // decode_cache_index must have at least
+  // decode_cache_num_entries * Y_CPU_DECODE_CACHE_INDEX_ENTRIES_PER_SLOT
+  // elements. Read only by YCPUInit(), which checks the pointer and count and
+  // clears its own copy of decode_cache if they do not pass.
   struct YCPUDecodeCacheEntry* decode_cache;
-  // Must be a power of two of at least two. See decode_cache_index_mask.
+  uint16_t* decode_cache_index;
+  // Must be a power of two in [Y_CPU_DECODE_CACHE_MIN_ENTRIES,
+  // Y_CPU_DECODE_CACHE_MAX_ENTRIES].
   uint32_t decode_cache_num_entries;
 
   // Callback to handle an interrupt. If NULL, every interrupt is dispatched
@@ -413,15 +417,34 @@ typedef struct YCPUPagedDataWindow {
 
 enum {
   // The pages the decode cache counts writes to guest memory in: 512-byte
-  // pages over the 8086's 1MB, which is 2,048 counters. Writes to a page make the
-  // cache decode its instructions again, so a page has to be small enough
-  // that the data a program writes seldom shares one with the code it is
+  // pages over the 8086's 1MB, which is 2,048 counters. Writes to a page force
+  // the cache to decode its instructions again, so a page has to be small
+  // enough that the data a program writes seldom shares one with the code it is
   // running. Smaller pages split more instructions across two pages, and an
   // instruction split that way is never cached. See src/cpu/AGENTS.md.
   Y_CPU_CODE_PAGE_SHIFT = 9,
   Y_CPU_CODE_PAGE_SIZE = 1 << Y_CPU_CODE_PAGE_SHIFT,
   Y_CPU_CODE_PAGE_OFFSET_MASK = Y_CPU_CODE_PAGE_SIZE - 1,
   Y_CPU_NUM_CODE_PAGES = 0x100000 >> Y_CPU_CODE_PAGE_SHIFT,
+
+  // Decode cache block pool parameters. The index holds two entries per pool
+  // slot, arranged in 4-way sets, each entry storing a 16-bit byte offset into
+  // decode_cache (slot * sizeof(YCPUDecodeCacheEntry)) or
+  // Y_CPU_DECODE_CACHE_EMPTY_INDEX.
+  Y_CPU_DECODE_CACHE_INDEX_WAYS = 4,
+  Y_CPU_DECODE_CACHE_INDEX_ENTRIES_PER_SLOT = 2,
+  Y_CPU_DECODE_CACHE_EMPTY_INDEX = 0xFFFF,
+  // Sentinel address written into disowned/invalidated pool slots. Outside the
+  // 20-bit linear address space (0..0xFFFFF), so a stale index entry pointing
+  // at a cleared slot can never match candidate->address == address, even when
+  // the page's generation is 0.
+  Y_CPU_DECODE_CACHE_INVALID_ADDRESS = 0x100000,
+  Y_CPU_DECODE_CACHE_MAX_BLOCK_LENGTH = 32,
+  // Minimum of 2 slots gives 4 index entries (one 4-way set); maximum of 1024
+  // keeps every byte offset (slot * sizeof(YCPUDecodeCacheEntry) <= 24,552)
+  // positive as int16_t, distinct from Y_CPU_DECODE_CACHE_EMPTY_INDEX (0xFFFF).
+  Y_CPU_DECODE_CACHE_MIN_ENTRIES = 2,
+  Y_CPU_DECODE_CACHE_MAX_ENTRIES = 1024,
 };
 
 // State of the emulated CPU.
@@ -448,6 +471,12 @@ typedef struct YCPUState {
   // or execute any instructions until an external event (e.g., an interrupt)
   // clears this state.
   bool is_halted;
+
+  // Set by YCPUNotifyMemoryWrite() whenever a write hits a code page holding
+  // cached decodes. Cleared on block entry in YCPUTick() and checked before
+  // stepping to the next slot of a running block so self-modifying code is seen
+  // by the very next instruction. Sits in the padding byte after is_halted.
+  bool did_write_code_page;
 
   // Instructions retired since YCPUInit(), as the two halves of a 64-bit count.
   // A halted tick retires none. Read them as one number with
@@ -497,11 +526,18 @@ typedef struct YCPUState {
   // once instead.
   YCPUDirectDataWindow direct_data_window;
 
-  // One less than YCPUConfig.decode_cache_num_entries, so that an address
-  // becomes an index with a mask rather than a remainder - a remainder by a
-  // runtime value is a division, which this target has no instruction for.
-  // Derived by YCPUInit().
-  uint32_t decode_cache_index_mask;
+  // Block pool pointers and ring/index geometry, derived by YCPUInit(). Kept
+  // ahead of code_page_generation so every field stays inside a Cortex-M0+
+  // immediate ldr offset.
+  struct YCPUDecodeCacheEntry* decode_cache;
+  uint16_t* decode_cache_index;
+  // Number of validated pool slots (0 when no cache is active).
+  uint16_t decode_cache_num_entries;
+  // Next pool slot to allocate in the ring [0, decode_cache_num_entries).
+  uint16_t decode_cache_head;
+  // Byte mask yielding the byte offset of a 4-way set in decode_cache_index:
+  // (num_sets - 1) * Y_CPU_DECODE_CACHE_INDEX_WAYS * sizeof(uint16_t).
+  uint16_t decode_cache_index_set_mask;
 
   // One byte per code page: 0 while the decode cache holds nothing from the
   // page, and otherwise a count of the writes to it that wraps. A cached
@@ -654,6 +690,7 @@ Y_PUBLIC_HEADER inline void YCPUNotifyMemoryWrite(
   if (generation == 0) {
     return;
   }
+  cpu->did_write_code_page = true;
   if (generation == 0xFF) {
     YCPUInvalidateDecodeCachePage(cpu, page);
     return;
@@ -797,15 +834,19 @@ typedef struct YCPUInstruction {
 // instruction handler writes through the YCPUInstruction it is given, so
 // lending out the entry is safe.
 typedef struct YCPUDecodeCacheEntry {
-  // The linear address the instruction starts at, which is the key. First so
-  // that the entry packs into 24 bytes: YCPUInstruction is 18 and needs 2-byte
-  // alignment, where the key needs 4.
+  // The linear address the instruction starts at, which is the tag checked on
+  // an index lookup. First so that the entry packs into 24 bytes:
+  // YCPUInstruction is 18 and needs 2-byte alignment, where the tag needs 4.
   uint32_t address;
   YCPUInstruction instruction;
-  // What code_page_generation said for that address's page when the decode was
-  // taken. A hit requires it to still say the same.
+  // What code_page_generation said for that address's page when the block was
+  // decoded, or 0 when the slot is empty or invalidated. A hit requires this to
+  // match the page's current generation (which is always non-zero while live).
   uint8_t generation;
-  bool is_valid;
+  // True on the last instruction of a block (or an uncached decode). While
+  // false and no code page has been written, the next sequential instruction is
+  // guaranteed to sit in the immediately following pool slot.
+  bool is_block_end;
 } YCPUDecodeCacheEntry;
 
 // ============================================================================

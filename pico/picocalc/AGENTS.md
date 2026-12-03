@@ -114,7 +114,8 @@ PICO_SDK_PATH=/usr/share/pico-sdk ./pico/picocalc/build.sh pico2
   crash (on a Pico 2 that fallback is 384KB). With the PSRAM, a VM asking
   for more than `kPicoGuestSRAMSize` pages all of its memory (see "Paging
   guest RAM"), the BIOS testing and DOS sizing more memory; the bench's 640KB
-  `dos-boot` takes 2,397,216 and 28,668,651, and the runtime with no VMs at
+  `dos-boot` takes 2,397,746 and 28,674,947 (128KB direct takes 2,348,578 and
+  28,169,209), and the runtime with no VMs at
   640KB 2,398,696 and 28,678,032. On a Pico at 250MHz, DOS330 boots as
   follows:
 

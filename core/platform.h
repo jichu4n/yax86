@@ -82,11 +82,13 @@ enum {
   // Maximum number of memory map entries.
   Y_PLATFORM_MAX_MEMORY_MAP_ENTRIES = 16,
 
-  // How many decoded instructions the CPU keeps so that it can skip decoding
-  // them again: 512 entries, 12KB. More entries help programs whose hot code
-  // is large, such as compilers and interpreters, and make little difference
-  // to booting DOS. The measurements are in src/cpu/AGENTS.md.
+  // How many decoded instructions the CPU keeps in its block pool: 512 slots
+  // (12KB) plus a 1,024-entry address index (2KB). Fits both RP2040 and RP2350
+  // without taking SRAM from paging frames. See src/cpu/AGENTS.md.
   Y_PLATFORM_DECODE_CACHE_NUM_ENTRIES = 512,
+  Y_PLATFORM_DECODE_CACHE_INDEX_NUM_ENTRIES =
+          Y_PLATFORM_DECODE_CACHE_NUM_ENTRIES *
+      Y_CPU_DECODE_CACHE_INDEX_ENTRIES_PER_SLOT,
 
   // The memory map is indexed by page so that a lookup is a load rather than a
   // walk. 4KB pages over the 8086's 1MB address space, which is 256 bytes of
@@ -505,9 +507,10 @@ typedef struct YPlatformState {
 
   // CPU state, which holds its own configuration.
   YCPUState cpu;
-  // Storage for the CPU's decode cache, handed to it through
-  // YCPUConfig.decode_cache.
+  // Storage for the CPU's decode cache pool and address index, handed to it
+  // through YCPUConfig.decode_cache and YCPUConfig.decode_cache_index.
   YCPUDecodeCacheEntry cpu_decode_cache[Y_PLATFORM_DECODE_CACHE_NUM_ENTRIES];
+  uint16_t cpu_decode_cache_index[Y_PLATFORM_DECODE_CACHE_INDEX_NUM_ENTRIES];
 
   // PIC state.
   YPICState pic;
@@ -1589,6 +1592,7 @@ Y_FILE_PRIVATE void YPlatformInitCPU(YPlatformState* platform) {
   platform->cpu.config.interrupt_request_hint =
       &platform->pic.has_unmasked_request;
   platform->cpu.config.decode_cache = platform->cpu_decode_cache;
+  platform->cpu.config.decode_cache_index = platform->cpu_decode_cache_index;
   platform->cpu.config.decode_cache_num_entries =
       Y_PLATFORM_DECODE_CACHE_NUM_ENTRIES;
   platform->cpu.config.read_port = YPlatformCPUCallbackReadPortByte;

@@ -56,12 +56,15 @@ class PlatformDecodeCacheTest : public ::testing::Test {
 TEST_F(PlatformDecodeCacheTest, ThePlatformHandsTheCPUItsDecodeCache) {
   EXPECT_EQ(platform_.cpu.config.decode_cache, platform_.cpu_decode_cache);
   EXPECT_EQ(
+      platform_.cpu.config.decode_cache_index,
+      platform_.cpu_decode_cache_index);
+  EXPECT_EQ(
       platform_.cpu.config.decode_cache_num_entries,
       Y_PLATFORM_DECODE_CACHE_NUM_ENTRIES);
   // Which YCPUInit() accepted, rather than logging and running without one.
   EXPECT_EQ(
-      platform_.cpu.decode_cache_index_mask,
-      Y_PLATFORM_DECODE_CACHE_NUM_ENTRIES - 1);
+      platform_.cpu.decode_cache_num_entries,
+      Y_PLATFORM_DECODE_CACHE_NUM_ENTRIES);
 }
 
 // The path DMA takes. DOS loads itself over the boot sector this way, so an

@@ -399,7 +399,10 @@ TEST_F(StringBulkTest, ACopyOverCachedCodeDiscardsTheDecodes) {
   helper->cpu_.registers[Y_CPU_DS] = 0;
   helper->cpu_.registers[Y_CPU_ES] = 0;
   YCPUDecodeCacheEntry decode_cache[16] = {};
+  uint16_t decode_cache_index[16 * Y_CPU_DECODE_CACHE_INDEX_ENTRIES_PER_SLOT] =
+      {};
   helper->cpu_.config.decode_cache = decode_cache;
+  helper->cpu_.config.decode_cache_index = decode_cache_index;
   helper->cpu_.config.decode_cache_num_entries = 16;
   // Only the flags and the cache fields, so the loaded program and where CS:IP
   // points at it survive this.
