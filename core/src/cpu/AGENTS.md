@@ -633,8 +633,8 @@ round-trips through memory costs more than its instruction count suggests.**
   - Mid-run stop conditions (`has_pending_internal_interrupt`, `is_halted`,
     port instructions, and setting `TF` via `POPF`/`IRET`) cannot happen in
     specialised forms; they are checked only inside `YCPUExecuteGenericForm()`
-    and reported via `YCPUFormResult` (`Y_CPU_FORM_CONTINUE` /
-    `Y_CPU_FORM_STOP_RUN` / `Y_CPU_FORM_INVALID`), so the loop tests one status
+    and reported via `YCPUStepResult` (`Y_CPU_STEP_CONTINUE` /
+    `Y_CPU_STEP_STOP_RUN` / `Y_CPU_STEP_INVALID`), so the loop tests one status
     code, `--remaining`, and `pending_cycles >= max_run_cycles`.
   - `YCPUDecodeBlock()` ends a block before any port instruction (and
     `YCPUInstructionEndsBlock()` ends a block after one), so straight-line
@@ -642,7 +642,7 @@ round-trips through memory costs more than its instruction count suggests.**
     check; block entry (`entry == NULL`) still stops before a port instruction
     when `did_execute_instruction` is true.
   - `instruction_cs` and `instruction_ip` for `invalid_instruction` logging are
-    recovered on the cold `Y_CPU_FORM_INVALID` path (`IP - instruction->size`),
+    recovered on the cold `Y_CPU_STEP_INVALID` path (`IP - instruction->size`),
     avoiding two live registers across every handler call.
 - **A port access gets a tick to itself**: a run ends after one, since it can
   move the deadline, and does not continue into one, since a port handler

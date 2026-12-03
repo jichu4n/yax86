@@ -843,14 +843,14 @@ YCPUExecuteDecodedInstruction(
 
 // Outcome of executing one decoded instruction through the YCPUFormHandlers[]
 // dispatch in YCPUTick(). Specialised forms cannot fail or trigger any mid-run
-// stop condition, so they return Y_CPU_FORM_CONTINUE unconditionally and
+// stop condition, so they return Y_CPU_STEP_CONTINUE unconditionally and
 // YCPUTick() tests one status value instead of re-checking interrupt/halt/TF/
 // port flags per instruction.
-typedef enum YCPUFormResult {
-  Y_CPU_FORM_CONTINUE = 0,
-  Y_CPU_FORM_STOP_RUN = 1,
-  Y_CPU_FORM_INVALID = 2,
-} YCPUFormResult;
+typedef enum YCPUStepResult {
+  Y_CPU_STEP_CONTINUE = 0,
+  Y_CPU_STEP_STOP_RUN = 1,
+  Y_CPU_STEP_INVALID = 2,
+} YCPUStepResult;
 
 // Flag bitmasks for unsigned conditional jumps (0x70-0x7B and 0x60-0x6B),
 // indexed by (opcode & 0x0F) >> 1.
@@ -863,11 +863,11 @@ Y_FILE_PRIVATE const uint16_t YCPUFormJccFlagBitmasks[] = {
     Y_CPU_PF,             // JP / JNP
 };
 
-typedef YCPUFormResult (*YCPUFormHandler)(
+typedef YCPUStepResult (*YCPUFormHandler)(
     YCPUState* cpu, YCPUInstruction* instruction);
 
 // Generic fallback for instructions without a specialised form.
-Y_FILE_PRIVATE Y_HOT YCPUFormResult
+Y_FILE_PRIVATE Y_HOT YCPUStepResult
 YCPUExecuteGenericForm(YCPUState* cpu, YCPUInstruction* instruction) {
   const YCPUOpcodeMetadata* const metadata =
       &YCPUOpcodeTable[instruction->opcode];
@@ -877,17 +877,17 @@ YCPUExecuteGenericForm(YCPUState* cpu, YCPUInstruction* instruction) {
       .metadata = metadata,
   };
   if (metadata->handler(&context) != Y_CPU_INSTRUCTION_EXECUTED) {
-    return Y_CPU_FORM_INVALID;
+    return Y_CPU_STEP_INVALID;
   }
   if (cpu->has_pending_internal_interrupt || cpu->is_halted ||
       YCPUIsPortInstruction(instruction->opcode) ||
       YCPUGetFlag(cpu, Y_CPU_TF)) {
-    return Y_CPU_FORM_STOP_RUN;
+    return Y_CPU_STEP_STOP_RUN;
   }
-  return Y_CPU_FORM_CONTINUE;
+  return Y_CPU_STEP_CONTINUE;
 }
 
-Y_FILE_PRIVATE Y_HOT YCPUFormResult
+Y_FILE_PRIVATE Y_HOT YCPUStepResult
 YCPUFormJccUnsigned(YCPUState* cpu, YCPUInstruction* instruction) {
   const uint8_t cc = instruction->opcode & 0x0Fu;
   const bool flag_set = (cpu->flags & YCPUFormJccFlagBitmasks[cc >> 1]) != 0;
@@ -896,10 +896,10 @@ YCPUFormJccUnsigned(YCPUState* cpu, YCPUInstruction* instruction) {
     cpu->registers[Y_CPU_IP] = YCPUAddSignedOffsetByte(
         cpu->registers[Y_CPU_IP], (uint8_t)instruction->immediate);
   }
-  return Y_CPU_FORM_CONTINUE;
+  return Y_CPU_STEP_CONTINUE;
 }
 
-Y_FILE_PRIVATE Y_HOT YCPUFormResult
+Y_FILE_PRIVATE Y_HOT YCPUStepResult
 YCPUFormJccSigned(YCPUState* cpu, YCPUInstruction* instruction) {
   const uint8_t opcode = instruction->opcode;
   const bool is_less = YCPUGetFlag(cpu, Y_CPU_SF) != YCPUGetFlag(cpu, Y_CPU_OF);
@@ -910,43 +910,43 @@ YCPUFormJccSigned(YCPUState* cpu, YCPUInstruction* instruction) {
     cpu->registers[Y_CPU_IP] = YCPUAddSignedOffsetByte(
         cpu->registers[Y_CPU_IP], (uint8_t)instruction->immediate);
   }
-  return Y_CPU_FORM_CONTINUE;
+  return Y_CPU_STEP_CONTINUE;
 }
 
-Y_FILE_PRIVATE Y_HOT YCPUFormResult
+Y_FILE_PRIVATE Y_HOT YCPUStepResult
 YCPUFormMovR16R16(YCPUState* cpu, YCPUInstruction* instruction) {
   cpu->registers[instruction->mod_rm.reg] =
       cpu->registers[instruction->mod_rm.rm];
-  return Y_CPU_FORM_CONTINUE;
+  return Y_CPU_STEP_CONTINUE;
 }
 
-Y_FILE_PRIVATE Y_HOT YCPUFormResult
+Y_FILE_PRIVATE Y_HOT YCPUStepResult
 YCPUFormMovRm16R16(YCPUState* cpu, YCPUInstruction* instruction) {
   cpu->registers[instruction->mod_rm.rm] =
       cpu->registers[instruction->mod_rm.reg];
-  return Y_CPU_FORM_CONTINUE;
+  return Y_CPU_STEP_CONTINUE;
 }
 
-Y_FILE_PRIVATE Y_HOT YCPUFormResult
+Y_FILE_PRIVATE Y_HOT YCPUStepResult
 YCPUFormMovR16Imm16(YCPUState* cpu, YCPUInstruction* instruction) {
   cpu->registers[instruction->opcode - 0xB8u] = instruction->immediate;
-  return Y_CPU_FORM_CONTINUE;
+  return Y_CPU_STEP_CONTINUE;
 }
 
-Y_FILE_PRIVATE Y_HOT YCPUFormResult
+Y_FILE_PRIVATE Y_HOT YCPUStepResult
 YCPUFormPushR16(YCPUState* cpu, YCPUInstruction* instruction) {
   cpu->registers[Y_CPU_SP] -= 2;
   YCPUWriteToStackTop(cpu, cpu->registers[instruction->opcode - 0x50u]);
-  return Y_CPU_FORM_CONTINUE;
+  return Y_CPU_STEP_CONTINUE;
 }
 
-Y_FILE_PRIVATE Y_HOT YCPUFormResult
+Y_FILE_PRIVATE Y_HOT YCPUStepResult
 YCPUFormPopR16(YCPUState* cpu, YCPUInstruction* instruction) {
   cpu->registers[instruction->opcode - 0x58u] = YCPUPop(cpu);
-  return Y_CPU_FORM_CONTINUE;
+  return Y_CPU_STEP_CONTINUE;
 }
 
-Y_FILE_PRIVATE Y_HOT YCPUFormResult
+Y_FILE_PRIVATE Y_HOT YCPUStepResult
 YCPUFormAddR16Simm8(YCPUState* cpu, YCPUInstruction* instruction) {
   const uint8_t rm = instruction->mod_rm.rm;
   const uint32_t op1 = cpu->registers[rm];
@@ -954,10 +954,10 @@ YCPUFormAddR16Simm8(YCPUState* cpu, YCPUInstruction* instruction) {
   const uint32_t result = op1 + op2;
   cpu->registers[rm] = (uint16_t)result;
   YCPUSetFlagsAfterAdd(cpu, Y_CPU_WORD, op1, op2, result);
-  return Y_CPU_FORM_CONTINUE;
+  return Y_CPU_STEP_CONTINUE;
 }
 
-Y_FILE_PRIVATE Y_HOT YCPUFormResult
+Y_FILE_PRIVATE Y_HOT YCPUStepResult
 YCPUFormSubR16Simm8(YCPUState* cpu, YCPUInstruction* instruction) {
   const uint8_t rm = instruction->mod_rm.rm;
   const uint32_t op1 = cpu->registers[rm];
@@ -965,57 +965,57 @@ YCPUFormSubR16Simm8(YCPUState* cpu, YCPUInstruction* instruction) {
   const uint32_t result = op1 - op2;
   cpu->registers[rm] = (uint16_t)result;
   YCPUSetFlagsAfterSub(cpu, Y_CPU_WORD, op1, op2, result);
-  return Y_CPU_FORM_CONTINUE;
+  return Y_CPU_STEP_CONTINUE;
 }
 
-Y_FILE_PRIVATE Y_HOT YCPUFormResult
+Y_FILE_PRIVATE Y_HOT YCPUStepResult
 YCPUFormCmpR16Simm8(YCPUState* cpu, YCPUInstruction* instruction) {
   const uint32_t op1 = cpu->registers[instruction->mod_rm.rm];
   const uint32_t op2 = (uint16_t)(int16_t)(int8_t)instruction->immediate;
   const uint32_t result = op1 - op2;
   YCPUSetFlagsAfterSub(cpu, Y_CPU_WORD, op1, op2, result);
-  return Y_CPU_FORM_CONTINUE;
+  return Y_CPU_STEP_CONTINUE;
 }
 
-Y_FILE_PRIVATE Y_HOT YCPUFormResult
+Y_FILE_PRIVATE Y_HOT YCPUStepResult
 YCPUFormTestR8R8(YCPUState* cpu, YCPUInstruction* instruction) {
   const uint8_t rm = instruction->mod_rm.rm;
   const uint8_t reg = instruction->mod_rm.reg;
   const uint32_t op1 = (uint8_t)(cpu->registers[rm & 3u] >> ((rm & 4u) << 1));
   const uint32_t op2 = (uint8_t)(cpu->registers[reg & 3u] >> ((reg & 4u) << 1));
   YCPUSetFlagsAfterBoolean(cpu, Y_CPU_BYTE, op1 & op2);
-  return Y_CPU_FORM_CONTINUE;
+  return Y_CPU_STEP_CONTINUE;
 }
 
-Y_FILE_PRIVATE Y_HOT YCPUFormResult
+Y_FILE_PRIVATE Y_HOT YCPUStepResult
 YCPUFormCallRel16(YCPUState* cpu, YCPUInstruction* instruction) {
   YCPUPushValue(cpu, cpu->registers[Y_CPU_IP]);
   cpu->registers[Y_CPU_IP] =
       YCPUAddSignedOffsetWord(cpu->registers[Y_CPU_IP], instruction->immediate);
-  return Y_CPU_FORM_CONTINUE;
+  return Y_CPU_STEP_CONTINUE;
 }
 
-Y_FILE_PRIVATE Y_HOT YCPUFormResult
+Y_FILE_PRIVATE Y_HOT YCPUStepResult
 YCPUFormRet(YCPUState* cpu, Y_UNUSED YCPUInstruction* instruction) {
   cpu->registers[Y_CPU_IP] = YCPUPop(cpu);
-  return Y_CPU_FORM_CONTINUE;
+  return Y_CPU_STEP_CONTINUE;
 }
 
-Y_FILE_PRIVATE Y_HOT YCPUFormResult
+Y_FILE_PRIVATE Y_HOT YCPUStepResult
 YCPUFormLoop(YCPUState* cpu, YCPUInstruction* instruction) {
   if (--cpu->registers[Y_CPU_CX] != 0) {
     YCPUAddCycles(cpu, Y_CPU_JUMP_TAKEN_CYCLES);
     cpu->registers[Y_CPU_IP] = YCPUAddSignedOffsetByte(
         cpu->registers[Y_CPU_IP], (uint8_t)instruction->immediate);
   }
-  return Y_CPU_FORM_CONTINUE;
+  return Y_CPU_STEP_CONTINUE;
 }
 
-Y_FILE_PRIVATE Y_HOT YCPUFormResult
+Y_FILE_PRIVATE Y_HOT YCPUStepResult
 YCPUFormJmpRel8(YCPUState* cpu, YCPUInstruction* instruction) {
   cpu->registers[Y_CPU_IP] = YCPUAddSignedOffsetByte(
       cpu->registers[Y_CPU_IP], (uint8_t)instruction->immediate);
-  return Y_CPU_FORM_CONTINUE;
+  return Y_CPU_STEP_CONTINUE;
 }
 
 Y_FILE_PRIVATE const YCPUFormHandler YCPUFormHandlers[Y_CPU_NUM_FORMS] = {
@@ -1194,10 +1194,10 @@ YCPUTick(YCPUState* cpu, uint16_t max_run_cycles) {
       YCPUAddCycles(cpu, instruction->base_cycles);
 
       // Step 2: Execute the instruction.
-      const YCPUFormResult form_result =
+      const YCPUStepResult step_result =
           YCPUFormHandlers[instruction->form](cpu, instruction);
-      if (form_result != Y_CPU_FORM_CONTINUE) {
-        if (form_result == Y_CPU_FORM_INVALID) {
+      if (step_result != Y_CPU_STEP_CONTINUE) {
+        if (step_result == Y_CPU_STEP_INVALID) {
           // IP has already moved past the instruction and no invalid handler
           // modifies CS or IP before rejecting, so recover the instruction's
           // own address here without keeping it live across every call.

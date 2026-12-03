@@ -136,9 +136,11 @@ typedef struct YCPUOperand {
 // YCPUInstruction.form. Zero selects the generic opcode-table path.
 typedef enum YCPUInstructionForm {
   Y_CPU_FORM_GENERIC = 0,
-  // 0x60..0x6B, 0x70..0x7B: unsigned Jcc rel8
+  // Jcc rel8 is a single encoding form split into two handlers because the
+  // condition codes use different flag tests: 0x60..0x6B / 0x70..0x7B test a
+  // single flag bitmask (YCPUFormJccFlagBitmasks[]), while 0x6C..0x6F /
+  // 0x7C..0x7F compare SF against OF (plus ZF for JLE/JG).
   Y_CPU_FORM_JCC_UNSIGNED,
-  // 0x6C..0x6F, 0x7C..0x7F: signed Jcc rel8 (JL/JGE/JLE/JG)
   Y_CPU_FORM_JCC_SIGNED,
   // 0x8B mod=3: MOV r16, r16 (reg <- rm)
   Y_CPU_FORM_MOV_R16_R16,
