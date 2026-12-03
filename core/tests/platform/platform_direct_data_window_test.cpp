@@ -16,6 +16,7 @@ constexpr uint16_t kSegmentBelowTopOfRAM = 0x0FFF;
 constexpr uint16_t kCGASegment = 0xB800;
 
 enum : uint8_t {
+  kOpNop = 0x90,
   kOpHlt = 0xF4,
   // MOV AL, imm8
   kOpMovAlImm8 = 0xB0,
@@ -25,6 +26,10 @@ enum : uint8_t {
   kOpMovMoffs8Al = 0xA2,
   // MOV AX, moffs16
   kOpMovAxMoffs16 = 0xA1,
+  // MOV moffs16, AX
+  kOpMovMoffs16Ax = 0xA3,
+  // MOV AX, imm16
+  kOpMovAxImm16 = 0xB8,
 };
 
 // Operands are read and written by indexing the host's memory directly when
@@ -145,6 +150,53 @@ TEST_F(
 
   EXPECT_EQ(platform_.cpu.direct_data_window.data, ram_);
   EXPECT_EQ(platform_.cpu.direct_data_window.end, sizeof(ram_));
+}
+
+// A word write whose low byte is the last byte of the direct window writes the
+// low byte into the window and sends the high byte through the ordinary path.
+TEST_F(PlatformDirectDataWindowTest, WordWriteStraddlingTheTopOfTheWindow) {
+  Load({kOpMovAxImm16, 0x34, 0x12, kOpMovMoffs16Ax, 0x0F, 0x00, kOpHlt});
+  platform_.cpu.registers[Y_CPU_DS] = kSegmentBelowTopOfRAM;
+
+  ASSERT_EQ(RunInstructions(2), Y_PLATFORM_RUNNING);
+  EXPECT_EQ(ram_[sizeof(ram_) - 1], 0x34);
+}
+
+// A word write inside the direct window updates the decode cache's write count
+// identically to two byte writes, including reaching 0xFF from 0xFE.
+TEST_F(
+    PlatformDirectDataWindowTest,
+    WordWriteInDirectWindowReaching0xFFInvalidatesCodePage) {
+  // Cache two entries on code page 2 (0x0400 and 0x0410) at generation 1.
+  ram_[0x0400] = kOpNop;
+  ram_[0x0410] = kOpMovAlImm8;
+  ram_[0x0411] = 0x11;
+  ram_[0x0412] = kOpHlt;
+  platform_.cpu.registers[Y_CPU_IP] = 0x0410;
+  ASSERT_EQ(RunInstructions(1), Y_PLATFORM_RUNNING);
+  ASSERT_EQ(al(), 0x11);
+
+  const uint32_t code_page = 0x0400 >> Y_CPU_CODE_PAGE_SHIFT;
+  ASSERT_EQ(platform_.cpu.code_page_generation[code_page], 1u);
+
+  // Set generation to 0xFE and patch MOV AL, 0x11 -> MOV AL, 0x77 with a word
+  // write at 0x0410.
+  platform_.cpu.code_page_generation[code_page] = 0xFE;
+  Load(
+      {kOpMovAxImm16, kOpMovAlImm8, 0x77, kOpMovMoffs16Ax, 0x10, 0x04, kOpHlt});
+  platform_.cpu.registers[Y_CPU_IP] = kProgramOffset;
+  ASSERT_EQ(RunInstructions(2), Y_PLATFORM_RUNNING);
+  EXPECT_EQ(platform_.cpu.code_page_generation[code_page], 0u);
+
+  // Re-populate code page 2 back to generation 1 via 0x0400, then run 0x0410
+  // to verify the old generation-1 slot at 0x0410 was invalidated.
+  platform_.cpu.registers[Y_CPU_IP] = 0x0400;
+  ASSERT_EQ(RunInstructions(1), Y_PLATFORM_RUNNING);
+  ASSERT_EQ(platform_.cpu.code_page_generation[code_page], 1u);
+
+  platform_.cpu.registers[Y_CPU_IP] = 0x0410;
+  ASSERT_EQ(RunInstructions(1), Y_PLATFORM_RUNNING);
+  EXPECT_EQ(al(), 0x77);
 }
 
 }  // namespace
