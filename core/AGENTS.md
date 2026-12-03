@@ -218,10 +218,11 @@ visibility, and how performance work is measured - are in the root
   - Compiling out the direct-window check entirely (a paged-only core build)
     gained a further **+2.54% on RP2040** (`4.769s` vs `4.890s`) and **+1.25%
     on RP2350** (`3.091s` vs `3.129s`), but would force `pico/picocalc` to
-    page 128KB/256KB/384KB VMs and its no-PSRAM fallback to themselves (about
-    15-16% slower than direct and losing bulk `REP MOVS`/`STOS` runs) and split
-    the core build matrix. Keeping both windows gives most of the gain in one
-    build while speeding up direct hosts too.
+    page 128KB/256KB/384KB VMs and its no-PSRAM fallback to themselves (losing
+    direct access — still ~16-18% faster on `dos-boot` — and bulk
+    `REP MOVS`/`STOS` runs) and split the core build matrix. Keeping both
+    windows gives most of the gain in one build while speeding up direct hosts
+    too.
   - `Y_HOT` on `YCPUWriteRawMemoryByte()` measured slightly slower with paging
     as well (`5.073s` vs `5.071s` RP2040, `3.246s` vs `3.244s` RP2350, +96-112B
     SRAM), and with `YCPUInvalidateDecodeCachePage()` marked `Y_NOINLINE` it
@@ -230,11 +231,13 @@ visibility, and how performance work is measured - are in the root
   memory they go element by element, and a boot with more of memory paged
   retires a few hundred fewer instructions - the difference the bulk runs'
   decode cache reporting makes (see `src/cpu/AGENTS.md`).
-- **What paging costs when nothing faults**: `dos-boot` (`pico/bench`, RP2040
-  at 250MHz, `-O3`) at 128KB, with every page in a frame, is 2% slower with
-  the first 64KB direct and the rest paged, and 15% slower with all of it
-  paged. A direct access is a compare and a load, a paged one a call and two
-  more loads. `pico/picocalc` builds both; see its `AGENTS.md`.
+- **What paging costs when nothing faults** (measured at `48c2eeb`, before the
+  direct-frame indexing and one-lookup word paths above): `dos-boot`
+  (`pico/bench`, RP2040 at 250MHz, `-O3`) at 128KB, with every page in a
+  frame, was 2% slower with the first 64KB direct and the rest paged, and 15%
+  slower with all of it paged. A direct access is a compare and a load, a
+  paged one a call and two more loads. `pico/picocalc` builds both; see its
+  `AGENTS.md`.
 
 ## platform - the CPU clock ratio
 

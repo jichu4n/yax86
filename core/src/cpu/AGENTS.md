@@ -322,7 +322,11 @@ round-trips through memory costs more than its instruction count suggests.**
   for `YCPUReadMemoryOperandWord()` and `YCPUWriteMemoryOperandWord()` to
   inline into `YCPUReadRegisterOrMemoryOperand()`, `YCPUWriteOperandAddress()`,
   and stack handlers in SRAM — winning on both direct and paged builds (see
-  "platform - paged memory" in `core/AGENTS.md`).
+  "platform - paged memory" in `core/AGENTS.md`). Measured with paging off
+  (`dos-boot`, `pico/bench`, RP2040 at 250MHz, `-O3`): inlining the paged test
+  into every access cost 2.6%, moving the callback out of line was **2.6%
+  faster** (`4.6269s` vs `4.7458s`), and putting the helpers in flash rather
+  than SRAM was 0.26% slower.
 - The 8088 suite supplies a window - a sabotaged read fails within one opcode
   - and `CPUTestHelper` and the mocks run without one.
 
