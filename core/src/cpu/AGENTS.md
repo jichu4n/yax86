@@ -47,31 +47,42 @@ round-trips through memory costs more than its instruction count suggests.**
 - A failed fetch leaves partial fields behind; every caller treats it as
   fatal.
 - **Each field is settled where it becomes known, not zeroed up front**:
-  `opcode`, `size` and `immediate_size` on every success path, `has_mod_rm`
-  and `displacement_size` in both arms of the ModR/M branch, `mod_rm` read
-  only under `has_mod_rm`, and the arrays no further than their sizes. Only
-  the two prefix fields are cleared first. Worth **4.63% at `-O3`** and 3.96%
-  at `-O2`. It is safe because a reused destination - `YCPUTick()` reuses one
-  for the life of the CPU - keeps nothing of the last instruction, which
-  `ADecodeKeepsNothingOfThePreviousInstruction` pins.
-- **No field of `YCPUInstruction` is a bitfield**: whole bytes put it at 16
-  bytes and are worth **0.95% at `-O3` and 2.18% at `-O2`**, with a core
-  112-120 bytes smaller. A packed field costs a read-modify-write to store and
-  a shift and mask to load, and `YCPUModRM` is read for every memory operand
-  and every instruction's cycle count. **Its size does not matter**: nothing
-  copies one per instruction, so do not re-derive a rule that it should be
-  small.
-- `has_mod_rm` and `displacement_size` are cleared in the ModR/M branch's
-  `else`, written once whichever arm runs. Assigning `has_mod_rm` from
-  `metadata->has_modrm` costs 0.12%; writing all three after the branch
-  0.60%.
+  `opcode`, `size` and `base_cycles` on every success path, `mod_rm` and
+  `displacement` under `metadata->has_modrm` (with `displacement` set to 0 when
+  the addressing mode has none), and `immediate` (plus `displacement` for direct
+  far `CALL`/`JMP`'s segment) when `immediate_size > 0`. Only `prefixes` is
+  cleared first. Worth **4.63% at `-O3`** and 3.96% at `-O2`. It is safe
+  because a reused destination - `YCPUTick()` reuses one for the life of the
+  CPU - keeps nothing an executing instruction reads from the last decode,
+  which `ADecodeKeepsNothingOfThePreviousInstruction` pins.
+- **`YCPUInstruction` is 12 bytes (11 bytes used + 1 trailing spare byte), and
+  `YCPUModRM` keeps whole bytes.** Bitfields for `mod`/`reg`/`rm` measured
+  **0.95% slower at `-O3` and 2.18% at `-O2`** (112-120 bytes larger), since
+  every memory operand and cycle computation reads them. The rest is packed to
+  hold `YCPUDecodeCacheEntry` to 16 bytes so 768 slots fit in 12KB with one
+  byte left spare for a per-slot form selector:
+  - `has_mod_rm`, `displacement_size` and `immediate_size` live only as locals
+    during decode; `displacement` is sign-extended to `uint16_t` at decode time
+    so `YCPUGetMemoryOperandAddress()` adds it directly with no size switch;
+    and direct far `CALL`/`JMP` (`0x9A`, `0xEA`, which carry no ModR/M byte)
+    keep their 16-bit target segment in `displacement` and target offset in
+    `uint16_t immediate`. Together those shrink the entry to 20 bytes and gain
+    **+1.04% on RP2040** (`5.495s` vs `5.552s`) and **+0.43% on RP2350**
+    (`3.515s` vs `3.530s`) at 512 slots with the same invariant.
+  - `base_cycles` is `uint8_t` (largest value is 46): neutral on both chips
+    inside this layout (`5.495s` RP2040, `3.515s` RP2350).
+  - `prefixes` packs `segment_override` in bits 4..7 (`0` or
+    `Y_CPU_ES..Y_CPU_DS`) and `repetition_prefix` in bits 0..1 (`0`, `2`, `3`),
+    so `YCPUApplySegmentOverride()` extracts and tests the segment with one
+    `lsrs #4` (no extra instructions on Cortex-M0+). `YCPUExecuteMovsIteration()`
+    is marked `inline` because the extra shift inside `YCPUGetStringSourceOperand()`
+    otherwise pushed it over GCC's `-O3` two-call-site inline threshold and sent
+    paged `REP MOVS` iterations through a flash veneer (`5.536s` vs `5.506s` on
+    RP2040, -0.54%).
 - **The ModR/M `REG` field is read before it is known to exist**, by
   `YCPUGetImmediateSize()`. Only `0xF6`/`0xF7` use it and both have a ModR/M
   byte, but it must be defined, so it lives in a local initialized to 0 -
   cheaper than a branch or a store.
-- `immediate_size` and `displacement_size` can express more bytes than the
-  arrays hold, which `gcc -O3` warns about. The immediate loop clamps to
-  `Y_CPU_MAX_IMMEDIATE_BYTES`, and that clamp is load-bearing.
 
 ## Instruction fetch
 
@@ -101,47 +112,59 @@ round-trips through memory costs more than its instruction count suggests.**
 - **`YCPUConfig.decode_cache` keeps decoded instructions as straight-line
   blocks in a dense ring pool**, indexed by `YCPUConfig.decode_cache_index`, a
   4-way set-associative table of 16-bit byte offsets (`slot *
-  sizeof(YCPUDecodeCacheEntry)`) covering every decoded instruction. A run
-  steps through consecutive pool slots via `++entry` while `!entry->is_block_end`
-  and `!cpu->did_write_code_page`, consulting the index only at block entries
-  and control transfers (~15% of instructions on CheckIt, ~27% on `dos-boot`,
-  and 32-42% across the seven DOS commands).
-- **512 pool slots (12KB) and 1,024 index entries (2KB, 256 sets of 4 ways) on
-  every board.** Fits both the RP2040 (`254,504B` of 256KB `RAM` in
-  `pico/picocalc`, leaving `9,684B` between `__bss_end__` and `__HeapLimit`)
-  and RP2350 (`517,884B` of 512KB `RAM`, leaving `8,444B` between `__bss_end__`
-  and `__HeapLimit`) without taking from paging frames. Measured on hardware at
-  250MHz, `-O3`, 640KB paged:
-  - CheckIt 3.0 CPU benchmark on RP2350 (`CHECKMAX`, `speed=max`): **1,163
-    Dhrystones** against 921 direct-mapped (+26.3%), decoding **7.02%** of
-    executed instructions against 34.3% direct-mapped.
+  sizeof(YCPUDecodeCacheEntry)`) covering every decoded instruction. Each slot
+  (`YCPUDecodeCacheEntry`) is 16 bytes: a 4-byte packed `tag` followed by a
+  12-byte `YCPUInstruction` (11 bytes used + 1 trailing byte kept spare). A run
+  steps through consecutive pool slots via `++entry` while
+  `!YCPUIsDecodeCacheEntryBlockEnd(entry)` and `!cpu->did_write_code_page`,
+  consulting the index only at block entries and control transfers (~15% of
+  instructions on CheckIt, ~27% on `dos-boot`, and 32-42% across the seven DOS
+  commands).
+- **768 pool slots (12KB at 16 bytes each) and 1,024 index entries (2KB, 256
+  sets of 4 ways) on every board**, sized independently through
+  `YCPUConfig.decode_cache_num_entries` and
+  `YCPUConfig.decode_cache_index_num_entries`. Fits both the RP2040
+  (`254,224B` of 256KB `RAM` in `pico/picocalc`, leaving `9,968B` between
+  `__bss_end__` and `__HeapLimit`) and RP2350 (`517,248B` of 512KB `RAM`,
+  leaving `9,088B` between `__bss_end__` and `__HeapLimit`) without taking from
+  paging frames. Measured on hardware at 250MHz, `-O3`, 640KB paged against
+  512 24-byte slots:
+  - CheckIt 3.0 CPU benchmark on RP2350 (`CHECKMAX`, `speed=max`): **1,270
+    Dhrystones** against 1,147-1,151 (+10.5%).
   - The seven DOS commands (`pico/bench/workloads/bench.txt`, VM `BENCH`):
-    **146.48s** of processor time against 155.25s on RP2040 (**+5.99%**, faster
-    on every command, up to +13.31% on `LINK QCARDS` and +5.33% on `QBASIC`),
-    and **89.06s** against 93.24s on RP2350 (**+4.69%**, faster on every
-    command).
-  - `dos-boot`: **+1.98%** emulated MHz on RP2040 (`5.552s` / 5.165 MHz against
-    `5.661s` / 5.065 MHz) and **+1.95%** on RP2350 (`3.530s` / 8.123 MHz
-    against `3.599s` / 7.967 MHz), decoding 3.38% of instructions at 8.32
-    instructions/tick.
+    **140.22s** of processor time against 146.62s on RP2040 (**+4.56%**, faster
+    on every command, up to +6.61% on `QBASIC`), and **84.81s** against 89.08s
+    on RP2350 (**+5.04%**, faster on every command, up to +7.09% on `LINK
+    QCARDS` and +5.17% on `QBASIC`).
+  - `dos-boot`: **+1.63%** emulated MHz on RP2040 (`5.463s` / 5.249 MHz against
+    `5.552s` / 5.165 MHz; +0.83% from the 16-byte layout at 512 slots and
+    +0.79% from growing to 768 slots) and **+2.89%** on RP2350 (`3.431s` /
+    8.357 MHz against `3.530s` / 8.122 MHz; +1.78% layout and +1.09% from 768
+    slots), with the `dos-boot` invariant unchanged (`2,397,746` / `28,674,947`)
+    and `core .text` smaller by 616B on RP2040 and 1,140B on RP2350.
 - **Every decoded instruction is indexed, not only block starts.** Real DOS
   compilers and interpreters jump into the middle of blocks frequently; a
   start-only index measured **25.3% slower** on the seven commands on RP2350
   (`124.86s` against `89.33s` and `93.23s` direct-mapped) because mid-block
   jumps missed and re-decoded the remaining tails.
 - **Lazy eviction with a blind 4-way LRU shift (`YCPUDecodeCacheIndexPush()`),
-  and `Y_CPU_DECODE_CACHE_INVALID_ADDRESS` (`0x100000`) as the disowned slot
-  tag.** Overwriting a ring slot or invalidating a page does not scan or remove
-  old index entries, and `YCPUDecodeBlock()` does not probe the index before
-  decoding ahead: explicit eviction removal plus per-slot deduplication and
-  live-entry probing added ~150-165 host cycles per decoded instruction on
-  RP2350 and made the seven commands **7.5% slower** (`96.61s` against
-  `89.06s`, losing -7.55% on `QBASIC` on RP2040) despite decoding slightly fewer
-  instructions. Checking even way 0 before decode-ahead measured 0.3% slower
-  (`89.60s` against `89.33s`). Writing `0x100000` (outside the 20-bit linear
-  address space) into every disowned or page-invalidated slot ensures a stale
-  index entry can never match `candidate->address == address`, even while
-  `code_page_generation[page]` is 0.
+  and a 32-bit packed `tag` word (`address` in bits 0..19, `generation` in bits
+  20..27, `invalid` in bit 28, `block_end` in bit 30).** Overwriting a ring
+  slot or invalidating a page does not scan or remove old index entries, and
+  `YCPUDecodeBlock()` does not probe the index before decoding ahead: explicit
+  eviction removal plus per-slot deduplication and live-entry probing added
+  ~150-165 host cycles per decoded instruction on RP2350 and made the seven
+  commands **7.5% slower** (`96.61s` against `89.06s`, losing -7.55% on
+  `QBASIC` on RP2040) despite decoding slightly fewer instructions. Checking
+  even way 0 before decode-ahead measured 0.3% slower (`89.60s` against
+  `89.33s`). Lookup compares `((candidate->tag ^ expected_tag) << 2) == 0`
+  (one load, one shift and one branch on Cortex-M0+, ignoring bit 30 while
+  requiring bit 28 to be clear), so writing `Y_CPU_DECODE_CACHE_INVALID_TAG`
+  (bits 28 and 30 set) into every disowned or page-invalidated slot ensures a
+  stale index entry never matches even while `code_page_generation[page]` is 0.
+  Keeping bit 30 (rather than bit 31) for `block_end` keeps every enum constant
+  within signed 32-bit `int` for strict C99 `-Wpedantic`, and testing it compiles
+  to `lsls #1; bpl`.
 - **Way 0 is checked inline in `YCPUTick()`; ways 1..3 and block decoding live
   out of line in `YCPUFetchNextInstructionSlow()` and `YCPUDecodeBlock()`**,
   both `Y_HOT Y_NOINLINE` in SRAM. Way 0 serves ~98% of index hits on
@@ -151,11 +174,12 @@ round-trips through memory costs more than its instruction count suggests.**
   Moving `YCPUDecodeBlock()` to flash saves ~1.2KB SRAM but costs 0.4% on
   RP2040 `dos-boot`, 1.0% on RP2350 `dos-boot`, and 2.6% on CheckIt (1,151 vs
   1,182).
-- **Index entries store byte offsets (`slot * 24 <= 24,552`), non-negative as
-  `int16_t`**, avoiding a `* 24` multiply per way and using a signed `< 0`
-  emptiness test against `Y_CPU_DECODE_CACHE_EMPTY_INDEX` (`0xFFFF`) without
-  literal-pool loads on Cortex-M0+. This bounds `decode_cache_num_entries` to a
-  power of two in `[2, 1024]`.
+- **Index entries store byte offsets (`slot * 16 <= 32,752`), non-negative as
+  `int16_t`**, avoiding a multiply per way and using a signed `< 0` emptiness
+  test against `Y_CPU_DECODE_CACHE_EMPTY_INDEX` (`0xFFFF`) without literal-pool
+  loads on Cortex-M0+. The pool size (`decode_cache_num_entries`) need not be a
+  power of two (`[2, 2048]`), while the index size
+  (`decode_cache_index_num_entries`) must be a power of two in `[4, 32768]`.
 - **The set hash is `address ^ (address >> 8) ^ (address >> 14)`.** Compiles to
   four shifts/XORs on Cortex-M0+, whereas `(address * 0x9E3779B1u) >> 24`
   expands to ~14 shift/add/sub instructions on Cortex-M0+ and scored 1,083 vs
@@ -164,17 +188,16 @@ round-trips through memory costs more than its instruction count suggests.**
   `YCPUDecodeBlock()` decodes straight into the pool slot. Copying measured
   **3.25% slower**. Safe because no handler writes through its
   `YCPUInstruction`.
-- **The storage and its size are constructor arguments in `YCPUConfig`**,
+- **The storage and its sizes are constructor arguments in `YCPUConfig`**,
   validated by `YCPUInit()` and copied to `YCPUState` ahead of
   `code_page_generation[2048]` so every hot field stays within Cortex-M0+
   immediate `ldr` offset. Invalid counts or a NULL index leave
   `cpu->decode_cache == NULL`.
-- **A decode records its cost**: `YCPUInstruction.base_cycles` (`uint16_t`; a
-  byte is 0.51% worse at `-O3` and saves no space in the 24-byte entry) is the
-  opcode's base cost plus the effective address time, read through the decoder's
-  `metadata` pointer (indexing `YCPUOpcodeTable` from the caller is 0.63%
-  slower). Worth **2.83% at `-O3`**; `AHitChargesForTheAddressItComputes` and
-  `ARunStopsAtTheBudget` catch it going stale.
+- **A decode records its cost**: `YCPUInstruction.base_cycles` (`uint8_t`, max
+  46) is the opcode's base cost plus the effective address time, read through
+  the decoder's `metadata` pointer (indexing `YCPUOpcodeTable` from the caller
+  is 0.63% slower). Worth **2.83% at `-O3`**; `AHitChargesForTheAddressItComputes`
+  and `ARunStopsAtTheBudget` catch it going stale.
 - **The fetch and run loop carry a `YCPUDecodeCacheEntry*`**, not the
   `YCPUInstruction*` inside it (carrying the instruction pointer costs **0.68%
   at `-O3`** from an extra live pointer across the back-edge), and
@@ -207,22 +230,22 @@ round-trips through memory costs more than its instruction count suggests.**
   instructions. `YCPUNotifyMemoryWrite()` also sets `did_write_code_page`
   (sitting in the padding byte after `is_halted`) whenever a write hits a page
   with non-zero generation; `YCPUTick()` clears it on block entry and falls
-  through only while `!entry->is_block_end && !cpu->did_write_code_page`.
+  through only while `!YCPUIsDecodeCacheEntryBlockEnd(entry) &&
+  !cpu->did_write_code_page`.
   Checking `did_write_code_page` beat re-reading `code_page_generation[address
   >> 9]` per fall-through step on both `dos-boot` (+0.15% RP2040, +0.96%
   RP2350) and CheckIt (1,182 vs 1,151).
 - **A count coming back round discards that page's decodes and no others**,
   since an entry taken 255 writes ago would look current.
   `YCPUInvalidateDecodeCachePage()` walks the pool for that page's slots, sets
-  `address = Y_CPU_DECODE_CACHE_INVALID_ADDRESS`, `generation = 0` and
-  `is_block_end = true`, and leaves the page at zero so its writes go uncounted
-  until an instruction is cached from it again. A stack or data page therefore
-  never causes a walk. Discarding every decode instead (and counting writes to
-  every page) let the stack wrap a counter every 256 pushes: measured under the
-  single-entry cache, QBasic decoded 50.6% against 32.7%, two compilers and a
-  linker 44-45% against 28-30%, the seven commands on the PicoCalc took 174.2
-  seconds against 156.6, and `dos-boot` gained 2.86% paged and 2.52% direct
-  from per-page invalidation.
+  `tag = Y_CPU_DECODE_CACHE_INVALID_TAG`, and leaves the page at zero so its
+  writes go uncounted until an instruction is cached from it again. A stack or
+  data page therefore never causes a walk. Discarding every decode instead (and
+  counting writes to every page) let the stack wrap a counter every 256 pushes:
+  measured under the single-entry cache, QBasic decoded 50.6% against 32.7%,
+  two compilers and a linker 44-45% against 28-30%, the seven commands on the
+  PicoCalc took 174.2 seconds against 156.6, and `dos-boot` gained 2.86% paged
+  and 2.52% direct from per-page invalidation.
 - **Code pages are 512 bytes, sized on real programs.** Writes to a page send
   its instructions back through the decoder, and DOS programs keep the data
   they write close to the code they run: measured under the single-entry cache,
@@ -235,12 +258,11 @@ round-trips through memory costs more than its instruction count suggests.**
   never cached, and the share rises again (26.5% for QBasic at 256 bytes).
 - **Not caching is as load-bearing as caching**: an instruction straddling a
   code page or segment boundary is never entered in the index (`count == 0`
-  leaves `address = Y_CPU_DECODE_CACHE_INVALID_ADDRESS`, `generation = 0`,
-  `is_block_end = true`), and every slot is disowned before decoding into it so
-  a failed or truncated decode leaves nothing matchable behind.
-  `YPlatformUpdateAfterMemoryMapChange()` calls `YCPUInvalidateDecodeCache()`
-  to drop everything when a region registration changes ownership without
-  writing memory.
+  leaves `tag = Y_CPU_DECODE_CACHE_INVALID_TAG`), and every slot is disowned
+  before decoding into it so a failed or truncated decode leaves nothing
+  matchable behind. `YPlatformUpdateAfterMemoryMapChange()` calls
+  `YCPUInvalidateDecodeCache()` to drop everything when a region registration
+  changes ownership without writing memory.
 - **Changing where runs end moves `dos-boot`'s counts, not emulation**: the
   block pool moved `dos-boot` to 2,397,746 instructions / 28,674,947 cycles
   paged at 640KB, 2,348,578 / 28,169,209 direct at 128KB, and 2,396,874 /
@@ -300,10 +322,11 @@ round-trips through memory costs more than its instruction count suggests.**
   `Y_CPU_DS` are numbered, so the register is an offset from `Y_CPU_ES`.
   Worth 5-8% of host instructions below `gcc -O3` and `clang -O2`; at or
   above them both compilers derive it themselves.
-- Prefixes are decoded into fields as they are fetched.
-  `segment_override` uses 0 (`Y_CPU_NO_SEGMENT_OVERRIDE`, which is `Y_CPU_AX`
-  and never a segment) for none, so a zeroed instruction is correct. LOCK is
-  consumed and not recorded.
+- Prefixes are decoded into the packed `prefixes` byte as they are fetched:
+  the segment override in the high nibble (`0` = `Y_CPU_NO_SEGMENT_OVERRIDE`,
+  which is `Y_CPU_AX` and never a segment, or `Y_CPU_ES..Y_CPU_DS`) and the
+  repetition prefix in the low two bits (`0`, `2`, `3`), so a zeroed
+  instruction is correct. LOCK is consumed and not recorded.
 - **Classify and record in one pass**: `YCPUApplyPrefixByte()` returns whether
   it consumed the byte. Splitting the two costs 0.7% on clang.
 - Test `0xF0`-`0xF3` as a range, not a mask - one subtract and compare - and
@@ -315,10 +338,10 @@ round-trips through memory costs more than its instruction count suggests.**
 
 ## The execute path
 
-- `YCPUExecuteInstruction()` checks an instruction against the opcode table;
-  `YCPUTick()` calls `YCPUExecuteDecodedInstruction()` directly, because its
-  own fetch derived both checked fields from that entry. The public entry
-  keeps the checks for hand-built instructions.
+- `YCPUExecuteInstruction()` looks up `YCPUOpcodeTable[instruction->opcode]`
+  and delegates to `YCPUExecuteDecodedInstruction()`; `YCPUTick()` calls
+  `YCPUExecuteDecodedInstruction()` directly with the table entry already in
+  hand.
 - **Every table entry has a handler.** The eight prefix bytes can never reach
   `opcode` after a fetch; they point at `YCPUExecuteInvalidOpcode()` for a
   hand-built instruction. `EveryEntryHasAHandler` keeps a later entry from

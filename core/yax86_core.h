@@ -2924,10 +2924,12 @@ typedef struct YCPUModRM {
 // undocumented 0xF1 alias are consumed but not recorded at all, because
 // nothing acts on them: the bus is not shared on a PC/XT.
 //
-// No field here is a bitfield, for the reason given at YCPUModRM above. That
-// puts the struct at 16 bytes, which is what a decode cache entry is sized
-// around - so the size is worth watching again, though for how many decodes fit
-// in a given amount of memory rather than for what a fetch costs.
+// No field here is a bitfield, for the reason given at YCPUModRM above. With
+// decode-only fields kept in locals, displacement pre-sign-extended, far
+// CALL/JMP storing their segment in displacement, base_cycles as a byte and
+// both prefixes packed into one byte, the struct is 12 bytes (11 bytes used
+// plus 1 spare byte of trailing alignment padding), fitting each
+// YCPUDecodeCacheEntry into 16 bytes.
 typedef struct YCPUInstruction {
   // Effective-address displacement, already sign-extended to 16 bits (0 when
   // the addressing mode carries none). Direct far CALL/JMP (0x9A, 0xEA) have
@@ -10467,9 +10469,7 @@ YCPUTick(YCPUState* cpu, uint16_t max_run_cycles) {
       // budget below is spent against.
       YCPUAddCycles(cpu, instruction->base_cycles);
 
-      // Step 2: Execute the instruction. The fetch above derived has_mod_rm
-      // and immediate_size from this same table entry, so the checks
-      // YCPUExecuteInstruction() makes cannot fail here.
+      // Step 2: Execute the instruction.
       const YCPUOpcodeMetadata* const metadata =
           &YCPUOpcodeTable[instruction->opcode];
       if (YCPUExecuteDecodedInstruction(cpu, instruction, metadata) !=

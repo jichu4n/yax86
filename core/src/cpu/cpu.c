@@ -963,9 +963,7 @@ YCPUTick(YCPUState* cpu, uint16_t max_run_cycles) {
       // budget below is spent against.
       YCPUAddCycles(cpu, instruction->base_cycles);
 
-      // Step 2: Execute the instruction. The fetch above derived has_mod_rm
-      // and immediate_size from this same table entry, so the checks
-      // YCPUExecuteInstruction() makes cannot fail here.
+      // Step 2: Execute the instruction.
       const YCPUOpcodeMetadata* const metadata =
           &YCPUOpcodeTable[instruction->opcode];
       if (YCPUExecuteDecodedInstruction(cpu, instruction, metadata) !=
