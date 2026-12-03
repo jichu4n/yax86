@@ -15,10 +15,13 @@ enum {
   kBoardLcdMisoPin = 38,
   kBoardLcdCsPin = 12,
   kBoardLcdDcPin = 11,
+  // The backlight's driver takes one of 16 levels by counting pulses on this
+  // pin, as LilyGO's examples/UnitTest drives it - see lcd.c.
   kBoardLcdBacklightPin = 42,
 
-  // Also on the LCD's SPI bus. Their chip selects are held high so they stay
-  // off it; the radio's would otherwise drive MISO.
+  // Also on the LCD's SPI bus: the SD card, which takes turns with the LCD,
+  // and the radio, unused, whose chip select is held high so that it stays
+  // off the bus rather than driving MISO.
   kBoardSdCsPin = 39,
   kBoardRadioCsPin = 9,
 
@@ -27,6 +30,14 @@ enum {
   kBoardI2cSdaPin = 18,
   kBoardI2cSclPin = 8,
   kBoardKeyboardAddress = 0x55,
+
+  // The speaker's MAX98357A amplifier, on I2S, with no enable pin.
+  kBoardSpeakerBckPin = 7,
+  kBoardSpeakerWsPin = 5,
+  kBoardSpeakerDoutPin = 6,
+
+  // The battery, through a divider, on an ADC pin.
+  kBoardBatteryPin = 4,
 
   // The trackball: a pulse per step on each direction's pin, and its click,
   // which is also the boot strap.

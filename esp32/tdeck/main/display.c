@@ -46,6 +46,8 @@ static volatile bool g_is_status_busy;
 // one in line with the other.
 static volatile bool g_should_be_on = true;
 static bool g_is_on = true;
+// A backlight level asked for, or 0 for none since the last pass.
+static volatile uint8_t g_backlight_request;
 static uint32_t g_screenshot_id;
 static volatile bool g_is_screenshot_busy;
 
@@ -225,6 +227,11 @@ static void DisplayTask(void* argument) {
   (void)argument;
   for (;;) {
     ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
+    const uint8_t backlight =
+        __atomic_exchange_n(&g_backlight_request, 0, __ATOMIC_ACQ_REL);
+    if (backlight != 0) {
+      LcdSetBacklight(backlight);
+    }
     const bool should_be_on = __atomic_load_n(&g_should_be_on, __ATOMIC_ACQUIRE);
     if (should_be_on != g_is_on) {
       g_is_on = should_be_on;
@@ -316,6 +323,11 @@ bool DisplaySendFrame(YVideoState* video) {
 
 void DisplaySetPower(bool is_on) {
   __atomic_store_n(&g_should_be_on, is_on, __ATOMIC_RELEASE);
+  xTaskNotifyGive(g_task);
+}
+
+void DisplaySetBacklight(uint8_t level) {
+  __atomic_store_n(&g_backlight_request, level, __ATOMIC_RELEASE);
   xTaskNotifyGive(g_task);
 }
 

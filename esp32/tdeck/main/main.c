@@ -3,9 +3,10 @@
 // font, typed on the T-Deck's keyboard and trackball, and driven over USB by
 // pico/picocalc/debug.ts with the PicoCalc's debug commands.
 //
-// The emulator runs on the second core; the display and the keyboard run on
-// the first, with the USB console's interrupt.
+// The emulator runs on the second core; the display, the keyboard and the
+// speaker run on the first, with the USB console's interrupt.
 
+#include "battery.h"
 #include "board.h"
 #include "console.h"
 #include "display.h"
@@ -14,6 +15,8 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "keyboard.h"
+#include "sdcard.h"
+#include "speaker.h"
 
 enum {
   // How long the peripherals take to come up once powered: the keyboard
@@ -35,7 +38,15 @@ void app_main(void) {
   ConsoleInit();
   PowerOn();
   DisplayStart(kFont4x9Default);
+  // After the display, which brings up the SPI bus the card shares.
+  const SdcardInfo sd = SdcardStart();
+  const bool is_speaker_ok = SpeakerStart();
+  const bool is_battery_ok = BatteryInit();
   KeyboardStart();
-  RUNTIME_INFO("start", Y_LOG_STRING("font", Font4x9Name(kFont4x9Default)));
+  RUNTIME_INFO(
+      "start", Y_LOG_STRING("font", Font4x9Name(kFont4x9Default)),
+      Y_LOG_STRING("sdcard", SdcardStateName(sd.state)),
+      Y_LOG_BOOL("speaker", is_speaker_ok),
+      Y_LOG_BOOL("battery", is_battery_ok));
   EmulatorStart(kFont4x9Default);
 }

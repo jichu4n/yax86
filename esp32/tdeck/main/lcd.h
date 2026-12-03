@@ -20,10 +20,19 @@ void LcdInit(const uint16_t* frame);
 // can be changed again once this returns.
 void LcdDrawRows(const uint16_t* frame, uint16_t first_row, uint16_t end_row);
 
-// Turn the panel and its backlight off, the panel asleep, or on again. It
-// keeps its frame memory while asleep. Waits out the panel's sleep timing,
-// about 100ms.
+enum {
+  // The backlight's brightest level; 0 is off.
+  kLcdMaxBacklight = 16,
+};
+
+// Turn the panel off - its backlight too, the panel asleep - or on again at
+// the backlight level last set. It keeps its frame memory while asleep. Waits
+// out the panel's sleep timing, about 100ms.
 void LcdSetPower(bool is_on);
+
+// Set the backlight, 1 to kLcdMaxBacklight, taking effect at once if the
+// panel is on and when it next comes on if not.
+void LcdSetBacklight(uint8_t level);
 
 // A color as the panel takes it: RGB565, high byte first in memory.
 static inline uint16_t LcdColor(uint8_t r, uint8_t g, uint8_t b) {

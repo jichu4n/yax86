@@ -7,6 +7,7 @@
 #include "esp_lcd_panel_ops.h"
 #include "esp_lcd_panel_st7789.h"
 #include "freertos/FreeRTOS.h"
+#include "esp_rom_sys.h"
 #include "freertos/semphr.h"
 
 enum {
@@ -15,9 +16,23 @@ enum {
   // Rows sent in one DMA transfer.
   kLcdBandRows = 40,
   kLcdQueueDepth = 4,
+
+  // The backlight's driver steps down a level, wrapping from the dimmest to
+  // the brightest, on each low then high pulse, and turns off when held low.
+  // LilyGO pulses with no delay at all; a microsecond each way is well inside
+  // the short pulses such drivers count, and well short of the low time that
+  // turns them off.
+  kBacklightPulseUs = 1,
+  // How long held low turns it off, and how long it takes to come on, from
+  // LilyGO's examples/UnitTest.
+  kBacklightOffMs = 3,
+  kBacklightOnUs = 30,
 };
 
 static esp_lcd_panel_handle_t g_panel;
+// The backlight's level now, 0 off, and the level it is set to come on at.
+static uint8_t g_backlight;
+static uint8_t g_backlight_setting = kLcdMaxBacklight;
 static SemaphoreHandle_t g_done;
 static StaticSemaphore_t g_done_storage;
 
@@ -37,6 +52,36 @@ static bool OnTransferDone(
 static void SendBand(
     const uint16_t* pixels, uint16_t first_row, uint16_t end_row) {
   esp_lcd_panel_draw_bitmap(g_panel, 0, first_row, kLcdWidth, end_row, pixels);
+}
+
+// Bring the backlight to a level, 0 for off, by the driver's pulses.
+static void DriveBacklight(uint8_t level) {
+  if (level == 0) {
+    gpio_set_level(kBoardLcdBacklightPin, 0);
+    vTaskDelay(pdMS_TO_TICKS(kBacklightOffMs));
+    g_backlight = 0;
+    return;
+  }
+  if (g_backlight == 0) {
+    gpio_set_level(kBoardLcdBacklightPin, 1);
+    esp_rom_delay_us(kBacklightOnUs);
+    g_backlight = kLcdMaxBacklight;
+  }
+  // Each pulse is one level down, so going up wraps round past the dimmest.
+  const uint8_t num_pulses =
+      (uint8_t)((g_backlight - level + kLcdMaxBacklight) % kLcdMaxBacklight);
+  // With interrupts off, so that none holds the pin low long enough to turn
+  // the backlight off: 16 pulses take 32us.
+  static portMUX_TYPE lock = portMUX_INITIALIZER_UNLOCKED;
+  taskENTER_CRITICAL(&lock);
+  for (uint8_t i = 0; i < num_pulses; ++i) {
+    gpio_set_level(kBoardLcdBacklightPin, 0);
+    esp_rom_delay_us(kBacklightPulseUs);
+    gpio_set_level(kBoardLcdBacklightPin, 1);
+    esp_rom_delay_us(kBacklightPulseUs);
+  }
+  taskEXIT_CRITICAL(&lock);
+  g_backlight = level;
 }
 
 void LcdInit(const uint16_t* frame) {
@@ -83,18 +128,32 @@ void LcdInit(const uint16_t* frame) {
   LcdDrawRows(frame, 0, kLcdHeight);
   esp_lcd_panel_disp_on_off(g_panel, true);
   gpio_set_direction(kBoardLcdBacklightPin, GPIO_MODE_OUTPUT);
-  gpio_set_level(kBoardLcdBacklightPin, 1);
+  gpio_set_level(kBoardLcdBacklightPin, 0);
+  vTaskDelay(pdMS_TO_TICKS(kBacklightOffMs));
+  DriveBacklight(g_backlight_setting);
 }
 
 void LcdSetPower(bool is_on) {
   if (is_on) {
     esp_lcd_panel_disp_sleep(g_panel, false);
     esp_lcd_panel_disp_on_off(g_panel, true);
-    gpio_set_level(kBoardLcdBacklightPin, 1);
+    DriveBacklight(g_backlight_setting);
   } else {
-    gpio_set_level(kBoardLcdBacklightPin, 0);
+    DriveBacklight(0);
     esp_lcd_panel_disp_on_off(g_panel, false);
     esp_lcd_panel_disp_sleep(g_panel, true);
+  }
+}
+
+void LcdSetBacklight(uint8_t level) {
+  if (level < 1) {
+    level = 1;
+  } else if (level > kLcdMaxBacklight) {
+    level = kLcdMaxBacklight;
+  }
+  g_backlight_setting = level;
+  if (g_backlight != 0) {
+    DriveBacklight(level);
   }
 }
 

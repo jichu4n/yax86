@@ -1,9 +1,12 @@
 # esp32/tdeck - the T-Deck runtime
 
-The runtime for the LilyGO T-Deck Plus (#215), Phase 2: an IBM PC/XT booting
-MS-DOS 3.30 from the floppy in flash, on the panel in 80 columns, typed on
-the T-Deck's keyboard and trackball, and driven over USB by
-`pico/picocalc/debug.ts`. No SD card, VMs, menu, speaker or battery yet.
+The runtime for the LilyGO T-Deck Plus (#215): an IBM PC/XT booting MS-DOS
+3.30 from the floppy in flash, on the panel in 80 columns, typed on the
+T-Deck's keyboard and trackball, with the PC speaker, the battery on the
+status row and both backlights, and driven over USB by
+`pico/picocalc/debug.ts`. The SD card is up at the block level; no file
+system, VMs, menu or settings yet. The radio, GPS, touch panel and microphone
+are out of scope (#215).
 
 Like the other hosts it uses only the core's public interface. Read
 `esp32/bench/AGENTS.md` for the board, the build and the USB port, and
@@ -31,10 +34,13 @@ export IDF_PATH=~/esp/esp-idf-v6.1.1
   and G - and presses them through its own keymap, as a hand would.
 - **The boot is `dos-boot`'s**: Enter answers DOS's date and time, as on the
   bench and the PicoCalc, and the idle skip goes on at the prompt. It reaches
-  `A>` in exactly the bench's 2,397,216 instructions and 28,668,651 cycles at
-  640KB, in 3.31 seconds of processor time against the bench's 3.26 - drawing,
-  the keyboard and the console on the other core. The report's `boot` group
-  has the counts.
+  `A>` in exactly the bench's 2,397,746 instructions and 28,674,947 cycles at
+  640KB, in 3.17 seconds of processor time against the bench's 3.12 - drawing,
+  the keyboard, the speaker and the console on the other core. The report's
+  `boot` group has the counts.
+- **`backlight`** is a command of the T-Deck's own, until there is a setting:
+  `id=1 cmd=backlight display=8 keyboard=128`, either or both; `debug.ts` has
+  no verb for it, so it goes raw.
 
 ## How it is put together
 
@@ -54,7 +60,8 @@ export IDF_PATH=~/esp/esp-idf-v6.1.1
   moved to the PSRAM and the emulator's stack to 8KB. The panel is cleared at
   startup from the frame buffer, not a buffer of its own: a static one for
   that alone held 25KB for good. The report's `system` group has the
-  internal heap, 93KB free, and stack left.
+  internal heap, 69KB free with the speaker's buffers and the SD card's, and
+  stack left.
 
 ## The display
 
@@ -117,3 +124,61 @@ export IDF_PATH=~/esp/esp-idf-v6.1.1
 - **A key from a host goes through the same keymap**: `key` names a PC key,
   a character or a T-Deck key, and the board queues the physical keys that
   type it, taken one a batch when the keyboard has none.
+
+## The speaker
+
+- **The PC speaker plays on the MAX98357A amplifier over I2S**
+  (`main/speaker.c`). The core reports a square wave's frequency or 0, as on
+  the PicoCalc, but here the amplifier takes samples, so a task on the first
+  core keeps its DMA buffers filled at 22,050Hz: the wave by a phase
+  accumulator, or silence. A change is heard at the next buffer, within about
+  6ms. Above 20kHz is played as silence.
+- **The same sample goes to both channels**: the amplifier plays their
+  average, so a sample in one alone would play at half the level.
+- **The volume is `kAmplitude`, 3,000 of 32,767**, which sounded right on the
+  device. The PicoCalc has a volume dial; the T-Deck has none and the
+  amplifier's gain is fixed in hardware, so a setting for it is wanted, with
+  the other settings.
+- The report's `speaker` group has the tone asked for, the tone played and
+  the number of changes - the POST beep is two, and `ECHO` with a Ctrl+G two
+  more - which is how a test checks it without listening.
+
+## The SD card
+
+- **It shares the LCD's SPI bus**, chip select 39, through ESP-IDF's SD SPI
+  driver (`main/sdcard.c`), which takes the bus for each of its transactions,
+  so the card and the LCD's DMA take turns. Up at 400kHz, then 20MHz. The
+  radio's chip select is held high so it stays off the bus.
+- **There is no card detect**, so a card is looked for once, at startup, and
+  checked at the block level: its size, sector 0's `55 AA`, and a 1MB read
+  timed while the LCD draws. A 16GB SDHC card read 1MB in 0.63 seconds, about
+  1.7MB/s. The report's `sdcard` group has it all.
+- **No file system yet**: FatFs and its configuration are the PicoCalc's, and
+  using them here waits on "Sharing code between the MCU targets" in the root
+  `AGENTS.md`.
+
+## The battery
+
+- **Read on GPIO 4 through a 2:1 divider** with the ADC's curve-fitting
+  calibration, 16 samples averaged, every ten seconds (`main/battery.c`), and
+  shown on the status row as the PicoCalc shows it: five cells and the
+  percentage, from a LiPo's resting voltage curve.
+- **On USB power the pin reads the supply, 4.75 to 4.83V**, not the battery,
+  so above 4.4V the row says `USB` and no charge is known. There is no
+  charging indication. Unplugged, the development unit read 4.09V, 92%,
+  which is how the divider was checked. The report's `battery` group has the
+  reading and the lowest and highest since startup.
+
+## The backlights
+
+- **The display's backlight driver takes one of 16 levels by counting
+  pulses** on GPIO 42, as LilyGO's examples/UnitTest drives it: each low then
+  high steps a level down, wrapping from the dimmest to the brightest, and
+  held low for 3ms it turns off (`LcdSetBacklight()` in `main/lcd.c`). The
+  pulses are a microsecond each way, with interrupts off for the 32us of a
+  full sweep. Stepped through 16, 8 and 2 on the device: each level distinct,
+  no flicker, 2 still readable.
+- **The keyboard's is the controller's `0x01, level`**, 0 to 255, sent from
+  the keyboard's task. It is off by default, as on the PicoCalc.
+- Both go dark with the panel's timeout and come back with it, and
+  `backlight` sets them until there is a setting.

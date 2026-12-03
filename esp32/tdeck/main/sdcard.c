@@ -1,0 +1,79 @@
+#include "sdcard.h"
+
+#include <string.h>
+
+#include "board.h"
+#include "driver/sdspi_host.h"
+#include "esp_timer.h"
+#include "sd_protocol_defs.h"
+#include "sdmmc_cmd.h"
+
+enum {
+  // The SPI clock once the card is up; it is brought up at 400kHz. SD's
+  // default speed limit is 25MHz, and SPI2's clock divides to 20MHz evenly.
+  kCardClockKhz = 20000,
+  kSectorSize = 512,
+  // Sectors read at a time in the read test.
+  kTestChunkSectors = 16,
+};
+
+static const char* const kStateNames[] = {
+    "not_started", "no_card", "error", "ready"};
+
+static sdmmc_card_t g_card;
+static SdcardInfo g_info;
+// Read into by DMA, so in internal RAM and word aligned.
+static uint8_t g_buffer[kTestChunkSectors * kSectorSize]
+    __attribute__((aligned(4)));
+
+SdcardInfo SdcardStart(void) {
+  if (sdspi_host_init() != ESP_OK) {
+    g_info.state = kSdcardError;
+    return g_info;
+  }
+  sdspi_device_config_t device = SDSPI_DEVICE_CONFIG_DEFAULT();
+  device.host_id = SPI2_HOST;
+  device.gpio_cs = kBoardSdCsPin;
+  sdspi_dev_handle_t handle;
+  if (sdspi_host_init_device(&device, &handle) != ESP_OK) {
+    g_info.state = kSdcardError;
+    return g_info;
+  }
+  sdmmc_host_t host = SDSPI_HOST_DEFAULT();
+  host.slot = handle;
+  host.max_freq_khz = kCardClockKhz;
+  const esp_err_t error = sdmmc_card_init(&host, &g_card);
+  if (error != ESP_OK) {
+    // A slot with no card answers nothing, which times out.
+    g_info.state = error == ESP_ERR_TIMEOUT ? kSdcardNoCard : kSdcardError;
+    return g_info;
+  }
+  memcpy(g_info.name, g_card.cid.name, sizeof(g_info.name) - 1);
+  g_info.is_sdhc = (g_card.ocr & SD_OCR_SDHC_CAP) != 0;
+  g_info.num_sectors = (uint32_t)g_card.csd.capacity;
+  g_info.clock_khz = (uint32_t)g_card.real_freq_khz;
+
+  if (sdmmc_read_sectors(&g_card, g_buffer, 0, 1) != ESP_OK) {
+    g_info.state = kSdcardError;
+    return g_info;
+  }
+  g_info.has_boot_signature =
+      g_buffer[kSectorSize - 2] == 0x55 && g_buffer[kSectorSize - 1] == 0xAA;
+
+  const int64_t start_us = esp_timer_get_time();
+  for (uint32_t sector = 0; sector < kSdcardTestBytes / kSectorSize;
+       sector += kTestChunkSectors) {
+    if (sdmmc_read_sectors(&g_card, g_buffer, sector, kTestChunkSectors) !=
+        ESP_OK) {
+      g_info.state = kSdcardError;
+      return g_info;
+    }
+  }
+  g_info.test_read_us = (uint32_t)(esp_timer_get_time() - start_us);
+  g_info.state = kSdcardReady;
+  return g_info;
+}
+
+SdcardInfo SdcardGetInfo(void) { return g_info; }
+
+const char* SdcardStateName(SdcardState state) { return kStateNames[state]; }

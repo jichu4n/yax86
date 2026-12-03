@@ -3,6 +3,7 @@
 #include <stdio.h>
 #include <string.h>
 
+#include "battery.h"
 #include "console.h"
 #include "core/platform.h"
 #include "core/video.h"
@@ -16,6 +17,9 @@
 #include "freertos/task.h"
 #include "keyboard.h"
 #include "keymap.h"
+#include "lcd.h"
+#include "sdcard.h"
+#include "speaker.h"
 #include "sdkconfig.h"
 // Generated into the build directory - see main/CMakeLists.txt.
 #include "generated/dos_floppy_data.h"
@@ -68,6 +72,10 @@ enum {
   // How long with no key before the panel turns off, as a PicoCalc's
   // display_timeout does by default: a static DOS screen can mark the panel.
   kDisplayTimeoutUs = 120 * 1000 * 1000,
+
+  // How often the battery is read, in real time: its voltage moves slowly,
+  // and each read is a few hundred microseconds on the emulator's core.
+  kBatteryReadUs = 10 * 1000 * 1000,
 
   // esp32/bench's run peaks under 2KB; the report gives what is left.
   kTaskStackSize = 8 * 1024,
@@ -125,6 +133,15 @@ static bool g_is_display_on = true;
 static int64_t g_last_key_us;
 static uint64_t g_waking_keys;
 
+// The backlights' levels: the display's, 1 to kLcdMaxBacklight, and the
+// keyboard's, 0 to 255, off by default as on the PicoCalc. Both go dark with
+// the panel and come back with it.
+static uint8_t g_display_backlight = kLcdMaxBacklight;
+static uint8_t g_keyboard_backlight;
+
+static BatteryReading g_battery;
+static int64_t g_next_battery_us;
+
 // ============================================================================
 // The machine
 // ============================================================================
@@ -144,6 +161,11 @@ static void FloppyWriteByte(
   (void)value;
 }
 
+static void SetSpeakerFrequency(YPlatformState* platform, uint32_t frequency_hz) {
+  (void)platform;
+  SpeakerSetFrequency(frequency_hz);
+}
+
 // Returns false, having logged why, if the machine could not be brought up.
 static bool StartMachine(Font4x9 font) {
   YPlatformConfig* config = &g_platform.config;
@@ -152,6 +174,7 @@ static bool StartMachine(Font4x9 font) {
   config->direct_memory = g_guest_ram;
   config->vram = g_vram;
   config->video_adapter = Y_VIDEO_ADAPTER_CGA;
+  config->set_pc_speaker_frequency = SetSpeakerFrequency;
   config->video_text_font = (YVideoTextFont){
       .glyphs = &(*Font4x9Glyphs(font))[0][0],
       .width = kFont4x9Width,
@@ -178,6 +201,7 @@ static uint32_t NowMs(void) { return (uint32_t)(esp_timer_get_time() / 1000); }
 static void SetDisplayOn(bool is_on) {
   g_is_display_on = is_on;
   DisplaySetPower(is_on);
+  KeyboardSetBacklight(is_on ? g_keyboard_backlight : 0);
   RUNTIME_INFO(is_on ? "display_on" : "display_off");
 }
 
@@ -342,6 +366,43 @@ static uint8_t PutText(
   return column;
 }
 
+// The battery as five cells, a fifth of a charge each and a cell for each
+// fifth begun, then the percentage, as the PicoCalc shows it: green, yellow
+// below half and red below a fifth. Code page 437's left half block, which
+// leaves a column between cells.
+static void PutBattery(DisplayTextRow* row, uint8_t column) {
+  enum {
+    kNumCells = 5,
+    kCell = 0xDD,
+    kAttrGreen = 0x0A,
+    kAttrYellow = 0x0E,
+    kAttrRed = 0x0C,
+  };
+  if (!g_battery.is_ok) {
+    return;
+  }
+  if (g_battery.is_external) {
+    PutText(row, (uint8_t)(column + kNumCells + 1), " USB", kAttrNormal);
+    return;
+  }
+  const uint8_t percent = g_battery.percent;
+  const uint8_t attr = percent < 20   ? kAttrRed
+                       : percent < 50 ? kAttrYellow
+                                      : kAttrGreen;
+  const uint8_t num_full = (uint8_t)((percent + 19) / 20);
+  for (uint8_t i = 0; i < kNumCells; ++i) {
+    row->chars[column + i] = kCell;
+    row->attrs[column + i] = i < num_full ? attr : kAttrDim;
+  }
+  char text[5];
+  snprintf(text, sizeof(text), "%3u%%", percent);
+  PutText(row, (uint8_t)(column + kNumCells + 1), text, kAttrNormal);
+}
+
+// The status row: the machine, columns 1 to 18; the layer keys and modifiers
+// held, which a T-Deck has no lights for, 21 to 51; the guest's locks while
+// on, or that it is booting, 53 to 69; and the battery, 70 to 79. None runs
+// into another with everything showing.
 static void SendStatus(void) {
   DisplayTextRow* row = DisplayBeginStatus();
   if (row == NULL) {
@@ -352,36 +413,36 @@ static void SendStatus(void) {
     row->attrs[i] = kAttrNormal;
   }
   uint8_t column = PutText(row, 1, "yax86", kAttrBright);
-  column = PutText(row, (uint8_t)(column + 2), "640K CGA FD1", kAttrNormal);
-  if (g_boot_state != kBootDone) {
-    PutText(row, (uint8_t)(column + 3), "Booting", kAttrDim);
-  }
-  // The layer keys and modifiers held, which a T-Deck has no lights for.
+  PutText(row, (uint8_t)(column + 1), "640K CGA FD1", kAttrNormal);
+
   const KeymapHeld held = KeymapGetHeld();
-  // Columns 30 to 60, and the locks 63 to 79, so neither runs into the
-  // other or off the row with everything showing.
-  column = 30;
+  column = 21;
   column = (uint8_t)(PutText(row, column, " Sym ", held.is_sym ? kAttrHeld : kAttrDim) + 1);
   column = (uint8_t)(PutText(row, column, " Fn ", held.is_fn ? kAttrHeld : kAttrDim) + 1);
   column = (uint8_t)(PutText(row, column, " Ctrl ", held.is_ctrl ? kAttrHeld : kAttrDim) + 1);
   column = (uint8_t)(PutText(row, column, " Alt ", held.is_alt ? kAttrHeld : kAttrDim) + 1);
   PutText(row, column, " Shift ", held.is_shift ? kAttrHeld : kAttrDim);
-  // The guest's locks, shown only while on.
-  const uint8_t flags =
-      YPlatformReadMemoryByte(&g_platform, kBIOSKeyboardFlags);
-  column = 63;
-  if (flags & kFlagCapsLock) {
-    column = (uint8_t)(PutText(row, column, "CAPS", kAttrBright) + 1);
+
+  column = 53;
+  if (g_boot_state != kBootDone) {
+    PutText(row, column, "Booting", kAttrDim);
+  } else {
+    const uint8_t flags =
+        YPlatformReadMemoryByte(&g_platform, kBIOSKeyboardFlags);
+    if (flags & kFlagCapsLock) {
+      column = (uint8_t)(PutText(row, column, "CAPS", kAttrBright) + 1);
+    }
+    if (flags & kFlagNumLock) {
+      column = (uint8_t)(PutText(row, column, "NUM", kAttrBright) + 1);
+    }
+    if (flags & kFlagScrollLock) {
+      column = (uint8_t)(PutText(row, column, "SCRL", kAttrBright) + 1);
+    }
+    if (flags & kFlagInsert) {
+      PutText(row, column, "INS", kAttrBright);
+    }
   }
-  if (flags & kFlagNumLock) {
-    column = (uint8_t)(PutText(row, column, "NUM", kAttrBright) + 1);
-  }
-  if (flags & kFlagScrollLock) {
-    column = (uint8_t)(PutText(row, column, "SCRL", kAttrBright) + 1);
-  }
-  if (flags & kFlagInsert) {
-    PutText(row, column, "INS", kAttrBright);
-  }
+  PutBattery(row, 70);
   DisplayEndStatus();
 }
 
@@ -441,6 +502,10 @@ static Y_NOINLINE void RunReport(const Command* command) {
       Y_LOG_UINT("render_us", display.render_us),
       Y_LOG_UINT("send_us", display.send_us),
       Y_LOG_UINT("rows_sent", display.num_rows_sent));
+  REPLY_GROUP(
+      command, "backlight", Y_LOG_UINT("display", g_display_backlight),
+      Y_LOG_UINT("display_max", kLcdMaxBacklight),
+      Y_LOG_UINT("keyboard", g_keyboard_backlight));
   const KeyboardStats keyboard = KeyboardGetStats();
   REPLY_GROUP(
       command, "keyboard", Y_LOG_BOOL("raw_mode", keyboard.is_raw_mode),
@@ -448,7 +513,31 @@ static Y_NOINLINE void RunReport(const Command* command) {
       Y_LOG_UINT("read_errors", keyboard.num_read_errors),
       Y_LOG_UINT("ghost_holds", keyboard.num_ghost_holds),
       Y_LOG_UINT("events", keyboard.num_events),
-      Y_LOG_UINT("dropped", keyboard.num_dropped));
+      Y_LOG_UINT("dropped", keyboard.num_dropped),
+      Y_LOG_UINT("backlight_sent", keyboard.backlight));
+  const SpeakerStats speaker = SpeakerGetStats();
+  REPLY_GROUP(
+      command, "speaker", Y_LOG_BOOL("ok", speaker.is_ok),
+      Y_LOG_UINT("frequency_hz", speaker.frequency_hz),
+      Y_LOG_UINT("output_hz", speaker.output_hz),
+      Y_LOG_UINT("changes", speaker.num_changes));
+  REPLY_GROUP(
+      command, "battery", Y_LOG_BOOL("ok", g_battery.is_ok),
+      Y_LOG_UINT("millivolts", g_battery.millivolts),
+      Y_LOG_BOOL("external", g_battery.is_external),
+      Y_LOG_UINT("percent", g_battery.percent),
+      Y_LOG_UINT("min_mv", BatteryGetRange().min_millivolts),
+      Y_LOG_UINT("max_mv", BatteryGetRange().max_millivolts),
+      Y_LOG_UINT("readings", BatteryGetRange().num_readings));
+  const SdcardInfo sd = SdcardGetInfo();
+  REPLY_GROUP(
+      command, "sdcard", Y_LOG_STRING("state", SdcardStateName(sd.state)),
+      Y_LOG_STRING("name", sd.name), Y_LOG_BOOL("sdhc", sd.is_sdhc),
+      Y_LOG_UINT("sectors", sd.num_sectors),
+      Y_LOG_UINT("clock_khz", sd.clock_khz),
+      Y_LOG_BOOL("boot_signature", sd.has_boot_signature),
+      Y_LOG_UINT("test_bytes", kSdcardTestBytes),
+      Y_LOG_UINT("test_read_us", sd.test_read_us));
   REPLY_GROUP(
       command, "pacing",
       Y_LOG_UINT("real_us", (uint64_t)(esp_timer_get_time() - g_clock.start_us)),
@@ -541,6 +630,35 @@ static void RunKey(const Command* command) {
   }
 }
 
+// Set the backlights: display=1 to kLcdMaxBacklight, keyboard=0 to 255,
+// either or both, until there is a setting for them.
+static void RunBacklight(const Command* command) {
+  const char* display = Argument(command, "display");
+  const char* keyboard = Argument(command, "keyboard");
+  uint64_t display_level = 0;
+  uint64_t keyboard_level = 0;
+  if ((display == NULL && keyboard == NULL) ||
+      (display != NULL && (!YLogfmtParseUInt(display, &display_level) ||
+                           display_level < 1 ||
+                           display_level > kLcdMaxBacklight)) ||
+      (keyboard != NULL && (!YLogfmtParseUInt(keyboard, &keyboard_level) ||
+                            keyboard_level > UINT8_MAX))) {
+    ReplyError(command, "bad_level");
+    return;
+  }
+  if (display != NULL) {
+    g_display_backlight = (uint8_t)display_level;
+    DisplaySetBacklight(g_display_backlight);
+  }
+  if (keyboard != NULL) {
+    g_keyboard_backlight = (uint8_t)keyboard_level;
+    if (g_is_display_on) {
+      KeyboardSetBacklight(g_keyboard_backlight);
+    }
+  }
+  ReplyOk(command);
+}
+
 static void RunCommand(char* line) {
   Command command = {0};
   if (!YLogfmtParse(line, command.pairs, kMaxCommandPairs, &command.num_pairs)) {
@@ -562,6 +680,8 @@ static void RunCommand(char* line) {
     RunScreen(&command);
   } else if (strcmp(command.name, "key") == 0) {
     RunKey(&command);
+  } else if (strcmp(command.name, "backlight") == 0) {
+    RunBacklight(&command);
   } else if (strcmp(command.name, "screenshot") == 0) {
     if (!DisplaySendScreenshot(command.id)) {
       ReplyError(&command, "busy");
@@ -610,6 +730,10 @@ static void EmulatorTask(void* argument) {
       if (g_is_display_on) {
         DisplaySendFrame(&g_platform.video);
       }
+    }
+    if (esp_timer_get_time() >= g_next_battery_us) {
+      g_next_battery_us = esp_timer_get_time() + kBatteryReadUs;
+      g_battery = BatteryRead();
     }
     if (g_clock.cycles >= next_status) {
       next_status += kCyclesPerStatus;
