@@ -201,6 +201,71 @@ YCPUReadMemoryOperandWord(YCPUState* cpu, const YCPUOperandAddress* address) {
       cpu, YCPUToRawAddress(cpu, segment, addr_offset));
 }
 
+// Read a byte at a resolved memory address, charging 1 bus cycle. Checks both
+// the direct data window and resident paged frames inline so memory forms do
+// not take a second call hop on paged hosts.
+Y_FILE_PRIVATE Y_ALWAYS_INLINE uint8_t
+YCPUReadMemoryAddressByteInline(YCPUState* cpu, YCPUMemoryAddress address) {
+  YCPUAddBusCycles(cpu, 1);
+  const uint32_t raw_address =
+      YCPUToRawAddress(cpu, address.segment_register_index, address.offset);
+  if (raw_address < cpu->direct_data_window.end) {
+    return cpu->direct_data_window.data[raw_address];
+  }
+  const YCPUPagedDataWindow* window = &cpu->paged_data_window;
+  const uint32_t offset = raw_address - window->start;
+  if (offset >= window->size) {
+    return YCPUReadMemoryByteCallback(cpu, raw_address);
+  }
+  const uint32_t page_shift = window->page_shift;
+  const uint32_t page = offset >> page_shift;
+  const uint16_t entry = window->pages[page];
+  if (!(entry & Y_CPU_PAGED_DATA_RESIDENT)) {
+    return YCPUReadMemoryByteCallback(cpu, raw_address);
+  }
+  const uint32_t frame = entry & Y_CPU_PAGED_DATA_FRAME_MASK;
+  return window->frames[((frame - page) << page_shift) + offset];
+}
+
+// Read a word at a resolved memory address, charging 2 bus cycles.
+Y_FILE_PRIVATE Y_ALWAYS_INLINE uint16_t
+YCPUReadMemoryAddressWordInline(YCPUState* cpu, YCPUMemoryAddress address) {
+  YCPUAddBusCycles(cpu, 2);
+  if (((uint32_t)address.offset + 1) >> 16) {
+    return YCPUReadMemoryOperandWordWrapped(
+        cpu, address.segment_register_index);
+  }
+  const uint32_t raw_address =
+      YCPUToRawAddress(cpu, address.segment_register_index, address.offset);
+  if (raw_address + 1 < cpu->direct_data_window.end) {
+    const uint8_t* ptr = &cpu->direct_data_window.data[raw_address];
+    return (uint16_t)((((uint16_t)ptr[1]) << 8) | ptr[0]);
+  }
+  const YCPUPagedDataWindow* window = &cpu->paged_data_window;
+  const uint32_t offset = raw_address - window->start;
+  if (offset >= window->size) {
+    return YCPUReadMemoryWordFallback(cpu, raw_address);
+  }
+  const uint32_t page_shift = window->page_shift;
+  const uint32_t page = offset >> page_shift;
+  if (((offset + 1) >> page_shift) != page) {
+    return YCPUReadMemoryWordFallback(cpu, raw_address);
+  }
+  const uint16_t entry = window->pages[page];
+  if (!(entry & Y_CPU_PAGED_DATA_RESIDENT)) {
+    return YCPUReadMemoryWordFallback(cpu, raw_address);
+  }
+  const uint32_t frame = entry & Y_CPU_PAGED_DATA_FRAME_MASK;
+  const uint8_t* ptr = &window->frames[((frame - page) << page_shift) + offset];
+  return (uint16_t)((((uint16_t)ptr[1]) << 8) | ptr[0]);
+}
+
+// Read a word at a resolved memory address, charging 2 bus cycles.
+Y_MODULE_PRIVATE Y_HOT Y_NOINLINE uint16_t
+YCPUReadMemoryAddressWord(YCPUState* cpu, YCPUMemoryAddress address) {
+  return YCPUReadMemoryAddressWordInline(cpu, address);
+}
+
 // Read a memory operand of the given width to a YCPUOperandValue.
 Y_FILE_PRIVATE YCPUOperandValue YCPUReadMemoryOperandValue(
     YCPUState* cpu, const YCPUOperandAddress* address, YCPUWidth width) {
@@ -424,6 +489,88 @@ Y_MODULE_PRIVATE Y_HOT void YCPUWriteMemoryOperandWord(
   YCPUWriteMemoryWordOutsideDirectWindow(cpu, raw_address, value);
 }
 
+// Write a byte at a resolved memory address, charging 1 bus cycle.
+Y_FILE_PRIVATE Y_ALWAYS_INLINE void YCPUWriteMemoryAddressByteInline(
+    YCPUState* cpu, YCPUMemoryAddress address, uint8_t value) {
+  YCPUAddBusCycles(cpu, 1);
+  const uint32_t raw_address =
+      YCPUToRawAddress(cpu, address.segment_register_index, address.offset);
+  const uint32_t code_page =
+      (raw_address >> Y_CPU_CODE_PAGE_SHIFT) & (Y_CPU_NUM_CODE_PAGES - 1);
+  if (cpu->code_page_generation[code_page] != 0) {
+    YCPUNotifyMemoryWriteByteSlow(cpu, code_page);
+  }
+  if (raw_address < cpu->direct_data_window.end) {
+    cpu->direct_data_window.data[raw_address] = value;
+    return;
+  }
+  const YCPUPagedDataWindow* window = &cpu->paged_data_window;
+  const uint32_t offset = raw_address - window->start;
+  if (offset >= window->size) {
+    YCPUWriteMemoryByteCallback(cpu, raw_address, value);
+    return;
+  }
+  const uint32_t page_shift = window->page_shift;
+  const uint32_t page = offset >> page_shift;
+  const uint16_t entry = window->pages[page];
+  if ((entry & (Y_CPU_PAGED_DATA_RESIDENT | Y_CPU_PAGED_DATA_DIRTY)) !=
+      (Y_CPU_PAGED_DATA_RESIDENT | Y_CPU_PAGED_DATA_DIRTY)) {
+    YCPUWriteMemoryByteCallback(cpu, raw_address, value);
+    return;
+  }
+  const uint32_t frame = entry & Y_CPU_PAGED_DATA_FRAME_MASK;
+  window->frames[((frame - page) << page_shift) + offset] = value;
+}
+
+// Write a word at a resolved memory address, charging 2 bus cycles.
+Y_FILE_PRIVATE Y_ALWAYS_INLINE void YCPUWriteMemoryAddressWordInline(
+    YCPUState* cpu, YCPUMemoryAddress address, uint16_t value) {
+  YCPUAddBusCycles(cpu, 2);
+  if (((uint32_t)address.offset + 1) >> 16) {
+    YCPUWriteMemoryOperandWordWrapped(
+        cpu, address.segment_register_index, value);
+    return;
+  }
+  const uint32_t raw_address =
+      YCPUToRawAddress(cpu, address.segment_register_index, address.offset);
+  if (raw_address + 1 < cpu->direct_data_window.end) {
+    uint8_t* ptr = &cpu->direct_data_window.data[raw_address];
+    ptr[0] = (uint8_t)value;
+    ptr[1] = (uint8_t)(value >> 8);
+    YCPUNotifyMemoryWriteWord(cpu, raw_address);
+    return;
+  }
+  const YCPUPagedDataWindow* window = &cpu->paged_data_window;
+  const uint32_t offset = raw_address - window->start;
+  if (offset >= window->size) {
+    YCPUWriteMemoryWordFallback(cpu, raw_address, value);
+    return;
+  }
+  const uint32_t page_shift = window->page_shift;
+  const uint32_t page = offset >> page_shift;
+  if (((offset + 1) >> page_shift) != page) {
+    YCPUWriteMemoryWordFallback(cpu, raw_address, value);
+    return;
+  }
+  const uint16_t entry = window->pages[page];
+  if ((entry & (Y_CPU_PAGED_DATA_RESIDENT | Y_CPU_PAGED_DATA_DIRTY)) !=
+      (Y_CPU_PAGED_DATA_RESIDENT | Y_CPU_PAGED_DATA_DIRTY)) {
+    YCPUWriteMemoryWordFallback(cpu, raw_address, value);
+    return;
+  }
+  const uint32_t frame = entry & Y_CPU_PAGED_DATA_FRAME_MASK;
+  uint8_t* ptr = &window->frames[((frame - page) << page_shift) + offset];
+  ptr[0] = (uint8_t)value;
+  ptr[1] = (uint8_t)(value >> 8);
+  YCPUNotifyMemoryWriteWord(cpu, raw_address);
+}
+
+// Write a word at a resolved memory address, charging 2 bus cycles.
+Y_MODULE_PRIVATE Y_HOT Y_NOINLINE void YCPUWriteMemoryAddressWord(
+    YCPUState* cpu, YCPUMemoryAddress address, uint16_t value) {
+  YCPUWriteMemoryAddressWordInline(cpu, address, value);
+}
+
 // Write a memory operand of the given width.
 Y_FILE_PRIVATE void YCPUWriteMemoryOperand(
     YCPUState* cpu, const YCPUOperandAddress* address, YCPUOperandValue value,
@@ -546,7 +693,8 @@ Y_MODULE_PRIVATE void YCPUApplySegmentOverride(
 }
 
 // Compute the memory address for an instruction.
-Y_MODULE_PRIVATE Y_HOT YCPUMemoryAddress YCPUGetMemoryOperandAddress(
+Y_FILE_PRIVATE Y_ALWAYS_INLINE YCPUMemoryAddress
+YCPUComputeMemoryOperandAddress(
     YCPUState* cpu, const YCPUInstruction* instruction) {
   YCPUMemoryAddress address;
   uint8_t mod = instruction->mod_rm.mod;
@@ -606,6 +754,35 @@ Y_MODULE_PRIVATE Y_HOT YCPUMemoryAddress YCPUGetMemoryOperandAddress(
   address.offset = (uint16_t)(address.offset + instruction->displacement);
 
   return address;
+}
+
+Y_MODULE_PRIVATE Y_HOT Y_NOIPA YCPUMemoryAddress YCPUGetMemoryOperandAddress(
+    YCPUState* cpu, const YCPUInstruction* instruction) {
+  return YCPUComputeMemoryOperandAddress(cpu, instruction);
+}
+
+Y_MODULE_PRIVATE Y_HOT Y_NOIPA uint8_t YCPUReadEffectiveMemoryByte(
+    YCPUState* cpu, const YCPUInstruction* instruction) {
+  return YCPUReadMemoryAddressByteInline(
+      cpu, YCPUComputeMemoryOperandAddress(cpu, instruction));
+}
+
+Y_MODULE_PRIVATE Y_HOT Y_NOIPA uint16_t YCPUReadEffectiveMemoryWord(
+    YCPUState* cpu, const YCPUInstruction* instruction) {
+  return YCPUReadMemoryAddressWordInline(
+      cpu, YCPUComputeMemoryOperandAddress(cpu, instruction));
+}
+
+Y_MODULE_PRIVATE Y_HOT Y_NOIPA void YCPUWriteEffectiveMemoryByte(
+    YCPUState* cpu, const YCPUInstruction* instruction, uint8_t value) {
+  YCPUWriteMemoryAddressByteInline(
+      cpu, YCPUComputeMemoryOperandAddress(cpu, instruction), value);
+}
+
+Y_MODULE_PRIVATE Y_HOT Y_NOIPA void YCPUWriteEffectiveMemoryWord(
+    YCPUState* cpu, const YCPUInstruction* instruction, uint16_t value) {
+  YCPUWriteMemoryAddressWordInline(
+      cpu, YCPUComputeMemoryOperandAddress(cpu, instruction), value);
 }
 
 // Get a register or memory operand address based on the ModR/M byte and

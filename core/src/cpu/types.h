@@ -168,6 +168,56 @@ typedef enum YCPUInstructionForm {
   Y_CPU_FORM_LOOP,
   // 0xEB: JMP rel8
   Y_CPU_FORM_JMP_REL8,
+  // 0xA1: MOV AX, moffs16
+  Y_CPU_FORM_MOV_AX_MOFFS,
+  // 0x8B mod!=3: MOV r16, m16
+  Y_CPU_FORM_MOV_R16_M16,
+  // 0x89 mod!=3: MOV m16, r16
+  Y_CPU_FORM_MOV_M16_R16,
+  // 0x8A mod!=3: MOV r8, m8
+  Y_CPU_FORM_MOV_R8_M8,
+  // 0x88 mod!=3: MOV m8, r8
+  Y_CPU_FORM_MOV_M8_R8,
+  // 0x8E mod!=3: MOV Sreg, m16
+  Y_CPU_FORM_MOV_SREG_M16,
+  // 0xC7 mod!=3: MOV m16, imm16
+  Y_CPU_FORM_MOV_M16_IMM16,
+  // 0xC6 mod!=3: MOV m8, imm8
+  Y_CPU_FORM_MOV_M8_IMM8,
+  // 0xC4, 0xC5 mod!=3: LES / LDS r16, m32
+  Y_CPU_FORM_LOAD_SEGMENT_PTR,
+  // 0x8D mod!=3: LEA r16, m
+  Y_CPU_FORM_LEA,
+  // 0x06, 0x0E, 0x16, 0x1E: PUSH Sreg
+  Y_CPU_FORM_PUSH_SREG,
+  // 0x07, 0x0F, 0x17, 0x1F: POP Sreg
+  Y_CPU_FORM_POP_SREG,
+  // 0xFF mod!=3 reg=6,7: PUSH m16
+  Y_CPU_FORM_PUSH_M16,
+  // 0xC9, 0xCB: RETF
+  Y_CPU_FORM_RETF,
+  // 0x2B mod!=3: SUB r16, m16
+  Y_CPU_FORM_SUB_R16_M16,
+  // 0x03 mod!=3: ADD r16, m16
+  Y_CPU_FORM_ADD_R16_M16,
+  // 0x3B mod!=3: CMP r16, m16
+  Y_CPU_FORM_CMP_R16_M16,
+  // 0x39 mod!=3: CMP m16, r16
+  Y_CPU_FORM_CMP_M16_R16,
+  // 0x3A mod!=3: CMP r8, m8
+  Y_CPU_FORM_CMP_R8_M8,
+  // 0x38 mod!=3: CMP m8, r8
+  Y_CPU_FORM_CMP_M8_R8,
+  // 0x83 mod!=3 reg=7: CMP m16, simm8
+  Y_CPU_FORM_CMP_M16_SIMM8,
+  // 0x80, 0x82 mod!=3 reg=7: CMP m8, imm8
+  Y_CPU_FORM_CMP_M8_IMM8,
+  // 0xFF mod!=3 reg=0: INC m16
+  Y_CPU_FORM_INC_M16,
+  // 0xAD (no REP): LODSW
+  Y_CPU_FORM_LODSW,
+  // 0xAB (no REP): STOSW
+  Y_CPU_FORM_STOSW,
   Y_CPU_NUM_FORMS,
 } YCPUInstructionForm;
 

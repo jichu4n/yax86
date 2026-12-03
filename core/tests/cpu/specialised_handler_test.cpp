@@ -428,4 +428,336 @@ TEST_F(SpecialisedHandlerTest, LoopAndJmpRel8) {
   }
 }
 
+void SeedMemoryPattern(LockstepMachine& m) {
+  for (uint32_t i = 0; i < 64; ++i) {
+    m.memory[(((uint32_t)0x0300 << 4) + 0x0100 + i) & 0xFFFFFu] =
+        (uint8_t)(0xA0 + i);
+    m.memory[(((uint32_t)0x0400 << 4) + 0x0100 + i) & 0xFFFFFu] =
+        (uint8_t)(0x40 + i);
+    m.memory[(((uint32_t)kDefaultSS << 4) + 0x0100 + i) & 0xFFFFFu] =
+        (uint8_t)(0x70 + i);
+  }
+  // Seed bytes at offset 0xFFFE, 0xFFFF, 0x0000, 0x0001 in DS and ES for wrap
+  // checks.
+  for (uint16_t seg : {uint16_t{0x0300}, uint16_t{0x0400}, kDefaultSS}) {
+    m.memory[(((uint32_t)seg << 4) + 0xFFFE) & 0xFFFFFu] = 0x11;
+    m.memory[(((uint32_t)seg << 4) + 0xFFFF) & 0xFFFFFu] = 0x22;
+    m.memory[(((uint32_t)seg << 4) + 0x0000) & 0xFFFFFu] = 0x33;
+    m.memory[(((uint32_t)seg << 4) + 0x0001) & 0xFFFFFu] = 0x44;
+  }
+}
+
+TEST_F(SpecialisedHandlerTest, MovAxMoffs) {
+  const std::vector<std::vector<uint8_t>> prefixes = {
+      {}, {0x26}, {0x2E}, {0x36}, {0x3E}};
+  for (const auto& pfx : prefixes) {
+    for (uint16_t off : {uint16_t{0x0104}, uint16_t{0xFFFF}}) {
+      std::vector<uint8_t> bytes = pfx;
+      bytes.push_back(0xA1);
+      bytes.push_back((uint8_t)(off & 0xFF));
+      bytes.push_back((uint8_t)(off >> 8));
+      ExpectLockstep(
+          "mov_ax_moffs", bytes,
+          [](LockstepMachine& m) {
+            SeedMemoryPattern(m);
+            m.cpu.registers[Y_CPU_AX] = 0xBEEF;
+          },
+          true);
+    }
+  }
+}
+
+TEST_F(SpecialisedHandlerTest, MovRegMemWordAndByte) {
+  // Addressing modes: [BX+SI] (mod=0 rm=0), [BP+disp8] (mod=1 rm=6),
+  // [disp16] (mod=0 rm=6), [BX+disp16] (mod=2 rm=7).
+  const std::vector<std::vector<uint8_t>> eas = {
+      {0x00},              // [BX+SI]
+      {0x46, 0x04},        // [BP+4]
+      {0x06, 0x06, 0x01},  // [0x0106]
+      {0x87, 0xFF, 0xFF},  // [BX-1] (wraps when BX=0)
+  };
+  for (uint8_t op :
+       {uint8_t{0x8B}, uint8_t{0x89}, uint8_t{0x8A}, uint8_t{0x88}}) {
+    for (uint8_t reg = 0; reg < 8; ++reg) {
+      for (const auto& ea : eas) {
+        for (uint8_t pfx : {uint8_t{0x00}, uint8_t{0x26}}) {
+          std::vector<uint8_t> bytes;
+          if (pfx != 0) {
+            bytes.push_back(pfx);
+          }
+          bytes.push_back(op);
+          bytes.push_back((uint8_t)(ea[0] | (reg << 3)));
+          for (size_t i = 1; i < ea.size(); ++i) {
+            bytes.push_back(ea[i]);
+          }
+          ExpectLockstep(
+              "mov_rm_" + std::to_string(op), bytes,
+              [](LockstepMachine& m) {
+                SeedMemoryPattern(m);
+                m.cpu.registers[Y_CPU_AX] = 0x1234;
+                m.cpu.registers[Y_CPU_CX] = 0x5678;
+                m.cpu.registers[Y_CPU_DX] = 0x9ABC;
+                m.cpu.registers[Y_CPU_BX] = 0x0000;
+                m.cpu.registers[Y_CPU_BP] = 0x0102;
+                m.cpu.registers[Y_CPU_SI] = 0x0108;
+                m.cpu.registers[Y_CPU_DI] = 0x0110;
+              },
+              true, 0xFE);
+        }
+      }
+    }
+  }
+}
+
+TEST_F(SpecialisedHandlerTest, MovSregM16) {
+  for (uint8_t reg = 0; reg < 8; ++reg) {
+    for (uint16_t off : {uint16_t{0x0104}, uint16_t{0xFFFF}}) {
+      std::vector<uint8_t> bytes = {
+          0x8E, (uint8_t)(0x06 | (reg << 3)), (uint8_t)(off & 0xFF),
+          (uint8_t)(off >> 8)};
+      ExpectLockstep(
+          "mov_sreg_m16_" + std::to_string(reg), bytes,
+          [](LockstepMachine& m) { SeedMemoryPattern(m); }, true);
+    }
+  }
+}
+
+TEST_F(SpecialisedHandlerTest, MovMemImmWordAndByte) {
+  // Include non-zero REG bits (8086 ignores REG on 0xC6/0xC7) and 0xFFFF wrap.
+  for (uint8_t reg : {uint8_t{0}, uint8_t{5}}) {
+    for (uint16_t off : {uint16_t{0x0104}, uint16_t{0xFFFF}}) {
+      ExpectLockstep(
+          "mov_m16_imm16",
+          {0x26, 0xC7, (uint8_t)(0x06 | (reg << 3)), (uint8_t)(off & 0xFF),
+           (uint8_t)(off >> 8), 0xAD, 0xDE},
+          [](LockstepMachine& m) { SeedMemoryPattern(m); }, true, 0xFE);
+      ExpectLockstep(
+          "mov_m8_imm8",
+          {0x36, 0xC6, (uint8_t)(0x06 | (reg << 3)), (uint8_t)(off & 0xFF),
+           (uint8_t)(off >> 8), 0x5A},
+          [](LockstepMachine& m) { SeedMemoryPattern(m); }, true, 0xFF);
+    }
+  }
+}
+
+TEST_F(SpecialisedHandlerTest, LoadSegmentPtrAndLea) {
+  for (uint8_t op : {uint8_t{0xC4}, uint8_t{0xC5}}) {
+    // Include reg == BX with [BX] (reg overlaps EA), and offset wraps at
+    // 0xFFFE and 0xFFFF.
+    for (uint16_t bx : {uint16_t{0x0104}, uint16_t{0xFFFE}, uint16_t{0xFFFF}}) {
+      ExpectLockstep(
+          "load_seg_ptr_" + std::to_string(op), {op, 0x1F},  // reg=BX, [BX]
+          [bx](LockstepMachine& m) {
+            SeedMemoryPattern(m);
+            m.cpu.registers[Y_CPU_BX] = bx;
+          },
+          true);
+      ExpectLockstep(
+          "load_seg_ptr_es_" + std::to_string(op),
+          {0x26, op, 0x37},  // ES:, reg=SI, [BX]
+          [bx](LockstepMachine& m) {
+            SeedMemoryPattern(m);
+            m.cpu.registers[Y_CPU_BX] = bx;
+          },
+          true);
+    }
+  }
+  // LEA across addressing modes and with segment override (must not read mem).
+  ExpectLockstep(
+      "lea_bx_si_disp8", {0x8D, 0x40, 0xFE},  // LEA AX, [BX+SI-2]
+      [](LockstepMachine& m) {
+        m.cpu.registers[Y_CPU_BX] = 0x1234;
+        m.cpu.registers[Y_CPU_SI] = 0x0010;
+      },
+      true);
+  ExpectLockstep(
+      "lea_es_bp_disp16",
+      {0x26, 0x8D, 0xAE, 0x34, 0x12},  // ES: LEA BP,[BP+1234]
+      [](LockstepMachine& m) { m.cpu.registers[Y_CPU_BP] = 0xF000; }, true);
+}
+
+TEST_F(SpecialisedHandlerTest, PushPopSregPushMemAndRetf) {
+  for (uint8_t op :
+       {uint8_t{0x06}, uint8_t{0x0E}, uint8_t{0x16}, uint8_t{0x1E}}) {
+    for (uint16_t sp : {uint16_t{0x0400}, uint16_t{0x0001}}) {
+      ExpectLockstep(
+          "push_sreg_" + std::to_string(op), {op},
+          [sp](LockstepMachine& m) { m.cpu.registers[Y_CPU_SP] = sp; }, true,
+          0xFE);
+    }
+  }
+  for (uint8_t op :
+       {uint8_t{0x07}, uint8_t{0x0F}, uint8_t{0x17}, uint8_t{0x1F}}) {
+    for (uint16_t sp : {uint16_t{0x0400}, uint16_t{0xFFFF}}) {
+      ExpectLockstep(
+          "pop_sreg_" + std::to_string(op), {op},
+          [sp](LockstepMachine& m) {
+            m.cpu.registers[Y_CPU_SP] = sp;
+            const uint32_t low = (((uint32_t)kDefaultSS << 4) + sp) & 0xFFFFFu;
+            const uint32_t high =
+                (((uint32_t)kDefaultSS << 4) + (uint16_t)(sp + 1)) & 0xFFFFFu;
+            m.memory[low] = 0x12;
+            m.memory[high] = 0x05;
+          },
+          true);
+    }
+  }
+  // PUSH m16: REG 6 and undocumented alias REG 7, including SS:[SP-2] aliasing
+  // and offset/SP wraps.
+  for (uint8_t reg : {uint8_t{6}, uint8_t{7}}) {
+    for (uint16_t off :
+         {uint16_t{0x0104}, uint16_t{0x03FE}, uint16_t{0xFFFF}}) {
+      ExpectLockstep(
+          "push_m16_" + std::to_string(reg),
+          {0x36, 0xFF, (uint8_t)(0x06 | (reg << 3)), (uint8_t)(off & 0xFF),
+           (uint8_t)(off >> 8)},
+          [](LockstepMachine& m) {
+            SeedMemoryPattern(m);
+            m.cpu.registers[Y_CPU_SP] = 0x0400;
+            m.memory[(((uint32_t)kDefaultSS << 4) + 0x03FE) & 0xFFFFFu] = 0x77;
+            m.memory[(((uint32_t)kDefaultSS << 4) + 0x03FF) & 0xFFFFFu] = 0x88;
+          },
+          true, 0xFE);
+    }
+  }
+  // RETF (0xCB) and undocumented alias 0xC9.
+  for (uint8_t op : {uint8_t{0xC9}, uint8_t{0xCB}}) {
+    for (uint16_t sp : {uint16_t{0x0400}, uint16_t{0xFFFE}, uint16_t{0xFFFF}}) {
+      ExpectLockstep(
+          "retf_" + std::to_string(op), {op},
+          [sp](LockstepMachine& m) {
+            m.cpu.registers[Y_CPU_SP] = sp;
+            for (uint16_t i = 0; i < 4; ++i) {
+              const uint32_t addr =
+                  (((uint32_t)kDefaultSS << 4) + (uint16_t)(sp + i)) & 0xFFFFFu;
+              m.memory[addr] = (uint8_t)(0x10 + i * 0x11);
+            }
+          },
+          true);
+    }
+  }
+}
+
+TEST_F(SpecialisedHandlerTest, AluCmpAndIncMemForms) {
+  const uint16_t word_vals[] = {0x0000, 0x0001, 0x000F, 0x7FFF, 0x8000, 0xFFFF};
+  for (uint16_t mem_v : word_vals) {
+    for (uint16_t reg_v :
+         {uint16_t{0x0000}, uint16_t{0x0001}, uint16_t{0x7FFF},
+          uint16_t{0x8001}}) {
+      const auto setup_word = [mem_v, reg_v](LockstepMachine& m) {
+        m.cpu.registers[Y_CPU_AX] = reg_v;
+        m.cpu.registers[Y_CPU_CX] = reg_v;
+        m.cpu.registers[Y_CPU_BX] = 0x0104;
+        m.cpu.flags = Y_CPU_INITIAL_FLAGS | Y_CPU_CF | Y_CPU_OF | Y_CPU_AF;
+        const uint32_t addr = (((uint32_t)0x0300 << 4) + 0x0104) & 0xFFFFFu;
+        m.memory[addr] = (uint8_t)(mem_v & 0xFF);
+        m.memory[addr + 1] = (uint8_t)(mem_v >> 8);
+      };
+      // SUB AX, [BX] (0x2B), ADD CX, [BX] (0x03), CMP AX, [BX] (0x3B),
+      // CMP [BX], CX (0x39).
+      ExpectLockstep("sub_r16_m16", {0x2B, 0x07}, setup_word, true);
+      ExpectLockstep("add_r16_m16", {0x03, 0x0F}, setup_word, true);
+      ExpectLockstep("cmp_r16_m16", {0x3B, 0x07}, setup_word, true);
+      ExpectLockstep("cmp_m16_r16", {0x39, 0x0F}, setup_word, true);
+    }
+    // CMP word [BX], simm8 (0x83 /7) and INC word [BX] (0xFF /0).
+    for (uint8_t imm :
+         {uint8_t{0x00}, uint8_t{0x01}, uint8_t{0x7F}, uint8_t{0x80},
+          uint8_t{0xFF}}) {
+      ExpectLockstep(
+          "cmp_m16_simm8", {0x83, 0x3F, imm},
+          [mem_v](LockstepMachine& m) {
+            m.cpu.registers[Y_CPU_BX] = 0x0104;
+            const uint32_t addr = (((uint32_t)0x0300 << 4) + 0x0104) & 0xFFFFFu;
+            m.memory[addr] = (uint8_t)(mem_v & 0xFF);
+            m.memory[addr + 1] = (uint8_t)(mem_v >> 8);
+          },
+          true);
+    }
+    for (uint16_t cf : {uint16_t{0}, (uint16_t)Y_CPU_CF}) {
+      ExpectLockstep(
+          "inc_m16", {0xFF, 0x07},
+          [mem_v, cf](LockstepMachine& m) {
+            m.cpu.registers[Y_CPU_BX] = 0x0104;
+            m.cpu.flags = Y_CPU_INITIAL_FLAGS | cf;
+            const uint32_t addr = (((uint32_t)0x0300 << 4) + 0x0104) & 0xFFFFFu;
+            m.memory[addr] = (uint8_t)(mem_v & 0xFF);
+            m.memory[addr + 1] = (uint8_t)(mem_v >> 8);
+          },
+          true, 0xFE);
+    }
+  }
+  // Byte CMP forms: CMP r8, m8 (0x3A), CMP m8, r8 (0x38),
+  // CMP m8, imm8 (0x80 /7 and 0x82 /7).
+  const uint8_t byte_vals[] = {0x00, 0x01, 0x0F, 0x7F, 0x80, 0xFF};
+  for (uint8_t mem_v : byte_vals) {
+    for (uint8_t reg_v :
+         {uint8_t{0x00}, uint8_t{0x01}, uint8_t{0x7F}, uint8_t{0x80}}) {
+      const auto setup_byte = [mem_v, reg_v](LockstepMachine& m) {
+        m.cpu.registers[Y_CPU_AX] = (uint16_t)(((uint16_t)reg_v << 8) | reg_v);
+        m.cpu.registers[Y_CPU_BX] = 0x0104;
+        m.memory[(((uint32_t)0x0300 << 4) + 0x0104) & 0xFFFFFu] = mem_v;
+      };
+      // reg=4 (AH) and reg=0 (AL).
+      ExpectLockstep("cmp_r8_m8_ah", {0x3A, 0x27}, setup_byte, true);
+      ExpectLockstep("cmp_m8_r8_al", {0x38, 0x07}, setup_byte, true);
+      ExpectLockstep("cmp_m8_imm8_80", {0x80, 0x3F, reg_v}, setup_byte, true);
+      ExpectLockstep("cmp_m8_imm8_82", {0x82, 0x3F, reg_v}, setup_byte, true);
+    }
+  }
+}
+
+TEST_F(SpecialisedHandlerTest, LodswAndStosw) {
+  for (uint16_t df : {uint16_t{0}, (uint16_t)Y_CPU_DF}) {
+    for (uint16_t idx :
+         {uint16_t{0x0104}, uint16_t{0x0000}, uint16_t{0xFFFF}}) {
+      // Non-REP LODSW with default DS and ES override.
+      for (const auto& bytes :
+           std::vector<std::vector<uint8_t>>{{0xAD}, {0x26, 0xAD}}) {
+        ExpectLockstep(
+            "lodsw", bytes,
+            [df, idx](LockstepMachine& m) {
+              SeedMemoryPattern(m);
+              m.cpu.flags = Y_CPU_INITIAL_FLAGS | df;
+              m.cpu.registers[Y_CPU_SI] = idx;
+              m.cpu.registers[Y_CPU_AX] = 0xBEEF;
+            },
+            true);
+      }
+      // Non-REP STOSW with default ES and DS override (override must be
+      // ignored for ES:DI).
+      for (const auto& bytes :
+           std::vector<std::vector<uint8_t>>{{0xAB}, {0x3E, 0xAB}}) {
+        ExpectLockstep(
+            "stosw", bytes,
+            [df, idx](LockstepMachine& m) {
+              SeedMemoryPattern(m);
+              m.cpu.flags = Y_CPU_INITIAL_FLAGS | df;
+              m.cpu.registers[Y_CPU_DI] = idx;
+              m.cpu.registers[Y_CPU_AX] = 0xCAFE;
+            },
+            true, 0xFE);
+      }
+    }
+  }
+  // REP LODSW / REP STOSW must stay on the generic path and still match.
+  ExpectLockstep(
+      "rep_lodsw_generic", {0xF3, 0xAD},
+      [](LockstepMachine& m) {
+        SeedMemoryPattern(m);
+        m.cpu.registers[Y_CPU_SI] = 0x0104;
+        m.cpu.registers[Y_CPU_CX] = 3;
+      },
+      false);
+  ExpectLockstep(
+      "rep_stosw_generic", {0xF3, 0xAB},
+      [](LockstepMachine& m) {
+        SeedMemoryPattern(m);
+        m.cpu.registers[Y_CPU_DI] = 0x0104;
+        m.cpu.registers[Y_CPU_AX] = 0x4321;
+        m.cpu.registers[Y_CPU_CX] = 3;
+      },
+      false);
+}
+
 }  // namespace
