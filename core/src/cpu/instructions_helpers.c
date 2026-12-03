@@ -196,7 +196,7 @@ Y_MODULE_PRIVATE uint16_t YCPUToFlagsRegisterValue(uint16_t value) {
 
 // Write a word where the stack pointer already points. The caller is
 // responsible for having made room for it.
-Y_FILE_PRIVATE void YCPUWriteToStackTop(
+Y_MODULE_PRIVATE void YCPUWriteToStackTop(
     YCPUState* cpu, YCPUOperandValue value) {
   YCPUOperandAddress address = {
       .type = Y_CPU_OPERAND_ADDRESS_TYPE_MEMORY,

@@ -57,6 +57,10 @@ Y_MODULE_PRIVATE void YCPUSetArithmeticFlags(YCPUState* cpu, uint16_t flags);
 // controls, and none of them can change these bits.
 Y_MODULE_PRIVATE uint16_t YCPUToFlagsRegisterValue(uint16_t value);
 
+// Write a word where the stack pointer already points. The caller is
+// responsible for having made room for it.
+Y_MODULE_PRIVATE void YCPUWriteToStackTop(
+    YCPUState* cpu, YCPUOperandValue value);
 // Push a value the caller has already worked out onto the stack - a return
 // address, the flags, a segment register. Use this wherever the value does not
 // depend on the stack pointer.

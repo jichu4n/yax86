@@ -334,6 +334,61 @@ Y_FILE_PRIVATE uint8_t YCPUGetImmediateSize(
   }
 }
 
+// Selects the specialised execution form for a decoded instruction.
+Y_FILE_PRIVATE uint8_t
+YCPUClassifyInstructionForm(const YCPUInstruction* instruction) {
+  const uint8_t opcode = instruction->opcode;
+  if ((opcode & 0xF0u) == 0x70u || (opcode & 0xF0u) == 0x60u) {
+    return (opcode & 0x0Fu) < 0x0Cu ? (uint8_t)Y_CPU_FORM_JCC_UNSIGNED
+                                    : (uint8_t)Y_CPU_FORM_JCC_SIGNED;
+  }
+  if (opcode >= 0x50u && opcode <= 0x57u) {
+    return (uint8_t)Y_CPU_FORM_PUSH_R16;
+  }
+  if (opcode >= 0x58u && opcode <= 0x5Fu) {
+    return (uint8_t)Y_CPU_FORM_POP_R16;
+  }
+  if (opcode >= 0xB8u && opcode <= 0xBFu) {
+    return (uint8_t)Y_CPU_FORM_MOV_R16_IMM16;
+  }
+  switch (opcode) {
+    case 0x8B:
+      return instruction->mod_rm.mod == 3 ? (uint8_t)Y_CPU_FORM_MOV_R16_R16
+                                          : (uint8_t)Y_CPU_FORM_GENERIC;
+    case 0x89:
+      return instruction->mod_rm.mod == 3 ? (uint8_t)Y_CPU_FORM_MOV_RM16_R16
+                                          : (uint8_t)Y_CPU_FORM_GENERIC;
+    case 0x83:
+      if (instruction->mod_rm.mod != 3) {
+        return (uint8_t)Y_CPU_FORM_GENERIC;
+      }
+      switch (instruction->mod_rm.reg) {
+        case 0:
+          return (uint8_t)Y_CPU_FORM_ADD_R16_SIMM8;
+        case 5:
+          return (uint8_t)Y_CPU_FORM_SUB_R16_SIMM8;
+        case 7:
+          return (uint8_t)Y_CPU_FORM_CMP_R16_SIMM8;
+        default:
+          return (uint8_t)Y_CPU_FORM_GENERIC;
+      }
+    case 0x84:
+      return instruction->mod_rm.mod == 3 ? (uint8_t)Y_CPU_FORM_TEST_R8_R8
+                                          : (uint8_t)Y_CPU_FORM_GENERIC;
+    case 0xE8:
+      return (uint8_t)Y_CPU_FORM_CALL_REL16;
+    case 0xC1:
+    case 0xC3:
+      return (uint8_t)Y_CPU_FORM_RET;
+    case 0xE2:
+      return (uint8_t)Y_CPU_FORM_LOOP;
+    case 0xEB:
+      return (uint8_t)Y_CPU_FORM_JMP_REL8;
+    default:
+      return (uint8_t)Y_CPU_FORM_GENERIC;
+  }
+}
+
 // Decodes a single instruction from an already-initialized fetch cursor.
 Y_FILE_PRIVATE Y_HOT YCPUFetchNextInstructionStatus
 YCPUDecodeInstructionFromFetchState(
@@ -427,6 +482,7 @@ YCPUDecodeInstructionFromFetchState(
   // is already in hand, so the base cost is read from an entry the decode has
   // loaded rather than indexed again from the caller.
   instruction->base_cycles = (uint8_t)(metadata->base_cycles + ea_cycles);
+  instruction->form = YCPUClassifyInstructionForm(instruction);
 
   return Y_CPU_FETCH_SUCCESS;
 }
@@ -474,9 +530,24 @@ Y_FILE_PRIVATE Y_ALWAYS_INLINE void YCPUDecodeCacheIndexPush(
   set[0] = slot_offset;
 }
 
-// Whether an instruction can transfer control or modify CS/IP. A block ends
-// after any such instruction so that every non-final slot in a block is
-// guaranteed to fall through sequentially to the immediately following slot.
+enum {
+  // IN and OUT are two families of four - 0xE4-0xE7 takes the port number as
+  // an immediate, 0xEC-0xEF takes it in DX - differing only in bit 3. Leaving
+  // that bit free along with the two that select direction and width matches
+  // both families and nothing else.
+  Y_CPU_PORT_INSTRUCTION_MASK = 0xF4,
+  Y_CPU_PORT_INSTRUCTION_VALUE = 0xE4,
+};
+
+// Whether an opcode reads or writes an I/O port.
+Y_FILE_PRIVATE Y_ALWAYS_INLINE bool YCPUIsPortInstruction(uint8_t opcode) {
+  return (opcode & Y_CPU_PORT_INSTRUCTION_MASK) == Y_CPU_PORT_INSTRUCTION_VALUE;
+}
+
+// Whether an instruction can transfer control, modify CS/IP, or access an I/O
+// port. A block ends after any such instruction (and before a port instruction)
+// so that every non-final slot in a block falls through sequentially to a
+// non-port instruction in the immediately following slot.
 Y_FILE_PRIVATE bool YCPUInstructionEndsBlock(
     const YCPUInstruction* instruction) {
   const uint8_t opcode = instruction->opcode;
@@ -489,9 +560,9 @@ Y_FILE_PRIVATE bool YCPUInstructionEndsBlock(
       (opcode >= 0xC8 && opcode <= 0xCF)) {
     return true;
   }
-  // LOOPNE, LOOPE, LOOP, JCXZ (0xE0-0xE3) and CALL/JMP (0xE8-0xEB).
-  if ((opcode >= 0xE0 && opcode <= 0xE3) ||
-      (opcode >= 0xE8 && opcode <= 0xEB)) {
+  // LOOPNE, LOOPE, LOOP, JCXZ (0xE0-0xE3), IN/OUT (0xE4-0xE7, 0xEC-0xEF),
+  // and CALL/JMP (0xE8-0xEB).
+  if (opcode >= 0xE0 && opcode <= 0xEF) {
     return true;
   }
   switch (opcode) {
@@ -638,7 +709,8 @@ Y_FILE_PRIVATE Y_HOT Y_NOINLINE YCPUDecodeCacheEntry* YCPUDecodeBlock(
         cpu->code_page_generation[current_address >> Y_CPU_CODE_PAGE_SHIFT] = 1;
       }
     } else {
-      if (status != Y_CPU_FETCH_SUCCESS || fetch_state.was_truncated) {
+      if (status != Y_CPU_FETCH_SUCCESS || fetch_state.was_truncated ||
+          YCPUIsPortInstruction(slot_entry->instruction.opcode)) {
         break;
       }
       cache[slot - 1].tag &= ~(uint32_t)Y_CPU_DECODE_CACHE_TAG_BLOCK_END;
@@ -772,6 +844,201 @@ YCPUExecuteDecodedInstruction(
   return metadata->handler(&context);
 }
 
+// Outcome of executing one decoded instruction through YCPUExecuteForm().
+// Specialised forms cannot fail or trigger any mid-run stop condition, so they
+// return Y_CPU_FORM_CONTINUE unconditionally and YCPUTick() tests one status
+// value instead of re-checking interrupt/halt/TF/port flags per instruction.
+typedef enum YCPUFormResult {
+  Y_CPU_FORM_CONTINUE = 0,
+  Y_CPU_FORM_STOP_RUN = 1,
+  Y_CPU_FORM_INVALID = 2,
+} YCPUFormResult;
+
+// Flag bitmasks for unsigned conditional jumps (0x70-0x7B and 0x60-0x6B),
+// indexed by (opcode & 0x0F) >> 1.
+Y_FILE_PRIVATE const uint16_t YCPUFormJccFlagBitmasks[] = {
+    Y_CPU_OF,             // JO / JNO
+    Y_CPU_CF,             // JC / JNC
+    Y_CPU_ZF,             // JE / JNE
+    Y_CPU_CF | Y_CPU_ZF,  // JBE / JNBE
+    Y_CPU_SF,             // JS / JNS
+    Y_CPU_PF,             // JP / JNP
+};
+
+typedef YCPUFormResult (*YCPUFormHandler)(
+    YCPUState* cpu, YCPUInstruction* instruction);
+
+// Generic fallback for instructions without a specialised form.
+Y_FILE_PRIVATE Y_HOT YCPUFormResult
+YCPUExecuteGenericForm(YCPUState* cpu, YCPUInstruction* instruction) {
+  const YCPUOpcodeMetadata* const metadata =
+      &YCPUOpcodeTable[instruction->opcode];
+  YCPUInstructionContext context = {
+      .cpu = cpu,
+      .instruction = instruction,
+      .metadata = metadata,
+  };
+  if (metadata->handler(&context) != Y_CPU_INSTRUCTION_EXECUTED) {
+    return Y_CPU_FORM_INVALID;
+  }
+  if (cpu->has_pending_internal_interrupt || cpu->is_halted ||
+      YCPUIsPortInstruction(instruction->opcode) ||
+      YCPUGetFlag(cpu, Y_CPU_TF)) {
+    return Y_CPU_FORM_STOP_RUN;
+  }
+  return Y_CPU_FORM_CONTINUE;
+}
+
+Y_FILE_PRIVATE Y_HOT YCPUFormResult
+YCPUFormJccUnsigned(YCPUState* cpu, YCPUInstruction* instruction) {
+  const uint8_t cc = instruction->opcode & 0x0Fu;
+  const bool flag_set = (cpu->flags & YCPUFormJccFlagBitmasks[cc >> 1]) != 0;
+  if (flag_set == ((cc & 1u) == 0)) {
+    YCPUAddCycles(cpu, Y_CPU_JUMP_TAKEN_CYCLES);
+    cpu->registers[Y_CPU_IP] = YCPUAddSignedOffsetByte(
+        cpu->registers[Y_CPU_IP], (uint8_t)instruction->immediate);
+  }
+  return Y_CPU_FORM_CONTINUE;
+}
+
+Y_FILE_PRIVATE Y_HOT YCPUFormResult
+YCPUFormJccSigned(YCPUState* cpu, YCPUInstruction* instruction) {
+  const uint8_t opcode = instruction->opcode;
+  const bool is_less = YCPUGetFlag(cpu, Y_CPU_SF) != YCPUGetFlag(cpu, Y_CPU_OF);
+  const bool cond =
+      (opcode & 2u) != 0 ? (is_less || YCPUGetFlag(cpu, Y_CPU_ZF)) : is_less;
+  if (cond == ((opcode & 1u) == 0)) {
+    YCPUAddCycles(cpu, Y_CPU_JUMP_TAKEN_CYCLES);
+    cpu->registers[Y_CPU_IP] = YCPUAddSignedOffsetByte(
+        cpu->registers[Y_CPU_IP], (uint8_t)instruction->immediate);
+  }
+  return Y_CPU_FORM_CONTINUE;
+}
+
+Y_FILE_PRIVATE Y_HOT YCPUFormResult
+YCPUFormMovR16R16(YCPUState* cpu, YCPUInstruction* instruction) {
+  cpu->registers[instruction->mod_rm.reg] =
+      cpu->registers[instruction->mod_rm.rm];
+  return Y_CPU_FORM_CONTINUE;
+}
+
+Y_FILE_PRIVATE Y_HOT YCPUFormResult
+YCPUFormMovRm16R16(YCPUState* cpu, YCPUInstruction* instruction) {
+  cpu->registers[instruction->mod_rm.rm] =
+      cpu->registers[instruction->mod_rm.reg];
+  return Y_CPU_FORM_CONTINUE;
+}
+
+Y_FILE_PRIVATE Y_HOT YCPUFormResult
+YCPUFormMovR16Imm16(YCPUState* cpu, YCPUInstruction* instruction) {
+  cpu->registers[instruction->opcode - 0xB8u] = instruction->immediate;
+  return Y_CPU_FORM_CONTINUE;
+}
+
+Y_FILE_PRIVATE Y_HOT YCPUFormResult
+YCPUFormPushR16(YCPUState* cpu, YCPUInstruction* instruction) {
+  cpu->registers[Y_CPU_SP] -= 2;
+  YCPUWriteToStackTop(cpu, cpu->registers[instruction->opcode - 0x50u]);
+  return Y_CPU_FORM_CONTINUE;
+}
+
+Y_FILE_PRIVATE Y_HOT YCPUFormResult
+YCPUFormPopR16(YCPUState* cpu, YCPUInstruction* instruction) {
+  cpu->registers[instruction->opcode - 0x58u] = YCPUPop(cpu);
+  return Y_CPU_FORM_CONTINUE;
+}
+
+Y_FILE_PRIVATE Y_HOT YCPUFormResult
+YCPUFormAddR16Simm8(YCPUState* cpu, YCPUInstruction* instruction) {
+  const uint8_t rm = instruction->mod_rm.rm;
+  const uint32_t op1 = cpu->registers[rm];
+  const uint32_t op2 = (uint16_t)(int16_t)(int8_t)instruction->immediate;
+  const uint32_t result = op1 + op2;
+  cpu->registers[rm] = (uint16_t)result;
+  YCPUSetFlagsAfterAdd(cpu, Y_CPU_WORD, op1, op2, result);
+  return Y_CPU_FORM_CONTINUE;
+}
+
+Y_FILE_PRIVATE Y_HOT YCPUFormResult
+YCPUFormSubR16Simm8(YCPUState* cpu, YCPUInstruction* instruction) {
+  const uint8_t rm = instruction->mod_rm.rm;
+  const uint32_t op1 = cpu->registers[rm];
+  const uint32_t op2 = (uint16_t)(int16_t)(int8_t)instruction->immediate;
+  const uint32_t result = op1 - op2;
+  cpu->registers[rm] = (uint16_t)result;
+  YCPUSetFlagsAfterSub(cpu, Y_CPU_WORD, op1, op2, result);
+  return Y_CPU_FORM_CONTINUE;
+}
+
+Y_FILE_PRIVATE Y_HOT YCPUFormResult
+YCPUFormCmpR16Simm8(YCPUState* cpu, YCPUInstruction* instruction) {
+  const uint32_t op1 = cpu->registers[instruction->mod_rm.rm];
+  const uint32_t op2 = (uint16_t)(int16_t)(int8_t)instruction->immediate;
+  const uint32_t result = op1 - op2;
+  YCPUSetFlagsAfterSub(cpu, Y_CPU_WORD, op1, op2, result);
+  return Y_CPU_FORM_CONTINUE;
+}
+
+Y_FILE_PRIVATE Y_HOT YCPUFormResult
+YCPUFormTestR8R8(YCPUState* cpu, YCPUInstruction* instruction) {
+  const uint8_t rm = instruction->mod_rm.rm;
+  const uint8_t reg = instruction->mod_rm.reg;
+  const uint32_t op1 = (uint8_t)(cpu->registers[rm & 3u] >> ((rm & 4u) << 1));
+  const uint32_t op2 = (uint8_t)(cpu->registers[reg & 3u] >> ((reg & 4u) << 1));
+  YCPUSetFlagsAfterBoolean(cpu, Y_CPU_BYTE, op1 & op2);
+  return Y_CPU_FORM_CONTINUE;
+}
+
+Y_FILE_PRIVATE Y_HOT YCPUFormResult
+YCPUFormCallRel16(YCPUState* cpu, YCPUInstruction* instruction) {
+  YCPUPushValue(cpu, cpu->registers[Y_CPU_IP]);
+  cpu->registers[Y_CPU_IP] =
+      YCPUAddSignedOffsetWord(cpu->registers[Y_CPU_IP], instruction->immediate);
+  return Y_CPU_FORM_CONTINUE;
+}
+
+Y_FILE_PRIVATE Y_HOT YCPUFormResult
+YCPUFormRet(YCPUState* cpu, Y_UNUSED YCPUInstruction* instruction) {
+  cpu->registers[Y_CPU_IP] = YCPUPop(cpu);
+  return Y_CPU_FORM_CONTINUE;
+}
+
+Y_FILE_PRIVATE Y_HOT YCPUFormResult
+YCPUFormLoop(YCPUState* cpu, YCPUInstruction* instruction) {
+  if (--cpu->registers[Y_CPU_CX] != 0) {
+    YCPUAddCycles(cpu, Y_CPU_JUMP_TAKEN_CYCLES);
+    cpu->registers[Y_CPU_IP] = YCPUAddSignedOffsetByte(
+        cpu->registers[Y_CPU_IP], (uint8_t)instruction->immediate);
+  }
+  return Y_CPU_FORM_CONTINUE;
+}
+
+Y_FILE_PRIVATE Y_HOT YCPUFormResult
+YCPUFormJmpRel8(YCPUState* cpu, YCPUInstruction* instruction) {
+  cpu->registers[Y_CPU_IP] = YCPUAddSignedOffsetByte(
+      cpu->registers[Y_CPU_IP], (uint8_t)instruction->immediate);
+  return Y_CPU_FORM_CONTINUE;
+}
+
+Y_FILE_PRIVATE const YCPUFormHandler YCPUFormHandlers[Y_CPU_NUM_FORMS] = {
+    YCPUExecuteGenericForm,  // Y_CPU_FORM_GENERIC
+    YCPUFormJccUnsigned,     // Y_CPU_FORM_JCC_UNSIGNED
+    YCPUFormJccSigned,       // Y_CPU_FORM_JCC_SIGNED
+    YCPUFormMovR16R16,       // Y_CPU_FORM_MOV_R16_R16
+    YCPUFormMovRm16R16,      // Y_CPU_FORM_MOV_RM16_R16
+    YCPUFormMovR16Imm16,     // Y_CPU_FORM_MOV_R16_IMM16
+    YCPUFormPushR16,         // Y_CPU_FORM_PUSH_R16
+    YCPUFormPopR16,          // Y_CPU_FORM_POP_R16
+    YCPUFormAddR16Simm8,     // Y_CPU_FORM_ADD_R16_SIMM8
+    YCPUFormSubR16Simm8,     // Y_CPU_FORM_SUB_R16_SIMM8
+    YCPUFormCmpR16Simm8,     // Y_CPU_FORM_CMP_R16_SIMM8
+    YCPUFormTestR8R8,        // Y_CPU_FORM_TEST_R8_R8
+    YCPUFormCallRel16,       // Y_CPU_FORM_CALL_REL16
+    YCPUFormRet,             // Y_CPU_FORM_RET
+    YCPUFormLoop,            // Y_CPU_FORM_LOOP
+    YCPUFormJmpRel8,         // Y_CPU_FORM_JMP_REL8
+};
+
 // Runs a decoded instruction by looking up its opcode table entry.
 Y_PUBLIC Y_HOT YCPUInstructionResult
 YCPUExecuteInstruction(YCPUState* cpu, YCPUInstruction* instruction) {
@@ -856,47 +1123,6 @@ Y_FILE_PRIVATE bool YCPUExecutePendingInterrupt(YCPUState* cpu) {
 // Two things bound a run: YCPUTick()'s max_run_cycles, so that a device
 // deadline is not passed over, and Y_CPU_MAX_INSTRUCTIONS_PER_TICK.
 
-enum {
-  // IN and OUT are two families of four - 0xE4-0xE7 takes the port number as
-  // an immediate, 0xEC-0xEF takes it in DX - differing only in bit 3. Leaving
-  // that bit free along with the two that select direction and width matches
-  // both families and nothing else.
-  Y_CPU_PORT_INSTRUCTION_MASK = 0xF4,
-  Y_CPU_PORT_INSTRUCTION_VALUE = 0xE4,
-};
-
-// Whether an opcode reads or writes an I/O port.
-Y_FILE_PRIVATE Y_ALWAYS_INLINE bool YCPUIsPortInstruction(uint8_t opcode) {
-  return (opcode & Y_CPU_PORT_INSTRUCTION_MASK) == Y_CPU_PORT_INSTRUCTION_VALUE;
-}
-
-// Whether a run may carry on into the instruction after the one just executed.
-//
-// Everything here is something the end of a tick would otherwise have dealt
-// with, and which running another instruction first would deal with too late.
-Y_FILE_PRIVATE Y_ALWAYS_INLINE bool YCPUCanContinueRun(
-    const YCPUState* cpu, uint8_t opcode, uint16_t max_run_cycles) {
-  return
-      // A budget of zero is how a host asks for one instruction per tick.
-      cpu->pending_cycles < max_run_cycles &&
-      // INT n, INTO and a divide error dispatch at the end of the tick.
-      !cpu->has_pending_internal_interrupt &&
-      // The test that skips execution while halted is made before the run
-      // starts.
-      !cpu->is_halted &&
-      // IN and OUT can reprogram a device and move the deadline the budget was
-      // computed from. The other half of this rule is at the call site.
-      !YCPUIsPortInstruction(opcode) &&
-      // An instruction that sets TF - POPF, IRET - must be the last of its
-      // run, or the next one runs without trapping.
-      !YCPUGetFlag(cpu, Y_CPU_TF) &&
-      // STI, POPF and IRET can enable interrupts with a request already
-      // waiting. Without a hint that cannot be told without an acknowledge
-      // cycle, so a host supplying none ends the run here.
-      cpu->config.interrupt_request_hint != NULL &&
-      !*cpu->config.interrupt_request_hint;
-}
-
 Y_PUBLIC Y_HOT YCPUTickResult
 YCPUTick(YCPUState* cpu, uint16_t max_run_cycles) {
   // Whether this tick ran an instruction. A halted CPU runs none until an
@@ -919,11 +1145,18 @@ YCPUTick(YCPUState* cpu, uint16_t max_run_cycles) {
     YCPUDecodeCacheEntry scratch;
     YCPUDecodeCacheEntry* entry = NULL;
 
-    // A tick that has to trap runs exactly one instruction: TF was set when it
-    // started, so the single-step interrupt belongs to the instruction about
-    // to run, and one that clears TF still owes that trap.
-    uint8_t remaining =
-        was_trap_flag_set ? 1 : (uint8_t)Y_CPU_MAX_INSTRUCTIONS_PER_TICK;
+    // Everything that forces a single-instruction tick is folded into the
+    // instruction countdown once up front: TF, a zero cycle budget, no decode
+    // cache, no interrupt request hint, or an already-asserted request hint.
+    // While the hint reads false on entry, no non-port instruction in the run
+    // can raise an external IRQ (devices only advance between ticks, and port
+    // writes end the run).
+    const bool* const request_hint = cpu->config.interrupt_request_hint;
+    uint32_t remaining =
+        (was_trap_flag_set || max_run_cycles == 0 ||
+         cpu->decode_cache == NULL || request_hint == NULL || *request_hint)
+            ? 1u
+            : (uint32_t)Y_CPU_MAX_INSTRUCTIONS_PER_TICK;
 
     for (;;) {
       if (entry == NULL) {
@@ -954,8 +1187,6 @@ YCPUTick(YCPUState* cpu, uint16_t max_run_cycles) {
       did_execute_instruction = true;
 
       YCPUInstruction* const instruction = &entry->instruction;
-      const uint16_t instruction_cs = cpu->registers[Y_CPU_CS];
-      const uint16_t instruction_ip = cpu->registers[Y_CPU_IP];
       cpu->registers[Y_CPU_IP] += instruction->size;
 
       // What the instruction costs before it runs came with the decode; its
@@ -965,17 +1196,25 @@ YCPUTick(YCPUState* cpu, uint16_t max_run_cycles) {
       YCPUAddCycles(cpu, instruction->base_cycles);
 
       // Step 2: Execute the instruction.
-      const YCPUOpcodeMetadata* const metadata =
-          &YCPUOpcodeTable[instruction->opcode];
-      if (YCPUExecuteDecodedInstruction(cpu, instruction, metadata) !=
-          Y_CPU_INSTRUCTION_EXECUTED) {
-        // IP has already moved past the instruction, so its own address
-        // goes in as well.
-        Y_CPU_ERROR(
-            "invalid_instruction", Y_LOG_HEX8("opcode", instruction->opcode),
-            Y_LOG_HEX16("instruction_cs", instruction_cs),
-            Y_LOG_HEX16("instruction_ip", instruction_ip));
-        return Y_CPU_TICK_INVALID;
+      const YCPUFormResult form_result =
+          YCPUFormHandlers[instruction->form](cpu, instruction);
+      if (form_result != Y_CPU_FORM_CONTINUE) {
+        if (form_result == Y_CPU_FORM_INVALID) {
+          // IP has already moved past the instruction and no invalid handler
+          // modifies CS or IP before rejecting, so recover the instruction's
+          // own address here without keeping it live across every call.
+          Y_CPU_ERROR(
+              "invalid_instruction", Y_LOG_HEX8("opcode", instruction->opcode),
+              Y_LOG_HEX16("instruction_cs", cpu->registers[Y_CPU_CS]),
+              Y_LOG_HEX16(
+                  "instruction_ip",
+                  (uint16_t)(cpu->registers[Y_CPU_IP] - instruction->size)));
+          return Y_CPU_TICK_INVALID;
+        }
+        if (++cpu->num_instructions_retired_low == 0) {
+          ++cpu->num_instructions_retired_high;
+        }
+        break;
       }
       // The carry is a branch not taken until 2^32 instructions have run;
       // see num_instructions_retired_low for why the count is split.
@@ -983,23 +1222,17 @@ YCPUTick(YCPUState* cpu, uint16_t max_run_cycles) {
         ++cpu->num_instructions_retired_high;
       }
 
-      // Step 3: Carry on into the next instruction where nothing needs the
-      // host's attention. Fall straight through to the next pool slot within a
-      // live block, or look up / decode the target block at a block boundary or
-      // after a write to this block's code page.
-      if (--remaining == 0 ||
-          !YCPUCanContinueRun(cpu, instruction->opcode, max_run_cycles)) {
+      // Step 3: Carry on into the next instruction where the instruction
+      // countdown and cycle budget both allow. Fall straight through to the
+      // next pool slot within a live block (blocks never contain a port
+      // instruction past slot 0), or look up / decode the target block at a
+      // block boundary or after a write to this block's code page.
+      if (--remaining == 0 || cpu->pending_cycles >= max_run_cycles) {
         break;
       }
       if (!YCPUIsDecodeCacheEntryBlockEnd(entry) && !cpu->did_write_code_page) {
         ++entry;
-        if (YCPUIsPortInstruction(entry->instruction.opcode)) {
-          break;
-        }
       } else {
-        if (cpu->decode_cache == NULL) {
-          break;
-        }
         entry = NULL;
       }
     }

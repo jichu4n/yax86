@@ -845,8 +845,10 @@ typedef struct YCPUInstruction {
   // run of the same decode is charged from here.
   uint8_t base_cycles;
 
-  // Byte 11 (offset 15 of YCPUDecodeCacheEntry) is trailing alignment padding
-  // kept spare for a per-slot instruction form selector.
+  // Specialised execution form (YCPUInstructionForm), settled at decode time.
+  // Fits in byte 11 so YCPUInstruction stays 12 bytes and YCPUDecodeCacheEntry
+  // stays 16 bytes.
+  uint8_t form;
 } YCPUInstruction;
 
 // Returns the segment register selected by a segment override prefix
