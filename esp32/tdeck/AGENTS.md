@@ -53,6 +53,10 @@ export IDF_PATH=~/esp/esp-idf-v6.1.1
   the console's interrupt. The emulator's task hands the display what to draw
   with a flag only it sets and only the display's task clears, as the
   PicoCalc's cores do, so neither waits.
+- **A logger is used from one task only**: it builds a line in an unlocked
+  buffer of its own, and only the write to the console is locked. The
+  emulator's, the display's and the startup task's each have one
+  (`main/console.h`); work moved to another task takes that task's.
 - **Guest RAM is 640KB directly in the PSRAM**, as `esp32/bench` measured it
   costs nothing on the boot.
 - **Internal RAM is tight**: the 150KB frame buffer, the machine and the

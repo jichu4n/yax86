@@ -7,6 +7,7 @@
 #include "display.h"
 #include "driver/sdspi_host.h"
 #include "esp_timer.h"
+#include "freertos/FreeRTOS.h"
 #include "sd_protocol_defs.h"
 #include "sdmmc_cmd.h"
 
@@ -23,6 +24,8 @@ static const char* const kStateNames[] = {
     "not_started", "no_card", "error", "ready"};
 
 static sdmmc_card_t g_card;
+// Written on the startup task, while the emulator's reads it for the report.
+static portMUX_TYPE g_info_lock = portMUX_INITIALIZER_UNLOCKED;
 static SdcardInfo g_info;
 // Read into by DMA, so in internal RAM and word aligned.
 static uint8_t g_buffer[kTestChunkSectors * kSectorSize]
@@ -75,19 +78,30 @@ void SdcardRunReadTest(void) {
        sector += kTestChunkSectors) {
     if (sdmmc_read_sectors(&g_card, g_buffer, sector, kTestChunkSectors) !=
         ESP_OK) {
+      taskENTER_CRITICAL(&g_info_lock);
       g_info.state = kSdcardError;
-      RUNTIME_ERROR("sdcard_read_test_failed", Y_LOG_UINT("sector", sector));
+      taskEXIT_CRITICAL(&g_info_lock);
+      STARTUP_ERROR("sdcard_read_test_failed", Y_LOG_UINT("sector", sector));
       return;
     }
   }
-  g_info.test_frames_drawn = DisplayGetStats().num_frames_drawn - frames_before;
-  g_info.test_read_us = (uint32_t)(esp_timer_get_time() - start_us);
-  RUNTIME_INFO(
+  const uint32_t frames_drawn =
+      DisplayGetStats().num_frames_drawn - frames_before;
+  const uint32_t read_us = (uint32_t)(esp_timer_get_time() - start_us);
+  taskENTER_CRITICAL(&g_info_lock);
+  g_info.test_frames_drawn = frames_drawn;
+  g_info.test_read_us = read_us;
+  taskEXIT_CRITICAL(&g_info_lock);
+  STARTUP_INFO(
       "sdcard_read_test", Y_LOG_UINT("bytes", kSdcardTestBytes),
-      Y_LOG_UINT("us", g_info.test_read_us),
-      Y_LOG_UINT("frames_drawn", g_info.test_frames_drawn));
+      Y_LOG_UINT("us", read_us), Y_LOG_UINT("frames_drawn", frames_drawn));
 }
 
-SdcardInfo SdcardGetInfo(void) { return g_info; }
+SdcardInfo SdcardGetInfo(void) {
+  taskENTER_CRITICAL(&g_info_lock);
+  const SdcardInfo info = g_info;
+  taskEXIT_CRITICAL(&g_info_lock);
+  return info;
+}
 
 const char* SdcardStateName(SdcardState state) { return kStateNames[state]; }

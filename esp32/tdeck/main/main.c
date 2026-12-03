@@ -43,7 +43,7 @@ void app_main(void) {
   const bool is_speaker_ok = SpeakerStart();
   const bool is_battery_ok = BatteryInit();
   KeyboardStart();
-  RUNTIME_INFO(
+  STARTUP_INFO(
       "start", Y_LOG_STRING("font", Font4x9Name(kFont4x9Default)),
       Y_LOG_STRING("sdcard", SdcardStateName(sd.state)),
       Y_LOG_BOOL("speaker", is_speaker_ok),
