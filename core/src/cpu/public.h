@@ -230,15 +230,18 @@ typedef struct YCPUConfig {
   // straight-line blocks in a dense ring pool with a 4-way set-associative
   // address index. NULL means every instruction is decoded on each tick.
   //
-  // decode_cache_index must have at least
-  // decode_cache_num_entries * Y_CPU_DECODE_CACHE_INDEX_ENTRIES_PER_SLOT
-  // elements. Read only by YCPUInit(), which checks the pointer and count and
-  // clears its own copy of decode_cache if they do not pass.
+  // The pool (decode_cache_num_entries) and index
+  // (decode_cache_index_num_entries) are sized independently: the pool may be
+  // any count in [Y_CPU_DECODE_CACHE_MIN_ENTRIES,
+  // Y_CPU_DECODE_CACHE_MAX_ENTRIES], while the index must be a power of two in
+  // [Y_CPU_DECODE_CACHE_INDEX_MIN_ENTRIES,
+  // Y_CPU_DECODE_CACHE_INDEX_MAX_ENTRIES]. Read only by YCPUInit(), which
+  // validates them and clears its own copies of decode_cache and
+  // decode_cache_index if they do not pass.
   struct YCPUDecodeCacheEntry* decode_cache;
   uint16_t* decode_cache_index;
-  // Must be a power of two in [Y_CPU_DECODE_CACHE_MIN_ENTRIES,
-  // Y_CPU_DECODE_CACHE_MAX_ENTRIES].
   uint32_t decode_cache_num_entries;
+  uint32_t decode_cache_index_num_entries;
 
   // Callback to handle an interrupt. If NULL, every interrupt is dispatched
   // through the Interrupt Vector Table.
@@ -427,24 +430,38 @@ enum {
   Y_CPU_CODE_PAGE_OFFSET_MASK = Y_CPU_CODE_PAGE_SIZE - 1,
   Y_CPU_NUM_CODE_PAGES = 0x100000 >> Y_CPU_CODE_PAGE_SHIFT,
 
-  // Decode cache block pool parameters. The index holds two entries per pool
-  // slot, arranged in 4-way sets, each entry storing a 16-bit byte offset into
-  // decode_cache (slot * sizeof(YCPUDecodeCacheEntry)) or
+  // Decode cache block pool parameters. The index is a 4-way set-associative
+  // table sized independently of the pool, each entry storing a 16-bit byte
+  // offset into decode_cache (slot * sizeof(YCPUDecodeCacheEntry)) or
   // Y_CPU_DECODE_CACHE_EMPTY_INDEX.
   Y_CPU_DECODE_CACHE_INDEX_WAYS = 4,
-  Y_CPU_DECODE_CACHE_INDEX_ENTRIES_PER_SLOT = 2,
   Y_CPU_DECODE_CACHE_EMPTY_INDEX = 0xFFFF,
-  // Sentinel address written into disowned/invalidated pool slots. Outside the
-  // 20-bit linear address space (0..0xFFFFF), so a stale index entry pointing
-  // at a cleared slot can never match candidate->address == address, even when
-  // the page's generation is 0.
-  Y_CPU_DECODE_CACHE_INVALID_ADDRESS = 0x100000,
+  // Layout of YCPUDecodeCacheEntry.tag (32 bits):
+  //   bits  0..19: 20-bit linear address (0..0xFFFFF)
+  //   bits 20..27: 8-bit code page generation (1..255 while live)
+  //   bit      28: invalid flag (set on disowned/invalidated slots so no valid
+  //                (address, generation) pair ever matches, even while
+  //                code_page_generation[page] is 0)
+  //   bit      30: block-end flag (true on the last instruction of a block or
+  //                an uncached decode)
+  // Kept within signed 32-bit int range for strict C99 enum portability.
+  Y_CPU_DECODE_CACHE_TAG_ADDRESS_MASK = 0x000FFFFF,
+  Y_CPU_DECODE_CACHE_TAG_GENERATION_SHIFT = 20,
+  Y_CPU_DECODE_CACHE_TAG_GENERATION_MASK = 0xFF,
+  Y_CPU_DECODE_CACHE_TAG_INVALID = 1 << 28,
+  Y_CPU_DECODE_CACHE_TAG_BLOCK_END = 1 << 30,
+  Y_CPU_DECODE_CACHE_INVALID_TAG = Y_CPU_DECODE_CACHE_TAG_INVALID |
+      Y_CPU_DECODE_CACHE_TAG_BLOCK_END,
   Y_CPU_DECODE_CACHE_MAX_BLOCK_LENGTH = 32,
-  // Minimum of 2 slots gives 4 index entries (one 4-way set); maximum of 1024
-  // keeps every byte offset (slot * sizeof(YCPUDecodeCacheEntry) <= 24,552)
-  // positive as int16_t, distinct from Y_CPU_DECODE_CACHE_EMPTY_INDEX (0xFFFF).
+  // Pool size bounds (need not be a power of two). Maximum of 2048 keeps every
+  // byte offset (slot * sizeof(YCPUDecodeCacheEntry) <= 32,752) positive as
+  // int16_t, distinct from Y_CPU_DECODE_CACHE_EMPTY_INDEX (0xFFFF).
   Y_CPU_DECODE_CACHE_MIN_ENTRIES = 2,
-  Y_CPU_DECODE_CACHE_MAX_ENTRIES = 1024,
+  Y_CPU_DECODE_CACHE_MAX_ENTRIES = 2048,
+  // Index size bounds (must be a power of two). Minimum of 4 is one 4-way set;
+  // maximum of 32768 keeps decode_cache_index_set_mask within uint16_t.
+  Y_CPU_DECODE_CACHE_INDEX_MIN_ENTRIES = Y_CPU_DECODE_CACHE_INDEX_WAYS,
+  Y_CPU_DECODE_CACHE_INDEX_MAX_ENTRIES = 32768,
 };
 
 // State of the emulated CPU.
@@ -740,11 +757,25 @@ typedef enum {
 } YCPUInstructionPrefix;
 
 enum {
-  // Value of YCPUInstruction.segment_override when an instruction carries no
-  // segment override prefix. Zero is Y_CPU_AX, which is never a segment
-  // register,
-  // so a zero-initialized YCPUInstruction correctly has no override.
+  // Value of YCPUGetInstructionSegmentOverride() when an instruction carries
+  // no segment override prefix. Zero is Y_CPU_AX, which is never a segment
+  // register, so a zero-initialized YCPUInstruction correctly has no override.
   Y_CPU_NO_SEGMENT_OVERRIDE = 0,
+
+  // Layout of YCPUInstruction.prefixes (8 bits):
+  //   bits 4..7: segment register selected by a segment override prefix
+  //              (Y_CPU_ES..Y_CPU_DS = 8..11), or Y_CPU_NO_SEGMENT_OVERRIDE
+  //              (0). Keeping it in the high nibble lets
+  //              YCPUApplySegmentOverride() extract and test it with a single
+  //              right shift.
+  //   bits 0..1: repetition prefix (0 = none, 2 = Y_CPU_PREFIX_REPNZ,
+  //              3 = Y_CPU_PREFIX_REP, matching the low two bits of 0xF2/0xF3).
+  Y_CPU_PREFIXES_SEGMENT_SHIFT = 4,
+  Y_CPU_PREFIXES_SEGMENT_MASK = 0xF0,
+  Y_CPU_PREFIXES_REPETITION_MASK = 0x03,
+  Y_CPU_PREFIXES_REPETITION_NONE = 0,
+  Y_CPU_PREFIXES_REPETITION_REPNZ = Y_CPU_PREFIX_REPNZ & 0x03,
+  Y_CPU_PREFIXES_REPETITION_REP = Y_CPU_PREFIX_REP & 0x03,
 };
 
 // The Mod R/M byte.
@@ -774,19 +805,27 @@ typedef struct YCPUModRM {
 // undocumented 0xF1 alias are consumed but not recorded at all, because
 // nothing acts on them: the bus is not shared on a PC/XT.
 //
-// No field here is a bitfield, for the reason given at YCPUModRM above. That
-// puts the struct at 16 bytes, which is what a decode cache entry is sized
-// around - so the size is worth watching again, though for how many decodes fit
-// in a given amount of memory rather than for what a fetch costs.
+// No field here is a bitfield, for the reason given at YCPUModRM above. With
+// decode-only fields kept in locals, displacement pre-sign-extended, far
+// CALL/JMP storing their segment in displacement, base_cycles as a byte and
+// both prefixes packed into one byte, the struct is 12 bytes (11 bytes used
+// plus 1 spare byte of trailing alignment padding), fitting each
+// YCPUDecodeCacheEntry into 16 bytes.
 typedef struct YCPUInstruction {
-  // The segment register selected by a segment override prefix, as a
-  // YCPURegisterIndex, or Y_CPU_NO_SEGMENT_OVERRIDE if the instruction carries
-  // none. A later override wins over an earlier one, as on hardware.
-  uint8_t segment_override;
+  // Effective-address displacement, already sign-extended to 16 bits (0 when
+  // the addressing mode carries none). Direct far CALL/JMP (0x9A, 0xEA) have
+  // no ModR/M byte and store their 16-bit target segment here instead.
+  uint16_t displacement;
 
-  // The repetition prefix present - Y_CPU_PREFIX_REP or Y_CPU_PREFIX_REPNZ - or
-  // 0 if the instruction carries neither. A later one wins over an earlier one.
-  uint8_t repetition_prefix;
+  // Immediate operand value (low byte for 8-bit immediates; 16-bit target
+  // offset for direct far CALL/JMP).
+  uint16_t immediate;
+
+  // Packed prefix byte: high nibble holds the segment override register
+  // (Y_CPU_ES..Y_CPU_DS or 0), low two bits hold the repetition prefix
+  // (0 = none, 2 = REPNZ, 3 = REP). A later prefix of each kind wins over an
+  // earlier one, as on hardware.
+  uint8_t prefixes;
 
   // The primary opcode byte.
   uint8_t opcode;
@@ -795,35 +834,34 @@ typedef struct YCPUInstruction {
   // the REG field within this byte acts as an opcode extension.
   YCPUModRM mod_rm;
 
-  // Raw displacement bytes. If displacement_size is 1, only disp_bytes[0] is
-  // valid (value is typically sign-extended). If displacement_size is 2,
-  // disp_bytes[0] is the low byte, disp_bytes[1] is the high byte.
-  uint8_t displacement[Y_CPU_MAX_DISPLACEMENT_BYTES];
-
-  // Raw immediate data bytes.
-  uint8_t immediate[Y_CPU_MAX_IMMEDIATE_BYTES];
-
-  // Flags
-
-  // Flag indicating if a ModR/M byte is part of this instruction.
-  bool has_mod_rm;
-  // Number of displacement bytes present: 0, 1, or 2. A whole byte can express
-  // more than displacement[] holds, so a consumer bounds itself by the array
-  // rather than trusting this - see the fetch, which clamps its own writes.
-  uint8_t displacement_size;
-  // Number of immediate data bytes present: 0, 1, 2, or 4. Same caveat as
-  // displacement_size.
-  uint8_t immediate_size;
-
   // Total length of the original encoded instruction in bytes.
   uint8_t size;
 
   // What the instruction costs before it runs: its base cost from the opcode
-  // table plus the effective address computation. Both are settled by the
-  // encoding, so the decode works them out once and every later run of the
-  // same decode is charged from here.
-  uint16_t base_cycles;
+  // table plus the effective address computation (at most 46 cycles). Both are
+  // settled by the encoding, so the decode works them out once and every later
+  // run of the same decode is charged from here.
+  uint8_t base_cycles;
+
+  // Byte 11 (offset 15 of YCPUDecodeCacheEntry) is trailing alignment padding
+  // kept spare for a per-slot instruction form selector.
 } YCPUInstruction;
+
+// Returns the segment register selected by a segment override prefix
+// (Y_CPU_ES..Y_CPU_DS), or Y_CPU_NO_SEGMENT_OVERRIDE if none.
+Y_PUBLIC_HEADER inline uint8_t YCPUGetInstructionSegmentOverride(
+    const YCPUInstruction* instruction) {
+  return (uint8_t)(instruction->prefixes >> Y_CPU_PREFIXES_SEGMENT_SHIFT);
+}
+
+// Returns the repetition prefix present (Y_CPU_PREFIX_REP or
+// Y_CPU_PREFIX_REPNZ), or 0 if the instruction carries neither.
+Y_PUBLIC_HEADER inline uint8_t YCPUGetInstructionRepetitionPrefix(
+    const YCPUInstruction* instruction) {
+  const uint8_t rep =
+      instruction->prefixes & (uint8_t)Y_CPU_PREFIXES_REPETITION_MASK;
+  return rep != Y_CPU_PREFIXES_REPETITION_NONE ? (uint8_t)(0xF0 | rep) : 0;
+}
 
 // One cached decode.
 //
@@ -834,20 +872,32 @@ typedef struct YCPUInstruction {
 // instruction handler writes through the YCPUInstruction it is given, so
 // lending out the entry is safe.
 typedef struct YCPUDecodeCacheEntry {
-  // The linear address the instruction starts at, which is the tag checked on
-  // an index lookup. First so that the entry packs into 24 bytes:
-  // YCPUInstruction is 18 and needs 2-byte alignment, where the tag needs 4.
-  uint32_t address;
+  // Packed tag holding the 20-bit linear address (bits 0..19), 8-bit page
+  // generation (bits 20..27), invalid bit (bit 28) and block-end bit (bit 30).
+  // First so the entry packs into 16 bytes with 4-byte alignment.
+  uint32_t tag;
   YCPUInstruction instruction;
-  // What code_page_generation said for that address's page when the block was
-  // decoded, or 0 when the slot is empty or invalidated. A hit requires this to
-  // match the page's current generation (which is always non-zero while live).
-  uint8_t generation;
-  // True on the last instruction of a block (or an uncached decode). While
-  // false and no code page has been written, the next sequential instruction is
-  // guaranteed to sit in the immediately following pool slot.
-  bool is_block_end;
 } YCPUDecodeCacheEntry;
+
+// Returns the 20-bit linear address stored in a live decode cache entry.
+Y_PUBLIC_HEADER inline uint32_t YCPUGetDecodeCacheEntryAddress(
+    const YCPUDecodeCacheEntry* entry) {
+  return entry->tag & (uint32_t)Y_CPU_DECODE_CACHE_TAG_ADDRESS_MASK;
+}
+
+// Returns the code page generation stored in a decode cache entry (0 if empty
+// or invalidated).
+Y_PUBLIC_HEADER inline uint8_t YCPUGetDecodeCacheEntryGeneration(
+    const YCPUDecodeCacheEntry* entry) {
+  return (uint8_t)((entry->tag >> Y_CPU_DECODE_CACHE_TAG_GENERATION_SHIFT) &
+                   (uint32_t)Y_CPU_DECODE_CACHE_TAG_GENERATION_MASK);
+}
+
+// Returns whether a decode cache entry is the last instruction of a block.
+Y_PUBLIC_HEADER inline bool YCPUIsDecodeCacheEntryBlockEnd(
+    const YCPUDecodeCacheEntry* entry) {
+  return (entry->tag & (uint32_t)Y_CPU_DECODE_CACHE_TAG_BLOCK_END) != 0;
+}
 
 // ============================================================================
 // Execution

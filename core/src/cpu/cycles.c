@@ -63,9 +63,10 @@ enum {
 };
 
 // Cycles to compute the effective address of a ModR/M memory operand.
+// Only called for instructions whose opcode carries a ModR/M byte.
 Y_MODULE_PRIVATE uint8_t
 YCPUGetEffectiveAddressCycles(const YCPUInstruction* instruction) {
-  if (!instruction->has_mod_rm || instruction->mod_rm.mod == 0x03) {
+  if (instruction->mod_rm.mod == 0x03) {
     // A register operand needs no address computed.
     return 0;
   }
@@ -93,7 +94,8 @@ YCPUGetEffectiveAddressCycles(const YCPUInstruction* instruction) {
   // Charged once for an instruction that carries a segment override, rather
   // than per override prefix. Only one can take effect, and real code never
   // emits more than one.
-  if (instruction->segment_override != Y_CPU_NO_SEGMENT_OVERRIDE) {
+  if (YCPUGetInstructionSegmentOverride(instruction) !=
+      Y_CPU_NO_SEGMENT_OVERRIDE) {
     cycles += Y_CPU_EA_CYCLES_SEGMENT_OVERRIDE;
   }
   return cycles;

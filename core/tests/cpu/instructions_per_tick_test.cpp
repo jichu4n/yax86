@@ -6,9 +6,10 @@
 namespace {
 
 constexpr uint32_t kMemorySize = 0x10000;
-// A power of two, as YCPUInit() requires, and large enough that nothing these
-// tests run collides.
-constexpr uint32_t kNumCacheEntries = 64;
+// A non-power-of-two pool size paired with a power-of-two index, large enough
+// that nothing these tests run collides.
+constexpr uint32_t kNumCacheEntries = 48;
+constexpr uint32_t kNumCacheIndexEntries = 64;
 
 constexpr uint16_t kProgramAddress = 0x0100;
 // Where an interrupt handler is put, well clear of the program.
@@ -67,6 +68,7 @@ class InstructionsPerTickTest : public ::testing::Test {
     cpu_.config.decode_cache = cache_;
     cpu_.config.decode_cache_index = cache_index_;
     cpu_.config.decode_cache_num_entries = kNumCacheEntries;
+    cpu_.config.decode_cache_index_num_entries = kNumCacheIndexEntries;
     YCPUInit(&cpu_);
     YCPUSetDirectDataWindow(&cpu_, memory_.data(), kMemorySize);
     cpu_.registers[Y_CPU_CS] = 0;
@@ -155,8 +157,7 @@ class InstructionsPerTickTest : public ::testing::Test {
   std::vector<uint8_t> memory_;
   YCPUState cpu_ = {};
   YCPUDecodeCacheEntry cache_[kNumCacheEntries] = {};
-  uint16_t cache_index_
-      [kNumCacheEntries * Y_CPU_DECODE_CACHE_INDEX_ENTRIES_PER_SLOT] = {};
+  uint16_t cache_index_[kNumCacheIndexEntries] = {};
   bool interrupt_requested_ = false;
   int interrupts_acknowledged_ = 0;
 };
@@ -489,8 +490,11 @@ TEST_F(
   memory_[immediate_addr] = 0x11;
   cpu_.code_page_generation[kProgramAddress >> Y_CPU_CODE_PAGE_SHIFT] = 0xFF;
   for (uint32_t i = 0; i < kNumCacheEntries; ++i) {
-    if (cache_[i].generation != 0) {
-      cache_[i].generation = 0xFF;
+    if (YCPUGetDecodeCacheEntryGeneration(&cache_[i]) != 0) {
+      cache_[i].tag =
+          (cache_[i].tag & ~((uint32_t)Y_CPU_DECODE_CACHE_TAG_GENERATION_MASK
+                             << Y_CPU_DECODE_CACHE_TAG_GENERATION_SHIFT)) |
+          ((uint32_t)0xFF << Y_CPU_DECODE_CACHE_TAG_GENERATION_SHIFT);
     }
   }
 

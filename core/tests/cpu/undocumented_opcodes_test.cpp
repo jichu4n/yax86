@@ -46,7 +46,7 @@ TEST_F(UndocumentedOpcodesTest, ConditionalJumpAliasesDecodeAsTwoBytes) {
         << "opcode " << hex << static_cast<int>(opcode);
     EXPECT_EQ(instruction.size, 2)
         << "opcode " << hex << static_cast<int>(opcode);
-    EXPECT_EQ(instruction.immediate_size, 1)
+    EXPECT_EQ(instruction.immediate, 0x10)
         << "opcode " << hex << static_cast<int>(opcode);
   }
 }
@@ -213,8 +213,10 @@ TEST_F(UndocumentedOpcodesTest, LockPrefixAliasIsConsumedAsAPrefix) {
   // decoded as the opcode behind it and the whole thing measured two bytes.
   EXPECT_EQ(instruction.size, 2);
   EXPECT_EQ(instruction.opcode, 0x90);
-  EXPECT_EQ(instruction.segment_override, Y_CPU_NO_SEGMENT_OVERRIDE);
-  EXPECT_EQ(instruction.repetition_prefix, 0);
+  EXPECT_EQ(
+      YCPUGetInstructionSegmentOverride(&instruction),
+      Y_CPU_NO_SEGMENT_OVERRIDE);
+  EXPECT_EQ(YCPUGetInstructionRepetitionPrefix(&instruction), 0);
 }
 
 // ============================================================================

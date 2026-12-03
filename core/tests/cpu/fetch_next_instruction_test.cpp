@@ -57,11 +57,8 @@ TEST_F(FetchNextInstructionTest, FetchSingleMOVInstruction) {
   auto instructions = TestFetchInstructions("fetch-test", "mov ax, 0x1234");
   ASSERT_EQ(instructions.size(), 1);
   EXPECT_EQ(instructions[0].opcode, 0xb8);  // MOV AX, imm16
-  EXPECT_EQ(instructions[0].has_mod_rm, false);
-  EXPECT_EQ(instructions[0].displacement_size, 0);
-  EXPECT_EQ(instructions[0].immediate_size, 2);
-  EXPECT_EQ(instructions[0].immediate[0], 0x34);
-  EXPECT_EQ(instructions[0].immediate[1], 0x12);
+  EXPECT_EQ(instructions[0].size, 3);
+  EXPECT_EQ(instructions[0].immediate, 0x1234);
 }
 
 // Test fetching a sequence of simple MOV instructions.
@@ -71,18 +68,12 @@ TEST_F(FetchNextInstructionTest, FetchMultipleMOVInstructions) {
   ASSERT_EQ(instructions.size(), 2);
 
   EXPECT_EQ(instructions[0].opcode, 0xb8);  // MOV AX, imm16
-  EXPECT_EQ(instructions[0].has_mod_rm, false);
-  EXPECT_EQ(instructions[0].displacement_size, 0);
-  EXPECT_EQ(instructions[0].immediate_size, 2);
-  EXPECT_EQ(instructions[0].immediate[0], 0x34);
-  EXPECT_EQ(instructions[0].immediate[1], 0x12);
+  EXPECT_EQ(instructions[0].size, 3);
+  EXPECT_EQ(instructions[0].immediate, 0x1234);
 
   EXPECT_EQ(instructions[1].opcode, 0xbb);  // MOV BX, imm16
-  EXPECT_EQ(instructions[1].has_mod_rm, false);
-  EXPECT_EQ(instructions[1].displacement_size, 0);
-  EXPECT_EQ(instructions[1].immediate_size, 2);
-  EXPECT_EQ(instructions[1].immediate[0], 0x78);
-  EXPECT_EQ(instructions[1].immediate[1], 0x56);
+  EXPECT_EQ(instructions[1].size, 3);
+  EXPECT_EQ(instructions[1].immediate, 0x5678);
 }
 
 // Test fetching a variety of MOV instructions with different source /
@@ -151,8 +142,8 @@ TEST_F(FetchNextInstructionTest, FetchInstructionsWithPrefixes) {
                            uint8_t segment_override,
                            uint8_t repetition_prefix) {
     EXPECT_EQ(inst.size, size);
-    EXPECT_EQ(inst.segment_override, segment_override);
-    EXPECT_EQ(inst.repetition_prefix, repetition_prefix);
+    EXPECT_EQ(YCPUGetInstructionSegmentOverride(&inst), segment_override);
+    EXPECT_EQ(YCPUGetInstructionRepetitionPrefix(&inst), repetition_prefix);
   };
 
   // REP prefix - f3 a4
@@ -192,8 +183,8 @@ TEST_F(FetchNextInstructionTest, FetchAcceptsMoreThanTwoPrefixes) {
   EXPECT_EQ(instruction.opcode, 0xA4);
   EXPECT_EQ(instruction.size, 5);
   // SS came after ES, so it is the override that took effect.
-  EXPECT_EQ(instruction.segment_override, Y_CPU_SS);
-  EXPECT_EQ(instruction.repetition_prefix, Y_CPU_PREFIX_REP);
+  EXPECT_EQ(YCPUGetInstructionSegmentOverride(&instruction), Y_CPU_SS);
+  EXPECT_EQ(YCPUGetInstructionRepetitionPrefix(&instruction), Y_CPU_PREFIX_REP);
 }
 
 // A run of prefix bytes must not fetch forever. The bound is whatever still
@@ -215,7 +206,7 @@ TEST_F(FetchNextInstructionTest, FetchRejectsPrefixesBeyondMaxInstructionSize) {
       YCPUFetchNextInstruction(&at_limit.cpu_, &instruction),
       Y_CPU_FETCH_SUCCESS);
   EXPECT_EQ(instruction.opcode, 0x90);
-  EXPECT_EQ(instruction.segment_override, Y_CPU_ES);
+  EXPECT_EQ(YCPUGetInstructionSegmentOverride(&instruction), Y_CPU_ES);
   EXPECT_EQ(instruction.size, Y_CPU_MAX_PREFIX_BYTES + 1);
 
   CPUTestHelper over_limit;
@@ -232,10 +223,12 @@ TEST_F(FetchNextInstructionTest, FetchRejectsPrefixesBeyondMaxInstructionSize) {
 TEST_F(FetchNextInstructionTest, ADecodeKeepsNothingOfThePreviousInstruction) {
   CPUTestHelper helper;
   helper.LoadCOM({
-      // ES: MOV AX, [BX] - a segment override and a ModR/M byte.
+      // ES: MOV AX, [BX+0x1234] - segment override, ModR/M and displacement.
       Y_CPU_PREFIX_ES,
       0x8B,
-      0x07,
+      0x87,
+      0x34,
+      0x12,
       // NOP - neither.
       0x90,
       // REP MOVSW - a repetition prefix and no ModR/M byte.
@@ -249,6 +242,10 @@ TEST_F(FetchNextInstructionTest, ADecodeKeepsNothingOfThePreviousInstruction) {
       0x12,
       0x78,
       0x56,
+      // MOV AX, [BX] - ModR/M with zero displacement must clear the previous
+      // displacement rather than keeping 0x1234.
+      0x8B,
+      0x07,
       // NOP - none of them.
       0x90,
   });
@@ -263,37 +260,43 @@ TEST_F(FetchNextInstructionTest, ADecodeKeepsNothingOfThePreviousInstruction) {
   };
 
   Fetch();
-  EXPECT_EQ(instruction.segment_override, Y_CPU_ES);
-  EXPECT_EQ(instruction.has_mod_rm, true);
+  EXPECT_EQ(YCPUGetInstructionSegmentOverride(&instruction), Y_CPU_ES);
+  EXPECT_EQ(instruction.displacement, 0x1234);
 
   Fetch();
   EXPECT_EQ(instruction.opcode, 0x90);
-  EXPECT_EQ(instruction.segment_override, Y_CPU_NO_SEGMENT_OVERRIDE);
-  EXPECT_EQ(instruction.has_mod_rm, false);
+  EXPECT_EQ(
+      YCPUGetInstructionSegmentOverride(&instruction),
+      Y_CPU_NO_SEGMENT_OVERRIDE);
+  EXPECT_EQ(YCPUGetInstructionRepetitionPrefix(&instruction), 0);
 
   Fetch();
   EXPECT_EQ(instruction.opcode, 0xA5);
-  EXPECT_EQ(instruction.repetition_prefix, Y_CPU_PREFIX_REP);
+  EXPECT_EQ(YCPUGetInstructionRepetitionPrefix(&instruction), Y_CPU_PREFIX_REP);
 
   Fetch();
-  EXPECT_EQ(instruction.repetition_prefix, 0);
-  EXPECT_EQ(instruction.has_mod_rm, true);
-  EXPECT_EQ(instruction.displacement_size, 2);
-  EXPECT_EQ(instruction.immediate_size, 2);
+  EXPECT_EQ(YCPUGetInstructionRepetitionPrefix(&instruction), 0);
+  EXPECT_EQ(instruction.displacement, 0x1234);
+  EXPECT_EQ(instruction.immediate, 0x5678);
+
+  Fetch();
+  EXPECT_EQ(instruction.opcode, 0x8B);
+  EXPECT_EQ(instruction.displacement, 0);
 
   Fetch();
   EXPECT_EQ(instruction.opcode, 0x90);
-  EXPECT_EQ(instruction.has_mod_rm, false);
-  EXPECT_EQ(instruction.displacement_size, 0);
-  EXPECT_EQ(instruction.immediate_size, 0);
+  EXPECT_EQ(instruction.size, 1);
 }
 
-// Test fetching a sequence of instructions with 0, 1, and 2 displacement bytes.
+// Test fetching a sequence of instructions with 0, 1, and 2 displacement bytes,
+// including a negative 8-bit displacement sign-extended at decode time.
 TEST_F(FetchNextInstructionTest, FetchInstructionsWithDisplacement) {
   auto instructions = TestFetchInstructions(
       "fetch-displacement-test",
-      // MOV r16, [r16+disp8]
+      // MOV r16, [r16+disp8] (positive)
       "mov ax, [bx+2]\n"
+      // MOV r16, [r16+disp8] (negative: -2 = 0xFE -> 0xFFFE)
+      "mov ax, [bx-2]\n"
       // MOV r16, [r16+disp16]
       "mov bx, [si+0x1234]\n"
       // MOV [r16+disp8], r8
@@ -303,23 +306,54 @@ TEST_F(FetchNextInstructionTest, FetchInstructionsWithDisplacement) {
       // MOV [r16], r16
       "mov ax, [bx]\n");
 
-  ASSERT_EQ(instructions.size(), 5);
-  // MOV r16, [r16+disp8]
-  EXPECT_EQ(instructions[0].displacement_size, 1);
-  EXPECT_EQ(instructions[0].displacement[0], 2);
+  ASSERT_EQ(instructions.size(), 6);
+  // MOV r16, [r16+disp8] (positive)
+  EXPECT_EQ(instructions[0].displacement, 0x0002);
+  // MOV r16, [r16+disp8] (negative, sign-extended to 16 bits)
+  EXPECT_EQ(instructions[1].displacement, 0xFFFE);
   // MOV r16, [r16+disp16]
-  EXPECT_EQ(instructions[1].displacement_size, 2);
-  EXPECT_EQ(instructions[1].displacement[0], 0x34);
-  EXPECT_EQ(instructions[1].displacement[1], 0x12);
+  EXPECT_EQ(instructions[2].displacement, 0x1234);
   // MOV [r16+disp8], r8
-  EXPECT_EQ(instructions[2].displacement_size, 1);
-  EXPECT_EQ(instructions[2].displacement[0], 3);
+  EXPECT_EQ(instructions[3].displacement, 0x0003);
   // MOV [r16+disp16], r16
-  EXPECT_EQ(instructions[3].displacement_size, 2);
-  EXPECT_EQ(instructions[3].displacement[0], 0x78);
-  EXPECT_EQ(instructions[3].displacement[1], 0x56);
+  EXPECT_EQ(instructions[4].displacement, 0x5678);
   // MOV [r16], r16
-  EXPECT_EQ(instructions[4].displacement_size, 0);
+  EXPECT_EQ(instructions[5].displacement, 0x0000);
+}
+
+// Negative 8-bit displacement executes against the sign-extended offset.
+TEST_F(FetchNextInstructionTest, Negative8BitDisplacementExecutes) {
+  auto helper =
+      CPUTestHelper::CreateWithProgram("neg-disp8-exec", "mov ax, [bx-2]\n");
+  helper->cpu_.registers[Y_CPU_DS] = 0;
+  helper->cpu_.registers[Y_CPU_BX] = 0x0500;
+  helper->memory_[0x04FE] = 0x34;
+  helper->memory_[0x04FF] = 0x12;
+
+  helper->ExecuteInstructions(1);
+  EXPECT_EQ(helper->cpu_.registers[Y_CPU_AX], 0x1234);
+}
+
+// Instructions carrying both a 16-bit displacement and a 16-bit immediate (0xC7
+// and 0x81) keep both fields distinct during decode and execution.
+TEST_F(FetchNextInstructionTest, Both16BitDisplacementAnd16BitImmediate) {
+  auto helper = CPUTestHelper::CreateWithProgram(
+      "disp16-imm16",
+      "mov word [bx+0x0200], 0x1234\n"
+      "add word [bx+0x0200], 0x0111\n");
+  helper->cpu_.registers[Y_CPU_DS] = 0;
+  helper->cpu_.registers[Y_CPU_BX] = 0x0400;
+
+  YCPUInstruction inst_mov;
+  ASSERT_EQ(
+      YCPUFetchNextInstruction(&helper->cpu_, &inst_mov), Y_CPU_FETCH_SUCCESS);
+  EXPECT_EQ(inst_mov.opcode, 0xC7);
+  EXPECT_EQ(inst_mov.displacement, 0x0200);
+  EXPECT_EQ(inst_mov.immediate, 0x1234);
+
+  helper->ExecuteInstructions(2);
+  EXPECT_EQ(helper->memory_[0x0600], 0x45);
+  EXPECT_EQ(helper->memory_[0x0601], 0x13);
 }
 
 // Test 0xF6 and 0xF7 instructions with immediate data.
@@ -339,26 +373,24 @@ TEST_F(FetchNextInstructionTest, FetchF6F7Instructions) {
 
   // NOT r/m8
   EXPECT_EQ(instructions[0].opcode, 0xf6);
-  EXPECT_EQ(instructions[0].has_mod_rm, true);
-  EXPECT_EQ(instructions[0].immediate_size, 0);
+  EXPECT_EQ(instructions[0].size, 2);
   // MUL r/m16
   EXPECT_EQ(instructions[1].opcode, 0xf7);
-  EXPECT_EQ(instructions[1].has_mod_rm, true);
-  EXPECT_EQ(instructions[1].immediate_size, 0);
+  EXPECT_EQ(instructions[1].size, 2);
   // TEST r/m8, imm8
   EXPECT_EQ(instructions[2].opcode, 0xf6);
-  EXPECT_EQ(instructions[2].has_mod_rm, true);
-  EXPECT_EQ(instructions[2].immediate_size, 1);
-  EXPECT_EQ(instructions[2].immediate[0], 0x01);
+  EXPECT_EQ(instructions[2].size, 3);
+  EXPECT_EQ(instructions[2].immediate, 0x0001);
   // TEST r/m16, imm16
   EXPECT_EQ(instructions[3].opcode, 0xf7);
-  EXPECT_EQ(instructions[3].has_mod_rm, true);
-  EXPECT_EQ(instructions[3].immediate_size, 2);
-  EXPECT_EQ(instructions[3].immediate[0], 0x02);
-  EXPECT_EQ(instructions[3].immediate[1], 0x00);
+  EXPECT_EQ(instructions[3].size, 6);
+  EXPECT_EQ(instructions[3].displacement, 0x1234);
+  EXPECT_EQ(instructions[3].immediate, 0x0002);
 }
 
 // Test fetching JMP and CALL instructions with different immediate sizes.
+// Direct far JMP (0xEA) and CALL (0x9A) store their 16-bit target offset in
+// immediate and their 16-bit target segment in displacement.
 TEST_F(FetchNextInstructionTest, FetchJmpCallInstructions) {
   auto instructions = TestFetchInstructions(
       "fetch-jmp-call-test",
@@ -375,28 +407,47 @@ TEST_F(FetchNextInstructionTest, FetchJmpCallInstructions) {
 
   // JMP rel16
   EXPECT_EQ(instructions[0].opcode, 0xe9);
-  EXPECT_EQ(instructions[0].immediate_size, 2);
-  EXPECT_EQ(instructions[0].immediate[0], 0x31);
-  EXPECT_EQ(instructions[0].immediate[1], 0x11);
+  EXPECT_EQ(instructions[0].size, 3);
+  EXPECT_EQ(instructions[0].immediate, 0x1131);
 
   // CALL rel16
   EXPECT_EQ(instructions[1].opcode, 0xe8);
-  EXPECT_EQ(instructions[1].immediate_size, 2);
-  EXPECT_EQ(instructions[1].immediate[0], 0x72);
-  EXPECT_EQ(instructions[1].immediate[1], 0x55);
+  EXPECT_EQ(instructions[1].size, 3);
+  EXPECT_EQ(instructions[1].immediate, 0x5572);
 
   // JMP ptr16:16
   EXPECT_EQ(instructions[2].opcode, 0xea);
-  EXPECT_EQ(instructions[2].immediate_size, 4);
-  EXPECT_EQ(instructions[2].immediate[0], 0xf0);
-  EXPECT_EQ(instructions[2].immediate[1], 0xde);
-  EXPECT_EQ(instructions[2].immediate[2], 0xbc);
-  EXPECT_EQ(instructions[2].immediate[3], 0x9a);
+  EXPECT_EQ(instructions[2].size, 5);
+  EXPECT_EQ(instructions[2].immediate, 0xdef0);
+  EXPECT_EQ(instructions[2].displacement, 0x9abc);
+
   // CALL ptr16:16
   EXPECT_EQ(instructions[3].opcode, 0x9a);
-  EXPECT_EQ(instructions[3].immediate_size, 4);
-  EXPECT_EQ(instructions[3].immediate[0], 0x68);
-  EXPECT_EQ(instructions[3].immediate[1], 0x24);
-  EXPECT_EQ(instructions[3].immediate[2], 0x57);
-  EXPECT_EQ(instructions[3].immediate[3], 0x13);
+  EXPECT_EQ(instructions[3].size, 5);
+  EXPECT_EQ(instructions[3].immediate, 0x2468);
+  EXPECT_EQ(instructions[3].displacement, 0x1357);
+}
+
+// Direct far JMP and CALL execute using the segment stored in displacement and
+// the offset stored in immediate.
+TEST_F(FetchNextInstructionTest, DirectFarCallAndJumpExecute) {
+  auto jmp_helper = CPUTestHelper::CreateWithProgram(
+      "direct-far-jmp-exec", "jmp 0x1234:0x5678\n");
+  jmp_helper->ExecuteInstructions(1);
+  EXPECT_EQ(jmp_helper->cpu_.registers[Y_CPU_CS], 0x1234);
+  EXPECT_EQ(jmp_helper->cpu_.registers[Y_CPU_IP], 0x5678);
+
+  auto call_helper = CPUTestHelper::CreateWithProgram(
+      "direct-far-call-exec", "call 0x2345:0x6789\n");
+  call_helper->cpu_.registers[Y_CPU_SS] = 0;
+  call_helper->cpu_.registers[Y_CPU_SP] = 0x0800;
+  call_helper->ExecuteInstructions(1);
+  EXPECT_EQ(call_helper->cpu_.registers[Y_CPU_CS], 0x2345);
+  EXPECT_EQ(call_helper->cpu_.registers[Y_CPU_IP], 0x6789);
+  EXPECT_EQ(call_helper->cpu_.registers[Y_CPU_SP], 0x07FC);
+  // Pushed return IP = 0x0105, CS = 0x0000.
+  EXPECT_EQ(call_helper->memory_[0x07FC], 0x05);
+  EXPECT_EQ(call_helper->memory_[0x07FD], 0x01);
+  EXPECT_EQ(call_helper->memory_[0x07FE], 0x00);
+  EXPECT_EQ(call_helper->memory_[0x07FF], 0x00);
 }

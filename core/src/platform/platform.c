@@ -867,6 +867,8 @@ Y_FILE_PRIVATE void YPlatformInitCPU(YPlatformState* platform) {
   platform->cpu.config.decode_cache_index = platform->cpu_decode_cache_index;
   platform->cpu.config.decode_cache_num_entries =
       Y_PLATFORM_DECODE_CACHE_NUM_ENTRIES;
+  platform->cpu.config.decode_cache_index_num_entries =
+      Y_PLATFORM_DECODE_CACHE_INDEX_NUM_ENTRIES;
   platform->cpu.config.read_port = YPlatformCPUCallbackReadPortByte;
   platform->cpu.config.write_port = YPlatformCPUCallbackWritePortByte;
   YCPUInit(&platform->cpu);

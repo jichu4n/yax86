@@ -61,6 +61,9 @@ TEST_F(PlatformDecodeCacheTest, ThePlatformHandsTheCPUItsDecodeCache) {
   EXPECT_EQ(
       platform_.cpu.config.decode_cache_num_entries,
       Y_PLATFORM_DECODE_CACHE_NUM_ENTRIES);
+  EXPECT_EQ(
+      platform_.cpu.config.decode_cache_index_num_entries,
+      Y_PLATFORM_DECODE_CACHE_INDEX_NUM_ENTRIES);
   // Which YCPUInit() accepted, rather than logging and running without one.
   EXPECT_EQ(
       platform_.cpu.decode_cache_num_entries,

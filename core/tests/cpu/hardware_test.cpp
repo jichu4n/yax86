@@ -392,7 +392,8 @@ bool IsQuotientSignDivergence(
 // *num_divergences and are not treated as failures.
 // Small, because it is zeroed on every one of three million tests and no test
 // can fill more than one entry of it.
-constexpr uint32_t kHardwareTestDecodeCacheEntries = 4;
+constexpr uint32_t kHardwareTestDecodeCacheEntries = 6;
+constexpr uint32_t kHardwareTestDecodeCacheIndexEntries = 8;
 
 std::string RunMooTest(
     const MooTest& test, uint16_t flags_mask, unsigned divergences,
@@ -409,12 +410,12 @@ std::string RunMooTest(
   // here can be a hit - what three million encodings check is the fill. The
   // hit is covered by decode_cache_test.cpp and by the dos-boot invariant.
   YCPUDecodeCacheEntry decode_cache[kHardwareTestDecodeCacheEntries] = {};
-  uint16_t decode_cache_index
-      [kHardwareTestDecodeCacheEntries *
-       Y_CPU_DECODE_CACHE_INDEX_ENTRIES_PER_SLOT] = {};
+  uint16_t decode_cache_index[kHardwareTestDecodeCacheIndexEntries] = {};
   cpu.config.decode_cache = decode_cache;
   cpu.config.decode_cache_index = decode_cache_index;
   cpu.config.decode_cache_num_entries = kHardwareTestDecodeCacheEntries;
+  cpu.config.decode_cache_index_num_entries =
+      kHardwareTestDecodeCacheIndexEntries;
   YCPUInit(&cpu);
   // Hands the CPU the whole of memory to read and write by indexing, for the
   // same reason the fetch window above is supplied: anything gated on a

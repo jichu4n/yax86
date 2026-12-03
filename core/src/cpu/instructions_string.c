@@ -10,10 +10,10 @@
 // String instructions
 // ============================================================================
 
-// Get the repetition prefix of a string instruction, if any.
+// Get the encoded repetition prefix of a string instruction, if any.
 Y_FILE_PRIVATE inline uint8_t YCPUGetRepetitionPrefix(
     const YCPUInstructionContext* ctx) {
-  return ctx->instruction->repetition_prefix;
+  return ctx->instruction->prefixes & (uint8_t)Y_CPU_PREFIXES_REPETITION_MASK;
 }
 
 // Get the source operand for string instructions. Typically DS:SI but can be
@@ -141,7 +141,7 @@ Y_FILE_PRIVATE bool YCPUPlanBulkStringRun(
     const YCPUInstructionContext* ctx, bool has_source,
     YCPUBulkStringRun* run) {
   const uint8_t prefix = YCPUGetRepetitionPrefix(ctx);
-  if (prefix != Y_CPU_PREFIX_REP && prefix != Y_CPU_PREFIX_REPNZ) {
+  if (prefix == Y_CPU_PREFIXES_REPETITION_NONE) {
     return false;
   }
   YCPUState* const cpu = ctx->cpu;
@@ -238,7 +238,7 @@ Y_FILE_PRIVATE YCPUInstructionResult YCPUExecuteStringInstructionWithREPPrefix(
     const YCPUInstructionContext* ctx,
     YCPUInstructionResult (*fn)(const YCPUInstructionContext*)) {
   uint8_t prefix = YCPUGetRepetitionPrefix(ctx);
-  if (prefix != Y_CPU_PREFIX_REP && prefix != Y_CPU_PREFIX_REPNZ) {
+  if (prefix == Y_CPU_PREFIXES_REPETITION_NONE) {
     return fn(ctx);
   }
   while (ctx->cpu->registers[Y_CPU_CX]) {
@@ -252,8 +252,8 @@ Y_FILE_PRIVATE YCPUInstructionResult YCPUExecuteStringInstructionWithREPPrefix(
 }
 
 // Single MOVS iteration.
-Y_FILE_PRIVATE YCPUInstructionResult
-YCPUExecuteMovsIteration(const YCPUInstructionContext* ctx) {
+Y_FILE_PRIVATE inline YCPUInstructionResult YCPUExecuteMovsIteration(
+    const YCPUInstructionContext* ctx) {
   YCPUOperand src;
   YCPUGetStringSourceOperand(ctx, &src);
   YCPUOperandAddress dest_address = YCPUGetStringDestinationOperandAddress(ctx);
@@ -386,10 +386,10 @@ YCPUExecuteStringInstructionWithREPZOrRepNZPrefix(
     const YCPUInstructionContext* ctx,
     YCPUInstructionResult (*fn)(const YCPUInstructionContext*)) {
   uint8_t prefix = YCPUGetRepetitionPrefix(ctx);
-  if (prefix != Y_CPU_PREFIX_REP && prefix != Y_CPU_PREFIX_REPNZ) {
+  if (prefix == Y_CPU_PREFIXES_REPETITION_NONE) {
     return fn(ctx);
   }
-  bool terminate_zf_value = prefix == Y_CPU_PREFIX_REPNZ;
+  bool terminate_zf_value = prefix == Y_CPU_PREFIXES_REPETITION_REPNZ;
   while (ctx->cpu->registers[Y_CPU_CX]) {
     YCPUInstructionResult status = fn(ctx);
     if (status != Y_CPU_INSTRUCTION_EXECUTED) {
