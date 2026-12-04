@@ -2,7 +2,7 @@
 
 import fs from 'node:fs/promises';
 import {spawnSync} from 'node:child_process';
-import {parseLine, toNumber} from './logfmt.ts';
+import {parseLine, toNumber} from '../../shared/logfmt.ts';
 
 // Turns a captured profile into a list of function names.
 //

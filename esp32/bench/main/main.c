@@ -396,7 +396,7 @@ static bool ReadHostLine(char* line, uint32_t max_length) {
 // return N. Every line the board writes for the run carries the id, so a
 // host can tell its run from one an earlier, abandoned capture asked for,
 // which would otherwise still be queued here. Anything else is ignored: a
-// line from the host is wrapped in newlines (pico/bench/serial.ts), so empty
+// line from the host is wrapped in newlines (shared/serial.ts), so empty
 // lines are expected.
 static uint32_t WaitForRunRequest(void) {
   for (;;) {

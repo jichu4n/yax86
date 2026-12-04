@@ -8,7 +8,7 @@ tools/check-unbundled.sh
 tools/check-public-symbols.sh
 tools/check-namespace.ts
 tools/run-typescript-type-check.sh
-node --test pico/bench/serial.test.ts
+node --test pico/common/serial.test.ts shared/logfmt.test.ts shared/debug/client.test.ts
 
 # Must run before ctest, which enumerates the downloaded opcodes at discovery
 # time.

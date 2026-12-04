@@ -1,18 +1,18 @@
 #!/usr/bin/env node
 
-// Drives the PicoCalc runtime, or the T-Deck's in esp32/tdeck, over USB
-// serial: reads its screen, presses keys for the guest and asks for its
-// report, through the commands in src/debug_command.c, which the T-Deck's
-// answers the same way.
+// Drives the PicoCalc runtime (pico/picocalc) or the T-Deck runtime
+// (esp32/tdeck) over USB serial: reads its screen, presses keys for the guest
+// and asks for its report, through the debug protocol in
+// shared/debug/debug_protocol.h.
 //
-//   ./debug.ts [--board picocalc|tdeck] [--serial SERIAL] screen [--attrs]
-//   ./debug.ts screenshot screen.png
-//   ./debug.ts type 'DIR C:\r'
-//   ./debug.ts key f6 [--state press|release]
-//   ./debug.ts wait 'A>' [--timeout SECONDS]
-//   ./debug.ts report
-//   ./debug.ts ping
-//   ./debug.ts run SCRIPT [--timeout SECONDS]
+//   ./tools/debug.ts [--board picocalc|tdeck] [--serial SERIAL] screen [--attrs]
+//   ./tools/debug.ts screenshot screen.png
+//   ./tools/debug.ts type 'DIR C:\r'
+//   ./tools/debug.ts key f6 [--state press|release]
+//   ./tools/debug.ts wait 'A>' [--timeout SECONDS]
+//   ./tools/debug.ts report
+//   ./tools/debug.ts ping
+//   ./tools/debug.ts run SCRIPT [--timeout SECONDS]
 //
 // The board is the one attached, a PicoCalc's Pico or a T-Deck's ESP32-S3;
 // with both kinds attached, choose with --board. With more than one of a
@@ -25,10 +25,10 @@
 // T-Deck types symbols with its Sym key, not Shift, so each character is sent
 // whole and the board presses the keys that type it. It takes \r, \n,
 // \t, \b, \e and \\ escapes, since a shell makes it awkward to pass the
-// characters themselves. A pattern to wait for is a
-// JavaScript regular expression, matched against the screen's rows joined by
-// newlines, each row padded with spaces to the screen's width, and with ^ and
-// $ matching at the start and end of each row.
+// characters themselves. A pattern to wait for is a JavaScript regular
+// expression, matched against the screen's rows joined by newlines, each row
+// padded with spaces to the screen's width, and with ^ and $ matching at the
+// start and end of each row.
 //
 // A script is the same commands a line each - "type DIR\r", "wait A>",
 // "sleep 1.5" - with # for a comment, run in order in one session. A wait
@@ -46,83 +46,22 @@
 // on a T-Deck, whose panel cannot be read back, its frame buffer, 320x240.
 //
 // The port is opened once for the whole session, for the reason in
-// ../bench/serial.ts. Lines the board sends unasked - its logs - are shown as
+// shared/serial.ts. Lines the board sends unasked - its logs - are shown as
 // they come.
 
 import fs from 'node:fs/promises';
 import {parseArgs} from 'node:util';
 import zlib from 'node:zlib';
-import {
-  parseLine,
-  formatLine,
-  formatValue,
-  toNumber,
-} from '../bench/logfmt.ts';
-import type {LogfmtRecord} from '../bench/logfmt.ts';
-import {
-  delay,
-  resolveSerial,
-  listBoards,
-  populateBootselSerials,
-  formatNoPortError,
-  waitForPort,
-  openPort,
-} from '../bench/serial.ts';
-import type {PortConnection} from '../bench/serial.ts';
-import * as esp32 from '../../esp32/common/serial.ts';
+import {formatLine, formatValue} from '../shared/logfmt.ts';
+import {delay} from '../shared/serial.ts';
+import {Board} from '../shared/debug/client.ts';
+import type {BoardKind, ScreenData} from '../shared/debug/client.ts';
+import * as pico from '../pico/common/serial.ts';
+import * as esp32 from '../esp32/common/serial.ts';
 
-// The kinds of board this drives, which type text differently.
-type BoardKind = 'picocalc' | 'tdeck';
-
-// Code page 437, which the guest's text is in, as Unicode.
-const kCP437 =
-  ' ☺☻♥♦♣♠•◘○◙♂♀♪♫☼►◄↕‼¶§▬↨↑↓→←∟↔▲▼' +
-  ' !"#$%&\'()*+,-./0123456789:;<=>?' +
-  '@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\]^_' +
-  '`abcdefghijklmnopqrstuvwxyz{|}~⌂' +
-  'ÇüéâäàåçêëèïîìÄÅÉæÆôöòûùÿÖÜ¢£¥₧ƒ' +
-  'áíóúñÑªº¿⌐¬½¼¡«»░▒▓│┤╡╢╖╕╣║╗╝╜╛┐' +
-  '└┴┬├─┼╞╟╚╔╩╦╠═╬╧╨╤╥╙╘╒╓╫╪┘┌█▄▌▐▀' +
-  'αßΓπΣσµτΦΘΩδ∞φε∩≡±≥≤⌠⌡÷≈°∙·√ⁿ²■\u00A0';
-if ([...kCP437].length !== 256) {
-  throw new Error('the code page 437 table is not 256 characters');
-}
-const kCP437Characters = [...kCP437];
-
-// How long to wait before sending again a key the board had no room for.
-const kKeyRetryMs = 50;
-// The keys for the characters text can have that are not printable, and for
-// the space, which a key name cannot be.
-const kTextKeyNames: Record<string, string> = {
-  '\r': 'enter',
-  '\n': 'enter',
-  '\t': 'tab',
-  '\b': 'backspace',
-  '\x1b': 'esc',
-  ' ': 'space',
-};
-// The characters typed with Shift held, other than the capital letters.
-const kShiftedSymbols = '~!@#$%^&*()_+{}|:"<>?';
-
-// How long a command may take to be answered, and how often a wait looks at
-// the screen.
-const kReplyTimeoutMs = 5000;
+// How often a wait looks at the screen, and how long it waits by default.
 const kWaitPollMs = 250;
 const kDefaultWaitSeconds = 30;
-// Reading the panel back and sending it takes about two seconds.
-const kScreenshotTimeoutMs = 30000;
-
-interface PendingRequest {
-  lines: LogfmtRecord[];
-  timer: ReturnType<typeof setTimeout>;
-  resolve: (lines: LogfmtRecord[]) => void;
-}
-
-interface ScreenData {
-  header: LogfmtRecord;
-  text: string[];
-  attributes: string[];
-}
 
 interface StepOptions {
   attrs?: boolean;
@@ -180,188 +119,6 @@ function encodePNG(width: number, height: number, rgb: Buffer): Buffer {
   ]);
 }
 
-// A connection to the board: sends commands and collects their replies.
-class Board {
-  kind: BoardKind;
-  nextId: number;
-  waiting: Map<string, PendingRequest>;
-  connection: PortConnection;
-
-  constructor(port: string, quiet: boolean, kind: BoardKind) {
-    this.kind = kind;
-    this.nextId = 1;
-    this.waiting = new Map();
-    this.connection = openPort(port, (line) => this.onLine(line, quiet));
-  }
-
-  onLine(line: string, quiet: boolean): void {
-    const record = parseLine(line);
-    if (record !== null && record.kind === 'reply' && record.id !== undefined) {
-      const request = this.waiting.get(record.id);
-      if (request !== undefined) {
-        request.lines.push(record);
-        if (record.status !== undefined) {
-          this.waiting.delete(record.id);
-          clearTimeout(request.timer);
-          request.resolve(request.lines);
-        }
-        return;
-      }
-    }
-    if (!quiet) {
-      process.stderr.write(line + '\n');
-    }
-  }
-
-  // Send a command and resolve with its reply's lines, the last of which has
-  // its status. Rejects if the status is not ok, or if no reply comes.
-  command(
-    name: string,
-    args: Record<string, string> = {},
-    timeoutMs = kReplyTimeoutMs,
-  ): Promise<LogfmtRecord[]> {
-    const id = String(this.nextId++);
-    return new Promise((resolve, reject) => {
-      const timer = setTimeout(() => {
-        this.waiting.delete(id);
-        reject(new Error(`no reply to ${name}`));
-      }, timeoutMs);
-      this.waiting.set(id, {
-        lines: [],
-        timer,
-        resolve: (lines) => {
-          const last = lines[lines.length - 1];
-          if (last.status !== 'ok') {
-            reject(new Error(`${name}: ${last.error ?? last.status}`));
-          } else {
-            resolve(lines);
-          }
-        },
-      });
-      this.connection.write(formatLine({id, cmd: name, ...args})).catch((e) => {
-        clearTimeout(timer);
-        this.waiting.delete(id);
-        reject(e);
-      });
-    });
-  }
-
-  // The screen, as the guest shows it: a row a line, in Unicode.
-  async screen(withAttributes = false): Promise<ScreenData> {
-    const lines = await this.command(
-      'screen',
-      withAttributes ? {attrs: 'true'} : {},
-    );
-    const header = lines[0];
-    const rows: Buffer[] = [];
-    const attributes: string[] = [];
-    for (const line of lines) {
-      const row = toNumber(line.row);
-      if (row === undefined) {
-        continue;
-      }
-      if (line.chars !== undefined) {
-        rows[row] = Buffer.from(line.chars, 'hex');
-      } else if (line.attrs !== undefined) {
-        attributes[row] = line.attrs;
-      }
-    }
-    return {
-      header,
-      text: rows.map((bytes) =>
-        [...bytes].map((b) => kCP437Characters[b]).join(''),
-      ),
-      attributes,
-    };
-  }
-
-  // The panel, as a PNG.
-  async screenshot(): Promise<Buffer> {
-    const lines = await this.command('screenshot', {}, kScreenshotTimeoutMs);
-    const width = toNumber(lines[0].width);
-    const height = toNumber(lines[0].height);
-    if (width === undefined || height === undefined) {
-      throw new Error('screenshot: missing dimensions');
-    }
-    const rgb = Buffer.alloc(width * height * 3);
-    // Runs of one color: RGB565, then how many pixels less one.
-    let offset = 0;
-    for (const line of lines) {
-      if (line.runs === undefined) {
-        continue;
-      }
-      const runs = Buffer.from(line.runs, 'hex');
-      for (let i = 0; i + 2 < runs.length; i += 3) {
-        // Each channel widened to 8 bits by repeating its top bits.
-        const pixel = runs.readUInt16BE(i);
-        const r = pixel >> 11;
-        const g = (pixel >> 5) & 0x3f;
-        const b = pixel & 0x1f;
-        for (let n = runs[i + 2]; n >= 0 && offset < rgb.length; --n) {
-          rgb[offset++] = (r << 3) | (r >> 2);
-          rgb[offset++] = (g << 2) | (g >> 4);
-          rgb[offset++] = (b << 3) | (b >> 2);
-        }
-      }
-    }
-    if (offset !== rgb.length) {
-      throw new Error(
-        `screenshot: ${offset / 3} of ${width * height} pixels arrived`,
-      );
-    }
-    return encodePNG(width, height, rgb);
-  }
-
-  // Press, release or tap a key by name. A key the board has no room for
-  // is refused and not queued, so it is sent again until there is room.
-  async key(name: string, state?: string): Promise<void> {
-    const args: Record<string, string> =
-      state === undefined ? {name} : {name, state};
-    for (;;) {
-      try {
-        await this.command('key', args);
-        return;
-      } catch (e: unknown) {
-        if (!(e instanceof Error) || !e.message.endsWith('queue_full')) {
-          throw e;
-        }
-        await delay(kKeyRetryMs);
-      }
-    }
-  }
-
-  // Type text, as the keys that type it.
-  async type(text: string): Promise<void> {
-    for (const character of text) {
-      const name = kTextKeyNames[character] ?? character;
-      if (this.kind === 'tdeck') {
-        if (name === character && (character < ' ' || character > '~')) {
-          throw new Error(`cannot type ${formatValue(character)}`);
-        }
-        await this.key(name);
-        continue;
-      }
-      const shifted =
-        (character >= 'A' && character <= 'Z') ||
-        kShiftedSymbols.includes(character);
-      if (name === character && (character < ' ' || character > '~')) {
-        throw new Error(`cannot type ${formatValue(character)}`);
-      }
-      if (shifted) {
-        await this.key('shift', 'press');
-      }
-      await this.key(name);
-      if (shifted) {
-        await this.key('shift', 'release');
-      }
-    }
-  }
-
-  close(): void {
-    this.connection.close();
-  }
-}
-
 function printScreen({header, text, attributes}: ScreenData): void {
   const cursor =
     header.cursor_row !== undefined
@@ -396,7 +153,8 @@ async function runStep(
       if (rest.length !== 1) {
         throw new Error('screenshot needs a file to write the PNG to');
       }
-      await fs.writeFile(rest[0], await board.screenshot());
+      const shot = await board.screenshot();
+      await fs.writeFile(rest[0], encodePNG(shot.width, shot.height, shot.rgb));
       return true;
     }
     case 'type':
@@ -468,7 +226,7 @@ async function chooseBoardKind(flag: string | undefined): Promise<BoardKind> {
   if (tdecks.length === 0) {
     return 'picocalc';
   }
-  const picos = await listBoards({includeBootsel: true});
+  const picos = await pico.listBoards({includeBootsel: true});
   if (picos.length > 0) {
     throw new Error(
       'Both a PicoCalc and a T-Deck are attached; choose with --board.',
@@ -509,18 +267,26 @@ async function main(): Promise<number> {
       values.serial || process.env[esp32.kSerialEnv] || null,
     );
   } else {
-    const serial = resolveSerial(values.serial);
-    const picoPort = await waitForPort({serial});
+    const serial = pico.resolveSerial(values.serial);
+    const picoPort = await pico.waitForPort({serial});
     if (picoPort === null) {
       const boards =
         serial !== null
-          ? populateBootselSerials(await listBoards({includeBootsel: true}))
+          ? pico.populateBootselSerials(
+              await pico.listBoards({includeBootsel: true}),
+            )
           : [];
-      throw new Error(formatNoPortError(serial, boards));
+      throw new Error(pico.formatNoPortError(serial, boards));
     }
     port = picoPort;
   }
-  const board = new Board(port, values.quiet, kind);
+  const board = new Board(port, kind, {
+    onLog: values.quiet
+      ? undefined
+      : (line) => {
+          process.stderr.write(line + '\n');
+        },
+  });
   try {
     if (positionals[0] !== 'run') {
       const [verb, ...rest] = positionals;

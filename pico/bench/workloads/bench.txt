@@ -1,6 +1,6 @@
 # Seven DOS commands, from the BENCH VM's A> prompt on the PicoCalc. See
 # pico/bench/AGENTS.md, "PicoCalc workloads". From the repository root:
-# pico/picocalc/debug.ts run pico/bench/workloads/bench.txt --timeout 600
+# tools/debug.ts run pico/bench/workloads/bench.txt --timeout 600
 type C:\r
 type A:CHKDSK C:\r
 wait bytes available on disk[\s\S]*^C> *$

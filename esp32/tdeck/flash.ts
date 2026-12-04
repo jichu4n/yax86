@@ -5,7 +5,7 @@
 //   ./esp32/tdeck/flash.ts [--serial MAC] [BUILD_DIR]
 //
 // BUILD_DIR defaults to build-esp32/tdeck, where build.sh builds. Then drive
-// it with pico/picocalc/debug.ts.
+// it with tools/debug.ts.
 
 import path from 'node:path';
 import {parseArgs} from 'node:util';
