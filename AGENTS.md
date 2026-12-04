@@ -303,9 +303,9 @@ name it defines is taken from the host. All of them are in a `Y` namespace:
 
 ### Placement and inlining marks
 
-- **The visibility macro comes first, then `Y_HOT`, `Y_NOINLINE` or
-  `Y_ALWAYS_INLINE`, then the return type**: `Y_MODULE_PRIVATE Y_HOT
-  YCPUInstructionResult YCPUExecuteSub(...)`. Every definition has a
+- **The visibility macro comes first, then `Y_HOT`, `Y_NOINLINE`,
+  `Y_ALWAYS_INLINE` or `Y_NOIPA`, then the return type**: `Y_MODULE_PRIVATE
+  Y_HOT YCPUInstructionResult YCPUExecuteSub(...)`. Every definition has a
   visibility macro and few have a mark, so this keeps the interface question
   in the same place on every line and makes `^Y_PUBLIC` an exact count. An
   attribute behind `static` still takes effect; check placement with

@@ -62,6 +62,18 @@ YCPUReadMemoryOperandByte(YCPUState* cpu, const YCPUOperandAddress* address);
 Y_MODULE_PRIVATE YCPUOperandValue
 YCPUReadMemoryOperandWord(YCPUState* cpu, const YCPUOperandAddress* address);
 
+// Read a word at a resolved memory address, charging 2 bus cycles.
+Y_MODULE_PRIVATE uint16_t
+YCPUReadMemoryAddressWord(YCPUState* cpu, YCPUMemoryAddress address);
+
+// Resolve the ModR/M effective address and read a byte, charging 1 bus cycle.
+Y_MODULE_PRIVATE uint8_t
+YCPUReadEffectiveMemoryByte(YCPUState* cpu, const YCPUInstruction* instruction);
+
+// Resolve the ModR/M effective address and read a word, charging 2 bus cycles.
+Y_MODULE_PRIVATE uint16_t
+YCPUReadEffectiveMemoryWord(YCPUState* cpu, const YCPUInstruction* instruction);
+
 // Read a byte from a register as a YCPUOperandValue.
 Y_MODULE_PRIVATE YCPUOperandValue
 YCPUReadRegisterOperandByte(YCPUState* cpu, const YCPUOperandAddress* address);
@@ -81,6 +93,18 @@ Y_MODULE_PRIVATE void YCPUWriteMemoryOperandByte(
 // Write a word to memory.
 Y_MODULE_PRIVATE void YCPUWriteMemoryOperandWord(
     YCPUState* cpu, const YCPUOperandAddress* address, YCPUOperandValue value);
+
+// Write a word at a resolved memory address, charging 2 bus cycles.
+Y_MODULE_PRIVATE void YCPUWriteMemoryAddressWord(
+    YCPUState* cpu, YCPUMemoryAddress address, uint16_t value);
+
+// Resolve the ModR/M effective address and write a byte, charging 1 bus cycle.
+Y_MODULE_PRIVATE void YCPUWriteEffectiveMemoryByte(
+    YCPUState* cpu, const YCPUInstruction* instruction, uint8_t value);
+
+// Resolve the ModR/M effective address and write a word, charging 2 bus cycles.
+Y_MODULE_PRIVATE void YCPUWriteEffectiveMemoryWord(
+    YCPUState* cpu, const YCPUInstruction* instruction, uint16_t value);
 
 // Write a byte to a register.
 Y_MODULE_PRIVATE void YCPUWriteRegisterOperandByte(

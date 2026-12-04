@@ -66,6 +66,16 @@ extern "C" {
 #define Y_NOINLINE
 #endif  // defined(__GNUC__) || defined(__clang__)
 
+// Macro to keep a function out of line and preserve its pointer parameters
+// verbatim across GCC's interprocedural passes (notably IPA-SRA, which can
+// otherwise split a pointer-to-struct argument into 5+ scalar arguments and
+// force stack-frame spills in every caller on ARM).
+#if defined(__GNUC__) && !defined(__clang__)
+#define Y_NOIPA __attribute__((noipa))
+#else
+#define Y_NOIPA Y_NOINLINE
+#endif  // defined(__GNUC__) && !defined(__clang__)
+
 // Macro to keep a function inlined.
 //
 // Like Y_NOINLINE, only worth reaching for against a measurement. The case
@@ -3262,6 +3272,56 @@ typedef enum YCPUInstructionForm {
   Y_CPU_FORM_LOOP,
   // 0xEB: JMP rel8
   Y_CPU_FORM_JMP_REL8,
+  // 0xA1: MOV AX, moffs16
+  Y_CPU_FORM_MOV_AX_MOFFS,
+  // 0x8B mod!=3: MOV r16, m16
+  Y_CPU_FORM_MOV_R16_M16,
+  // 0x89 mod!=3: MOV m16, r16
+  Y_CPU_FORM_MOV_M16_R16,
+  // 0x8A mod!=3: MOV r8, m8
+  Y_CPU_FORM_MOV_R8_M8,
+  // 0x88 mod!=3: MOV m8, r8
+  Y_CPU_FORM_MOV_M8_R8,
+  // 0x8E mod!=3: MOV Sreg, m16
+  Y_CPU_FORM_MOV_SREG_M16,
+  // 0xC7 mod!=3: MOV m16, imm16
+  Y_CPU_FORM_MOV_M16_IMM16,
+  // 0xC6 mod!=3: MOV m8, imm8
+  Y_CPU_FORM_MOV_M8_IMM8,
+  // 0xC4, 0xC5 mod!=3: LES / LDS r16, m32
+  Y_CPU_FORM_LOAD_SEGMENT_PTR,
+  // 0x8D mod!=3: LEA r16, m
+  Y_CPU_FORM_LEA,
+  // 0x06, 0x0E, 0x16, 0x1E: PUSH Sreg
+  Y_CPU_FORM_PUSH_SREG,
+  // 0x07, 0x0F, 0x17, 0x1F: POP Sreg
+  Y_CPU_FORM_POP_SREG,
+  // 0xFF mod!=3 reg=6,7: PUSH m16
+  Y_CPU_FORM_PUSH_M16,
+  // 0xC9, 0xCB: RETF
+  Y_CPU_FORM_RETF,
+  // 0x2B mod!=3: SUB r16, m16
+  Y_CPU_FORM_SUB_R16_M16,
+  // 0x03 mod!=3: ADD r16, m16
+  Y_CPU_FORM_ADD_R16_M16,
+  // 0x3B mod!=3: CMP r16, m16
+  Y_CPU_FORM_CMP_R16_M16,
+  // 0x39 mod!=3: CMP m16, r16
+  Y_CPU_FORM_CMP_M16_R16,
+  // 0x3A mod!=3: CMP r8, m8
+  Y_CPU_FORM_CMP_R8_M8,
+  // 0x38 mod!=3: CMP m8, r8
+  Y_CPU_FORM_CMP_M8_R8,
+  // 0x83 mod!=3 reg=7: CMP m16, simm8
+  Y_CPU_FORM_CMP_M16_SIMM8,
+  // 0x80, 0x82 mod!=3 reg=7: CMP m8, imm8
+  Y_CPU_FORM_CMP_M8_IMM8,
+  // 0xFF mod!=3 reg=0: INC m16
+  Y_CPU_FORM_INC_M16,
+  // 0xAD (no REP): LODSW
+  Y_CPU_FORM_LODSW,
+  // 0xAB (no REP): STOSW
+  Y_CPU_FORM_STOSW,
   Y_CPU_NUM_FORMS,
 } YCPUInstructionForm;
 
@@ -3418,6 +3478,18 @@ YCPUReadMemoryOperandByte(YCPUState* cpu, const YCPUOperandAddress* address);
 Y_MODULE_PRIVATE YCPUOperandValue
 YCPUReadMemoryOperandWord(YCPUState* cpu, const YCPUOperandAddress* address);
 
+// Read a word at a resolved memory address, charging 2 bus cycles.
+Y_MODULE_PRIVATE uint16_t
+YCPUReadMemoryAddressWord(YCPUState* cpu, YCPUMemoryAddress address);
+
+// Resolve the ModR/M effective address and read a byte, charging 1 bus cycle.
+Y_MODULE_PRIVATE uint8_t
+YCPUReadEffectiveMemoryByte(YCPUState* cpu, const YCPUInstruction* instruction);
+
+// Resolve the ModR/M effective address and read a word, charging 2 bus cycles.
+Y_MODULE_PRIVATE uint16_t
+YCPUReadEffectiveMemoryWord(YCPUState* cpu, const YCPUInstruction* instruction);
+
 // Read a byte from a register as a YCPUOperandValue.
 Y_MODULE_PRIVATE YCPUOperandValue
 YCPUReadRegisterOperandByte(YCPUState* cpu, const YCPUOperandAddress* address);
@@ -3437,6 +3509,18 @@ Y_MODULE_PRIVATE void YCPUWriteMemoryOperandByte(
 // Write a word to memory.
 Y_MODULE_PRIVATE void YCPUWriteMemoryOperandWord(
     YCPUState* cpu, const YCPUOperandAddress* address, YCPUOperandValue value);
+
+// Write a word at a resolved memory address, charging 2 bus cycles.
+Y_MODULE_PRIVATE void YCPUWriteMemoryAddressWord(
+    YCPUState* cpu, YCPUMemoryAddress address, uint16_t value);
+
+// Resolve the ModR/M effective address and write a byte, charging 1 bus cycle.
+Y_MODULE_PRIVATE void YCPUWriteEffectiveMemoryByte(
+    YCPUState* cpu, const YCPUInstruction* instruction, uint8_t value);
+
+// Resolve the ModR/M effective address and write a word, charging 2 bus cycles.
+Y_MODULE_PRIVATE void YCPUWriteEffectiveMemoryWord(
+    YCPUState* cpu, const YCPUInstruction* instruction, uint16_t value);
 
 // Write a byte to a register.
 Y_MODULE_PRIVATE void YCPUWriteRegisterOperandByte(
@@ -3743,18 +3827,13 @@ YCPUReadMemoryByteCallback(YCPUState* cpu, uint32_t raw_address) {
              : 0xFF;
 }
 
-// Read a byte at an address the direct data window does not cover: from its
-// frame if the address is paged and its page is resident, and otherwise from
-// the host, which brings a paged-out page in.
-//
-// Split out of YCPUReadRawMemoryByte() with Y_NOINLINE so every inlined access
-// site stays small (keeping YCPUReadRegisterOrMemoryOperand() and its callers
-// within GCC's inlining budget in SRAM). The frame offset uses
-// ((frame - page) << page_shift) + offset = (frame << page_shift) +
-// (offset & page_mask), avoiding a page_mask calculation and redundant NULL
-// check on Cortex-M0+.
-Y_FILE_PRIVATE Y_HOT Y_NOINLINE uint8_t
-YCPUReadMemoryByteOutsideDirectWindow(YCPUState* cpu, uint32_t raw_address) {
+// Shared resident-frame lookup for a byte outside the direct data window:
+// reads from its frame if paged and resident, otherwise falls back to the host.
+// The frame offset uses ((frame - page) << page_shift) + offset =
+// (frame << page_shift) + (offset & page_mask), avoiding a page_mask
+// calculation and redundant NULL check on Cortex-M0+.
+Y_FILE_PRIVATE Y_ALWAYS_INLINE uint8_t
+YCPUReadPagedMemoryByte(YCPUState* cpu, uint32_t raw_address) {
   const YCPUPagedDataWindow* window = &cpu->paged_data_window;
   const uint32_t offset = raw_address - window->start;
   if (offset >= window->size) {
@@ -3768,6 +3847,15 @@ YCPUReadMemoryByteOutsideDirectWindow(YCPUState* cpu, uint32_t raw_address) {
   }
   const uint32_t frame = entry & Y_CPU_PAGED_DATA_FRAME_MASK;
   return window->frames[((frame - page) << page_shift) + offset];
+}
+
+// Read a byte at an address the direct data window does not cover.
+// Split out of YCPUReadRawMemoryByte() with Y_NOINLINE so every inlined access
+// site stays small (keeping YCPUReadRegisterOrMemoryOperand() and its callers
+// within GCC's inlining budget in SRAM).
+Y_FILE_PRIVATE Y_HOT Y_NOINLINE uint8_t
+YCPUReadMemoryByteOutsideDirectWindow(YCPUState* cpu, uint32_t raw_address) {
+  return YCPUReadPagedMemoryByte(cpu, raw_address);
 }
 
 // Read a byte from memory as a uint8_t.
@@ -3791,10 +3879,10 @@ YCPUReadMemoryWordFallback(YCPUState* cpu, uint32_t raw_address) {
   return (uint16_t)((((uint16_t)high_byte_value) << 8) | low_byte_value);
 }
 
-// Read a word at an address the direct data window does not cover in one
-// lookup when both bytes lie in the same resident page.
-Y_FILE_PRIVATE Y_HOT Y_NOINLINE uint16_t
-YCPUReadMemoryWordOutsideDirectWindow(YCPUState* cpu, uint32_t raw_address) {
+// Shared resident-frame lookup for a word outside the direct data window:
+// reads both bytes in one lookup when they lie in the same resident page.
+Y_FILE_PRIVATE Y_ALWAYS_INLINE uint16_t
+YCPUReadPagedMemoryWord(YCPUState* cpu, uint32_t raw_address) {
   const YCPUPagedDataWindow* window = &cpu->paged_data_window;
   const uint32_t offset = raw_address - window->start;
   if (offset >= window->size) {
@@ -3812,6 +3900,13 @@ YCPUReadMemoryWordOutsideDirectWindow(YCPUState* cpu, uint32_t raw_address) {
   const uint32_t frame = entry & Y_CPU_PAGED_DATA_FRAME_MASK;
   const uint8_t* ptr = &window->frames[((frame - page) << page_shift) + offset];
   return (uint16_t)((((uint16_t)ptr[1]) << 8) | ptr[0]);
+}
+
+// Read a word at an address the direct data window does not cover in one
+// lookup when both bytes lie in the same resident page.
+Y_FILE_PRIVATE Y_HOT Y_NOINLINE uint16_t
+YCPUReadMemoryWordOutsideDirectWindow(YCPUState* cpu, uint32_t raw_address) {
+  return YCPUReadPagedMemoryWord(cpu, raw_address);
 }
 
 // Read a word from memory as a uint16_t.
@@ -3858,6 +3953,43 @@ YCPUReadMemoryOperandWord(YCPUState* cpu, const YCPUOperandAddress* address) {
   }
   return YCPUReadRawMemoryWord(
       cpu, YCPUToRawAddress(cpu, segment, addr_offset));
+}
+
+// Read a byte at a resolved memory address, charging 1 bus cycle. Checks both
+// the direct data window and resident paged frames inline so memory forms do
+// not take a second call hop on paged hosts.
+Y_FILE_PRIVATE Y_ALWAYS_INLINE uint8_t
+YCPUReadMemoryAddressByteInline(YCPUState* cpu, YCPUMemoryAddress address) {
+  YCPUAddBusCycles(cpu, 1);
+  const uint32_t raw_address =
+      YCPUToRawAddress(cpu, address.segment_register_index, address.offset);
+  if (raw_address < cpu->direct_data_window.end) {
+    return cpu->direct_data_window.data[raw_address];
+  }
+  return YCPUReadPagedMemoryByte(cpu, raw_address);
+}
+
+// Read a word at a resolved memory address, charging 2 bus cycles.
+Y_FILE_PRIVATE Y_ALWAYS_INLINE uint16_t
+YCPUReadMemoryAddressWordInline(YCPUState* cpu, YCPUMemoryAddress address) {
+  YCPUAddBusCycles(cpu, 2);
+  if (((uint32_t)address.offset + 1) >> 16) {
+    return YCPUReadMemoryOperandWordWrapped(
+        cpu, address.segment_register_index);
+  }
+  const uint32_t raw_address =
+      YCPUToRawAddress(cpu, address.segment_register_index, address.offset);
+  if (raw_address + 1 < cpu->direct_data_window.end) {
+    const uint8_t* ptr = &cpu->direct_data_window.data[raw_address];
+    return (uint16_t)((((uint16_t)ptr[1]) << 8) | ptr[0]);
+  }
+  return YCPUReadPagedMemoryWord(cpu, raw_address);
+}
+
+// Read a word at a resolved memory address, charging 2 bus cycles.
+Y_MODULE_PRIVATE Y_HOT Y_NOINLINE uint16_t
+YCPUReadMemoryAddressWord(YCPUState* cpu, YCPUMemoryAddress address) {
+  return YCPUReadMemoryAddressWordInline(cpu, address);
 }
 
 // Read a memory operand of the given width to a YCPUOperandValue.
@@ -3910,13 +4042,10 @@ Y_FILE_PRIVATE Y_NOINLINE void YCPUWriteMemoryByteCallback(
   }
 }
 
-// Write a byte at an address the direct data window does not cover: into its
-// frame if the address is paged and its page is resident and dirty, and
-// otherwise through the host, which brings the page in and marks it dirty.
-//
-// Split out of YCPUWriteRawMemoryByte() with Y_NOINLINE for the same reason as
-// YCPUReadMemoryByteOutsideDirectWindow().
-Y_FILE_PRIVATE Y_HOT Y_NOINLINE void YCPUWriteMemoryByteOutsideDirectWindow(
+// Shared resident-frame write for a byte outside the direct data window:
+// writes into its frame if paged, resident and dirty, otherwise falls back to
+// the host, which brings the page in and marks it dirty.
+Y_FILE_PRIVATE Y_ALWAYS_INLINE void YCPUWritePagedMemoryByte(
     YCPUState* cpu, uint32_t address, uint8_t value) {
   const YCPUPagedDataWindow* window = &cpu->paged_data_window;
   const uint32_t offset = address - window->start;
@@ -3934,6 +4063,14 @@ Y_FILE_PRIVATE Y_HOT Y_NOINLINE void YCPUWriteMemoryByteOutsideDirectWindow(
   }
   const uint32_t frame = entry & Y_CPU_PAGED_DATA_FRAME_MASK;
   window->frames[((frame - page) << page_shift) + offset] = value;
+}
+
+// Write a byte at an address the direct data window does not cover.
+// Split out of YCPUWriteRawMemoryByte() with Y_NOINLINE for the same reason as
+// YCPUReadMemoryByteOutsideDirectWindow().
+Y_FILE_PRIVATE Y_HOT Y_NOINLINE void YCPUWriteMemoryByteOutsideDirectWindow(
+    YCPUState* cpu, uint32_t address, uint8_t value) {
+  YCPUWritePagedMemoryByte(cpu, address, value);
 }
 
 // Slow path for a single-byte write to a code page holding cached decodes.
@@ -4021,9 +4158,10 @@ Y_FILE_PRIVATE Y_NOINLINE void YCPUWriteMemoryWordFallback(
       (uint8_t)(value >> 8));
 }
 
-// Write a word at an address the direct data window does not cover in one
-// lookup when both bytes lie in the same resident dirty page.
-Y_FILE_PRIVATE Y_HOT Y_NOINLINE void YCPUWriteMemoryWordOutsideDirectWindow(
+// Shared resident-frame write for a word outside the direct data window:
+// writes both bytes in one lookup when they lie in the same resident dirty
+// page.
+Y_FILE_PRIVATE Y_ALWAYS_INLINE void YCPUWritePagedMemoryWord(
     YCPUState* cpu, uint32_t raw_address, uint16_t value) {
   const YCPUPagedDataWindow* window = &cpu->paged_data_window;
   const uint32_t offset = raw_address - window->start;
@@ -4048,6 +4186,13 @@ Y_FILE_PRIVATE Y_HOT Y_NOINLINE void YCPUWriteMemoryWordOutsideDirectWindow(
   ptr[0] = (uint8_t)value;
   ptr[1] = (uint8_t)(value >> 8);
   YCPUNotifyMemoryWriteWord(cpu, raw_address);
+}
+
+// Write a word at an address the direct data window does not cover in one
+// lookup when both bytes lie in the same resident dirty page.
+Y_FILE_PRIVATE Y_HOT Y_NOINLINE void YCPUWriteMemoryWordOutsideDirectWindow(
+    YCPUState* cpu, uint32_t raw_address, uint16_t value) {
+  YCPUWritePagedMemoryWord(cpu, raw_address, value);
 }
 
 // Slow path for a word write whose 16-bit offset wraps from 0xFFFF to 0x0000
@@ -4081,6 +4226,51 @@ Y_MODULE_PRIVATE Y_HOT void YCPUWriteMemoryOperandWord(
     return;
   }
   YCPUWriteMemoryWordOutsideDirectWindow(cpu, raw_address, value);
+}
+
+// Write a byte at a resolved memory address, charging 1 bus cycle.
+Y_FILE_PRIVATE Y_ALWAYS_INLINE void YCPUWriteMemoryAddressByteInline(
+    YCPUState* cpu, YCPUMemoryAddress address, uint8_t value) {
+  YCPUAddBusCycles(cpu, 1);
+  const uint32_t raw_address =
+      YCPUToRawAddress(cpu, address.segment_register_index, address.offset);
+  const uint32_t code_page =
+      (raw_address >> Y_CPU_CODE_PAGE_SHIFT) & (Y_CPU_NUM_CODE_PAGES - 1);
+  if (cpu->code_page_generation[code_page] != 0) {
+    YCPUNotifyMemoryWriteByteSlow(cpu, code_page);
+  }
+  if (raw_address < cpu->direct_data_window.end) {
+    cpu->direct_data_window.data[raw_address] = value;
+    return;
+  }
+  YCPUWritePagedMemoryByte(cpu, raw_address, value);
+}
+
+// Write a word at a resolved memory address, charging 2 bus cycles.
+Y_FILE_PRIVATE Y_ALWAYS_INLINE void YCPUWriteMemoryAddressWordInline(
+    YCPUState* cpu, YCPUMemoryAddress address, uint16_t value) {
+  YCPUAddBusCycles(cpu, 2);
+  if (((uint32_t)address.offset + 1) >> 16) {
+    YCPUWriteMemoryOperandWordWrapped(
+        cpu, address.segment_register_index, value);
+    return;
+  }
+  const uint32_t raw_address =
+      YCPUToRawAddress(cpu, address.segment_register_index, address.offset);
+  if (raw_address + 1 < cpu->direct_data_window.end) {
+    uint8_t* ptr = &cpu->direct_data_window.data[raw_address];
+    ptr[0] = (uint8_t)value;
+    ptr[1] = (uint8_t)(value >> 8);
+    YCPUNotifyMemoryWriteWord(cpu, raw_address);
+    return;
+  }
+  YCPUWritePagedMemoryWord(cpu, raw_address, value);
+}
+
+// Write a word at a resolved memory address, charging 2 bus cycles.
+Y_MODULE_PRIVATE Y_HOT Y_NOINLINE void YCPUWriteMemoryAddressWord(
+    YCPUState* cpu, YCPUMemoryAddress address, uint16_t value) {
+  YCPUWriteMemoryAddressWordInline(cpu, address, value);
 }
 
 // Write a memory operand of the given width.
@@ -4205,7 +4395,8 @@ Y_MODULE_PRIVATE void YCPUApplySegmentOverride(
 }
 
 // Compute the memory address for an instruction.
-Y_MODULE_PRIVATE Y_HOT YCPUMemoryAddress YCPUGetMemoryOperandAddress(
+Y_FILE_PRIVATE Y_ALWAYS_INLINE YCPUMemoryAddress
+YCPUComputeMemoryOperandAddress(
     YCPUState* cpu, const YCPUInstruction* instruction) {
   YCPUMemoryAddress address;
   uint8_t mod = instruction->mod_rm.mod;
@@ -4265,6 +4456,35 @@ Y_MODULE_PRIVATE Y_HOT YCPUMemoryAddress YCPUGetMemoryOperandAddress(
   address.offset = (uint16_t)(address.offset + instruction->displacement);
 
   return address;
+}
+
+Y_MODULE_PRIVATE Y_HOT Y_NOIPA YCPUMemoryAddress YCPUGetMemoryOperandAddress(
+    YCPUState* cpu, const YCPUInstruction* instruction) {
+  return YCPUComputeMemoryOperandAddress(cpu, instruction);
+}
+
+Y_MODULE_PRIVATE Y_HOT Y_NOIPA uint8_t YCPUReadEffectiveMemoryByte(
+    YCPUState* cpu, const YCPUInstruction* instruction) {
+  return YCPUReadMemoryAddressByteInline(
+      cpu, YCPUComputeMemoryOperandAddress(cpu, instruction));
+}
+
+Y_MODULE_PRIVATE Y_HOT Y_NOIPA uint16_t YCPUReadEffectiveMemoryWord(
+    YCPUState* cpu, const YCPUInstruction* instruction) {
+  return YCPUReadMemoryAddressWordInline(
+      cpu, YCPUComputeMemoryOperandAddress(cpu, instruction));
+}
+
+Y_MODULE_PRIVATE Y_HOT Y_NOIPA void YCPUWriteEffectiveMemoryByte(
+    YCPUState* cpu, const YCPUInstruction* instruction, uint8_t value) {
+  YCPUWriteMemoryAddressByteInline(
+      cpu, YCPUComputeMemoryOperandAddress(cpu, instruction), value);
+}
+
+Y_MODULE_PRIVATE Y_HOT Y_NOIPA void YCPUWriteEffectiveMemoryWord(
+    YCPUState* cpu, const YCPUInstruction* instruction, uint16_t value) {
+  YCPUWriteMemoryAddressWordInline(
+      cpu, YCPUComputeMemoryOperandAddress(cpu, instruction), value);
 }
 
 // Get a register or memory operand address based on the ModR/M byte and
@@ -10021,8 +10241,11 @@ Y_FILE_PRIVATE uint8_t YCPUGetImmediateSize(
   }
 }
 
-// Selects the specialised execution form for a decoded instruction.
-Y_FILE_PRIVATE uint8_t
+// Selects the specialised execution form for a decoded instruction. Kept out
+// of line in flash so growing the form table does not inflate
+// YCPUDecodeInstructionFromFetchState() in SRAM (classification runs only once
+// per decoded instruction on cache miss).
+Y_FILE_PRIVATE Y_NOINLINE uint8_t
 YCPUClassifyInstructionForm(const YCPUInstruction* instruction) {
   const uint8_t opcode = instruction->opcode;
   if ((opcode & 0xF0u) == 0x70u || (opcode & 0xF0u) == 0x60u) {
@@ -10039,15 +10262,43 @@ YCPUClassifyInstructionForm(const YCPUInstruction* instruction) {
     return (uint8_t)Y_CPU_FORM_MOV_R16_IMM16;
   }
   switch (opcode) {
-    case 0x8B:
-      return instruction->mod_rm.mod == 3 ? (uint8_t)Y_CPU_FORM_MOV_R16_R16
+    case 0x03:
+      return instruction->mod_rm.mod != 3 ? (uint8_t)Y_CPU_FORM_ADD_R16_M16
                                           : (uint8_t)Y_CPU_FORM_GENERIC;
-    case 0x89:
-      return instruction->mod_rm.mod == 3 ? (uint8_t)Y_CPU_FORM_MOV_RM16_R16
+    case 0x06:
+    case 0x0E:
+    case 0x16:
+    case 0x1E:
+      return (uint8_t)Y_CPU_FORM_PUSH_SREG;
+    case 0x07:
+    case 0x0F:
+    case 0x17:
+    case 0x1F:
+      return (uint8_t)Y_CPU_FORM_POP_SREG;
+    case 0x2B:
+      return instruction->mod_rm.mod != 3 ? (uint8_t)Y_CPU_FORM_SUB_R16_M16
                                           : (uint8_t)Y_CPU_FORM_GENERIC;
+    case 0x38:
+      return instruction->mod_rm.mod != 3 ? (uint8_t)Y_CPU_FORM_CMP_M8_R8
+                                          : (uint8_t)Y_CPU_FORM_GENERIC;
+    case 0x39:
+      return instruction->mod_rm.mod != 3 ? (uint8_t)Y_CPU_FORM_CMP_M16_R16
+                                          : (uint8_t)Y_CPU_FORM_GENERIC;
+    case 0x3A:
+      return instruction->mod_rm.mod != 3 ? (uint8_t)Y_CPU_FORM_CMP_R8_M8
+                                          : (uint8_t)Y_CPU_FORM_GENERIC;
+    case 0x3B:
+      return instruction->mod_rm.mod != 3 ? (uint8_t)Y_CPU_FORM_CMP_R16_M16
+                                          : (uint8_t)Y_CPU_FORM_GENERIC;
+    case 0x80:
+    case 0x82:
+      return instruction->mod_rm.mod != 3 && instruction->mod_rm.reg == 7
+                 ? (uint8_t)Y_CPU_FORM_CMP_M8_IMM8
+                 : (uint8_t)Y_CPU_FORM_GENERIC;
     case 0x83:
       if (instruction->mod_rm.mod != 3) {
-        return (uint8_t)Y_CPU_FORM_GENERIC;
+        return instruction->mod_rm.reg == 7 ? (uint8_t)Y_CPU_FORM_CMP_M16_SIMM8
+                                            : (uint8_t)Y_CPU_FORM_GENERIC;
       }
       switch (instruction->mod_rm.reg) {
         case 0:
@@ -10062,15 +10313,68 @@ YCPUClassifyInstructionForm(const YCPUInstruction* instruction) {
     case 0x84:
       return instruction->mod_rm.mod == 3 ? (uint8_t)Y_CPU_FORM_TEST_R8_R8
                                           : (uint8_t)Y_CPU_FORM_GENERIC;
-    case 0xE8:
-      return (uint8_t)Y_CPU_FORM_CALL_REL16;
+    case 0x88:
+      return instruction->mod_rm.mod != 3 ? (uint8_t)Y_CPU_FORM_MOV_M8_R8
+                                          : (uint8_t)Y_CPU_FORM_GENERIC;
+    case 0x89:
+      return instruction->mod_rm.mod == 3 ? (uint8_t)Y_CPU_FORM_MOV_RM16_R16
+                                          : (uint8_t)Y_CPU_FORM_MOV_M16_R16;
+    case 0x8A:
+      return instruction->mod_rm.mod != 3 ? (uint8_t)Y_CPU_FORM_MOV_R8_M8
+                                          : (uint8_t)Y_CPU_FORM_GENERIC;
+    case 0x8B:
+      return instruction->mod_rm.mod == 3 ? (uint8_t)Y_CPU_FORM_MOV_R16_R16
+                                          : (uint8_t)Y_CPU_FORM_MOV_R16_M16;
+    case 0x8D:
+      return instruction->mod_rm.mod != 3 ? (uint8_t)Y_CPU_FORM_LEA
+                                          : (uint8_t)Y_CPU_FORM_GENERIC;
+    case 0x8E:
+      return instruction->mod_rm.mod != 3 ? (uint8_t)Y_CPU_FORM_MOV_SREG_M16
+                                          : (uint8_t)Y_CPU_FORM_GENERIC;
+    case 0xA1:
+      return (uint8_t)Y_CPU_FORM_MOV_AX_MOFFS;
+    case 0xAB:
+      return (instruction->prefixes &
+              (uint8_t)Y_CPU_PREFIXES_REPETITION_MASK) == 0
+                 ? (uint8_t)Y_CPU_FORM_STOSW
+                 : (uint8_t)Y_CPU_FORM_GENERIC;
+    case 0xAD:
+      return (instruction->prefixes &
+              (uint8_t)Y_CPU_PREFIXES_REPETITION_MASK) == 0
+                 ? (uint8_t)Y_CPU_FORM_LODSW
+                 : (uint8_t)Y_CPU_FORM_GENERIC;
     case 0xC1:
     case 0xC3:
       return (uint8_t)Y_CPU_FORM_RET;
+    case 0xC4:
+    case 0xC5:
+      return instruction->mod_rm.mod != 3 ? (uint8_t)Y_CPU_FORM_LOAD_SEGMENT_PTR
+                                          : (uint8_t)Y_CPU_FORM_GENERIC;
+    case 0xC6:
+      return instruction->mod_rm.mod != 3 ? (uint8_t)Y_CPU_FORM_MOV_M8_IMM8
+                                          : (uint8_t)Y_CPU_FORM_GENERIC;
+    case 0xC7:
+      return instruction->mod_rm.mod != 3 ? (uint8_t)Y_CPU_FORM_MOV_M16_IMM16
+                                          : (uint8_t)Y_CPU_FORM_GENERIC;
+    case 0xC9:
+    case 0xCB:
+      return (uint8_t)Y_CPU_FORM_RETF;
     case 0xE2:
       return (uint8_t)Y_CPU_FORM_LOOP;
+    case 0xE8:
+      return (uint8_t)Y_CPU_FORM_CALL_REL16;
     case 0xEB:
       return (uint8_t)Y_CPU_FORM_JMP_REL8;
+    case 0xFF:
+      if (instruction->mod_rm.mod != 3) {
+        if (instruction->mod_rm.reg == 0) {
+          return (uint8_t)Y_CPU_FORM_INC_M16;
+        }
+        if (instruction->mod_rm.reg >= 6) {
+          return (uint8_t)Y_CPU_FORM_PUSH_M16;
+        }
+      }
+      return (uint8_t)Y_CPU_FORM_GENERIC;
     default:
       return (uint8_t)Y_CPU_FORM_GENERIC;
   }
@@ -10664,12 +10968,25 @@ YCPUFormCmpR16Simm8(YCPUState* cpu, YCPUInstruction* instruction) {
   return Y_CPU_STEP_CONTINUE;
 }
 
+Y_FILE_PRIVATE Y_ALWAYS_INLINE uint8_t
+YCPUFormReadRegisterByte(const YCPUState* cpu, uint8_t reg) {
+  return (uint8_t)(cpu->registers[reg & 3u] >> ((reg & 4u) << 1));
+}
+
+Y_FILE_PRIVATE Y_ALWAYS_INLINE void YCPUFormWriteRegisterByte(
+    YCPUState* cpu, uint8_t reg, uint8_t value) {
+  const uint8_t register_index = reg & 3u;
+  const uint8_t shift = (uint8_t)((reg & 4u) << 1);
+  cpu->registers[register_index] =
+      (uint16_t)((cpu->registers[register_index] &
+                  (uint16_t)(0xFFu << (8u - shift))) |
+                 ((uint16_t)value << shift));
+}
+
 Y_FILE_PRIVATE Y_HOT YCPUStepResult
 YCPUFormTestR8R8(YCPUState* cpu, YCPUInstruction* instruction) {
-  const uint8_t rm = instruction->mod_rm.rm;
-  const uint8_t reg = instruction->mod_rm.reg;
-  const uint32_t op1 = (uint8_t)(cpu->registers[rm & 3u] >> ((rm & 4u) << 1));
-  const uint32_t op2 = (uint8_t)(cpu->registers[reg & 3u] >> ((reg & 4u) << 1));
+  const uint32_t op1 = YCPUFormReadRegisterByte(cpu, instruction->mod_rm.rm);
+  const uint32_t op2 = YCPUFormReadRegisterByte(cpu, instruction->mod_rm.reg);
   YCPUSetFlagsAfterBoolean(cpu, Y_CPU_BYTE, op1 & op2);
   return Y_CPU_STEP_CONTINUE;
 }
@@ -10705,6 +11022,227 @@ YCPUFormJmpRel8(YCPUState* cpu, YCPUInstruction* instruction) {
   return Y_CPU_STEP_CONTINUE;
 }
 
+Y_FILE_PRIVATE Y_HOT YCPUStepResult
+YCPUFormMovAxMoffs(YCPUState* cpu, YCPUInstruction* instruction) {
+  YCPUMemoryAddress address;
+  address.segment_register_index = Y_CPU_DS;
+  YCPUApplySegmentOverride(instruction, &address.segment_register_index);
+  address.offset = instruction->immediate;
+  cpu->registers[Y_CPU_AX] = YCPUReadMemoryAddressWord(cpu, address);
+  return Y_CPU_STEP_CONTINUE;
+}
+
+Y_FILE_PRIVATE Y_HOT YCPUStepResult
+YCPUFormMovR16M16(YCPUState* cpu, YCPUInstruction* instruction) {
+  cpu->registers[instruction->mod_rm.reg] =
+      YCPUReadEffectiveMemoryWord(cpu, instruction);
+  return Y_CPU_STEP_CONTINUE;
+}
+
+Y_FILE_PRIVATE Y_HOT YCPUStepResult
+YCPUFormMovM16R16(YCPUState* cpu, YCPUInstruction* instruction) {
+  YCPUWriteEffectiveMemoryWord(
+      cpu, instruction, cpu->registers[instruction->mod_rm.reg]);
+  return Y_CPU_STEP_CONTINUE;
+}
+
+Y_FILE_PRIVATE Y_HOT YCPUStepResult
+YCPUFormMovR8M8(YCPUState* cpu, YCPUInstruction* instruction) {
+  const uint8_t value = YCPUReadEffectiveMemoryByte(cpu, instruction);
+  YCPUFormWriteRegisterByte(cpu, instruction->mod_rm.reg, value);
+  return Y_CPU_STEP_CONTINUE;
+}
+
+Y_FILE_PRIVATE Y_HOT YCPUStepResult
+YCPUFormMovM8R8(YCPUState* cpu, YCPUInstruction* instruction) {
+  YCPUWriteEffectiveMemoryByte(
+      cpu, instruction, YCPUFormReadRegisterByte(cpu, instruction->mod_rm.reg));
+  return Y_CPU_STEP_CONTINUE;
+}
+
+Y_FILE_PRIVATE Y_HOT YCPUStepResult
+YCPUFormMovSregM16(YCPUState* cpu, YCPUInstruction* instruction) {
+  cpu->registers[Y_CPU_ES + (instruction->mod_rm.reg & 3u)] =
+      YCPUReadEffectiveMemoryWord(cpu, instruction);
+  return Y_CPU_STEP_CONTINUE;
+}
+
+Y_FILE_PRIVATE Y_HOT YCPUStepResult
+YCPUFormMovM16Imm16(YCPUState* cpu, YCPUInstruction* instruction) {
+  YCPUWriteEffectiveMemoryWord(cpu, instruction, instruction->immediate);
+  return Y_CPU_STEP_CONTINUE;
+}
+
+Y_FILE_PRIVATE Y_HOT YCPUStepResult
+YCPUFormMovM8Imm8(YCPUState* cpu, YCPUInstruction* instruction) {
+  YCPUWriteEffectiveMemoryByte(
+      cpu, instruction, (uint8_t)instruction->immediate);
+  return Y_CPU_STEP_CONTINUE;
+}
+
+Y_FILE_PRIVATE Y_HOT YCPUStepResult
+YCPUFormLoadSegmentPtr(YCPUState* cpu, YCPUInstruction* instruction) {
+  YCPUMemoryAddress address = YCPUGetMemoryOperandAddress(cpu, instruction);
+  const uint16_t offset_value = YCPUReadMemoryAddressWord(cpu, address);
+  address.offset = (uint16_t)(address.offset + 2u);
+  const uint16_t segment_value = YCPUReadMemoryAddressWord(cpu, address);
+  cpu->registers[instruction->mod_rm.reg] = offset_value;
+  cpu->registers[instruction->opcode == 0xC4u ? Y_CPU_ES : Y_CPU_DS] =
+      segment_value;
+  return Y_CPU_STEP_CONTINUE;
+}
+
+Y_FILE_PRIVATE Y_HOT YCPUStepResult
+YCPUFormLea(YCPUState* cpu, YCPUInstruction* instruction) {
+  cpu->registers[instruction->mod_rm.reg] =
+      YCPUGetMemoryOperandAddress(cpu, instruction).offset;
+  return Y_CPU_STEP_CONTINUE;
+}
+
+Y_FILE_PRIVATE Y_HOT YCPUStepResult
+YCPUFormPushSreg(YCPUState* cpu, YCPUInstruction* instruction) {
+  const uint8_t reg = (uint8_t)(Y_CPU_ES + ((instruction->opcode >> 3) & 3u));
+  YCPUPushValue(cpu, cpu->registers[reg]);
+  return Y_CPU_STEP_CONTINUE;
+}
+
+Y_FILE_PRIVATE Y_HOT YCPUStepResult
+YCPUFormPopSreg(YCPUState* cpu, YCPUInstruction* instruction) {
+  const uint8_t reg = (uint8_t)(Y_CPU_ES + ((instruction->opcode >> 3) & 3u));
+  cpu->registers[reg] = YCPUPop(cpu);
+  return Y_CPU_STEP_CONTINUE;
+}
+
+Y_FILE_PRIVATE Y_HOT YCPUStepResult
+YCPUFormPushM16(YCPUState* cpu, YCPUInstruction* instruction) {
+  const uint16_t value = YCPUReadEffectiveMemoryWord(cpu, instruction);
+  YCPUPushValue(cpu, value);
+  return Y_CPU_STEP_CONTINUE;
+}
+
+Y_FILE_PRIVATE Y_HOT YCPUStepResult
+YCPUFormRetf(YCPUState* cpu, Y_UNUSED YCPUInstruction* instruction) {
+  cpu->registers[Y_CPU_IP] = YCPUPop(cpu);
+  cpu->registers[Y_CPU_CS] = YCPUPop(cpu);
+  return Y_CPU_STEP_CONTINUE;
+}
+
+Y_FILE_PRIVATE Y_HOT YCPUStepResult
+YCPUFormSubR16M16(YCPUState* cpu, YCPUInstruction* instruction) {
+  const uint32_t op2 = YCPUReadEffectiveMemoryWord(cpu, instruction);
+  const uint8_t reg = instruction->mod_rm.reg;
+  const uint32_t op1 = cpu->registers[reg];
+  const uint32_t result = op1 - op2;
+  cpu->registers[reg] = (uint16_t)result;
+  YCPUSetFlagsAfterSub(cpu, Y_CPU_WORD, op1, op2, result);
+  return Y_CPU_STEP_CONTINUE;
+}
+
+Y_FILE_PRIVATE Y_HOT YCPUStepResult
+YCPUFormAddR16M16(YCPUState* cpu, YCPUInstruction* instruction) {
+  const uint32_t op2 = YCPUReadEffectiveMemoryWord(cpu, instruction);
+  const uint8_t reg = instruction->mod_rm.reg;
+  const uint32_t op1 = cpu->registers[reg];
+  const uint32_t result = op1 + op2;
+  cpu->registers[reg] = (uint16_t)result;
+  YCPUSetFlagsAfterAdd(cpu, Y_CPU_WORD, op1, op2, result);
+  return Y_CPU_STEP_CONTINUE;
+}
+
+Y_FILE_PRIVATE Y_HOT YCPUStepResult
+YCPUFormCmpR16M16(YCPUState* cpu, YCPUInstruction* instruction) {
+  const uint32_t op2 = YCPUReadEffectiveMemoryWord(cpu, instruction);
+  const uint32_t op1 = cpu->registers[instruction->mod_rm.reg];
+  const uint32_t result = op1 - op2;
+  YCPUSetFlagsAfterSub(cpu, Y_CPU_WORD, op1, op2, result);
+  return Y_CPU_STEP_CONTINUE;
+}
+
+Y_FILE_PRIVATE Y_HOT YCPUStepResult
+YCPUFormCmpM16R16(YCPUState* cpu, YCPUInstruction* instruction) {
+  const uint32_t op1 = YCPUReadEffectiveMemoryWord(cpu, instruction);
+  const uint32_t op2 = cpu->registers[instruction->mod_rm.reg];
+  const uint32_t result = op1 - op2;
+  YCPUSetFlagsAfterSub(cpu, Y_CPU_WORD, op1, op2, result);
+  return Y_CPU_STEP_CONTINUE;
+}
+
+Y_FILE_PRIVATE Y_HOT YCPUStepResult
+YCPUFormCmpR8M8(YCPUState* cpu, YCPUInstruction* instruction) {
+  const uint32_t op2 = YCPUReadEffectiveMemoryByte(cpu, instruction);
+  const uint32_t op1 = YCPUFormReadRegisterByte(cpu, instruction->mod_rm.reg);
+  const uint32_t result = op1 - op2;
+  YCPUSetFlagsAfterSub(cpu, Y_CPU_BYTE, op1, op2, result);
+  return Y_CPU_STEP_CONTINUE;
+}
+
+Y_FILE_PRIVATE Y_HOT YCPUStepResult
+YCPUFormCmpM8R8(YCPUState* cpu, YCPUInstruction* instruction) {
+  const uint32_t op1 = YCPUReadEffectiveMemoryByte(cpu, instruction);
+  const uint32_t op2 = YCPUFormReadRegisterByte(cpu, instruction->mod_rm.reg);
+  const uint32_t result = op1 - op2;
+  YCPUSetFlagsAfterSub(cpu, Y_CPU_BYTE, op1, op2, result);
+  return Y_CPU_STEP_CONTINUE;
+}
+
+Y_FILE_PRIVATE Y_HOT YCPUStepResult
+YCPUFormCmpM16Simm8(YCPUState* cpu, YCPUInstruction* instruction) {
+  const uint32_t op1 = YCPUReadEffectiveMemoryWord(cpu, instruction);
+  const uint32_t op2 = (uint16_t)(int16_t)(int8_t)instruction->immediate;
+  const uint32_t result = op1 - op2;
+  YCPUSetFlagsAfterSub(cpu, Y_CPU_WORD, op1, op2, result);
+  return Y_CPU_STEP_CONTINUE;
+}
+
+Y_FILE_PRIVATE Y_HOT YCPUStepResult
+YCPUFormCmpM8Imm8(YCPUState* cpu, YCPUInstruction* instruction) {
+  const uint32_t op1 = YCPUReadEffectiveMemoryByte(cpu, instruction);
+  const uint32_t op2 = (uint8_t)instruction->immediate;
+  const uint32_t result = op1 - op2;
+  YCPUSetFlagsAfterSub(cpu, Y_CPU_BYTE, op1, op2, result);
+  return Y_CPU_STEP_CONTINUE;
+}
+
+Y_FILE_PRIVATE Y_HOT YCPUStepResult
+YCPUFormIncM16(YCPUState* cpu, YCPUInstruction* instruction) {
+  const YCPUMemoryAddress address =
+      YCPUGetMemoryOperandAddress(cpu, instruction);
+  const uint32_t op1 = YCPUReadMemoryAddressWord(cpu, address);
+  const uint32_t result = op1 + 1u;
+  YCPUWriteMemoryAddressWord(cpu, address, (uint16_t)result);
+  YCPUSetFlagsAfterInc(cpu, Y_CPU_WORD, op1, result);
+  return Y_CPU_STEP_CONTINUE;
+}
+
+Y_FILE_PRIVATE Y_HOT YCPUStepResult
+YCPUFormLodsw(YCPUState* cpu, YCPUInstruction* instruction) {
+  YCPUMemoryAddress address;
+  address.segment_register_index = Y_CPU_DS;
+  YCPUApplySegmentOverride(instruction, &address.segment_register_index);
+  address.offset = cpu->registers[Y_CPU_SI];
+  cpu->registers[Y_CPU_AX] = YCPUReadMemoryAddressWord(cpu, address);
+  if (YCPUGetFlag(cpu, Y_CPU_DF)) {
+    cpu->registers[Y_CPU_SI] -= 2;
+  } else {
+    cpu->registers[Y_CPU_SI] += 2;
+  }
+  return Y_CPU_STEP_CONTINUE;
+}
+
+Y_FILE_PRIVATE Y_HOT YCPUStepResult
+YCPUFormStosw(YCPUState* cpu, Y_UNUSED YCPUInstruction* instruction) {
+  YCPUMemoryAddress address;
+  address.segment_register_index = Y_CPU_ES;
+  address.offset = cpu->registers[Y_CPU_DI];
+  YCPUWriteMemoryAddressWord(cpu, address, cpu->registers[Y_CPU_AX]);
+  if (YCPUGetFlag(cpu, Y_CPU_DF)) {
+    cpu->registers[Y_CPU_DI] -= 2;
+  } else {
+    cpu->registers[Y_CPU_DI] += 2;
+  }
+  return Y_CPU_STEP_CONTINUE;
+}
+
 Y_FILE_PRIVATE const YCPUFormHandler YCPUFormHandlers[Y_CPU_NUM_FORMS] = {
     YCPUExecuteGenericForm,  // Y_CPU_FORM_GENERIC
     YCPUFormJccUnsigned,     // Y_CPU_FORM_JCC_UNSIGNED
@@ -10722,6 +11260,31 @@ Y_FILE_PRIVATE const YCPUFormHandler YCPUFormHandlers[Y_CPU_NUM_FORMS] = {
     YCPUFormRet,             // Y_CPU_FORM_RET
     YCPUFormLoop,            // Y_CPU_FORM_LOOP
     YCPUFormJmpRel8,         // Y_CPU_FORM_JMP_REL8
+    YCPUFormMovAxMoffs,      // Y_CPU_FORM_MOV_AX_MOFFS
+    YCPUFormMovR16M16,       // Y_CPU_FORM_MOV_R16_M16
+    YCPUFormMovM16R16,       // Y_CPU_FORM_MOV_M16_R16
+    YCPUFormMovR8M8,         // Y_CPU_FORM_MOV_R8_M8
+    YCPUFormMovM8R8,         // Y_CPU_FORM_MOV_M8_R8
+    YCPUFormMovSregM16,      // Y_CPU_FORM_MOV_SREG_M16
+    YCPUFormMovM16Imm16,     // Y_CPU_FORM_MOV_M16_IMM16
+    YCPUFormMovM8Imm8,       // Y_CPU_FORM_MOV_M8_IMM8
+    YCPUFormLoadSegmentPtr,  // Y_CPU_FORM_LOAD_SEGMENT_PTR
+    YCPUFormLea,             // Y_CPU_FORM_LEA
+    YCPUFormPushSreg,        // Y_CPU_FORM_PUSH_SREG
+    YCPUFormPopSreg,         // Y_CPU_FORM_POP_SREG
+    YCPUFormPushM16,         // Y_CPU_FORM_PUSH_M16
+    YCPUFormRetf,            // Y_CPU_FORM_RETF
+    YCPUFormSubR16M16,       // Y_CPU_FORM_SUB_R16_M16
+    YCPUFormAddR16M16,       // Y_CPU_FORM_ADD_R16_M16
+    YCPUFormCmpR16M16,       // Y_CPU_FORM_CMP_R16_M16
+    YCPUFormCmpM16R16,       // Y_CPU_FORM_CMP_M16_R16
+    YCPUFormCmpR8M8,         // Y_CPU_FORM_CMP_R8_M8
+    YCPUFormCmpM8R8,         // Y_CPU_FORM_CMP_M8_R8
+    YCPUFormCmpM16Simm8,     // Y_CPU_FORM_CMP_M16_SIMM8
+    YCPUFormCmpM8Imm8,       // Y_CPU_FORM_CMP_M8_IMM8
+    YCPUFormIncM16,          // Y_CPU_FORM_INC_M16
+    YCPUFormLodsw,           // Y_CPU_FORM_LODSW
+    YCPUFormStosw,           // Y_CPU_FORM_STOSW
 };
 
 // Runs a decoded instruction by looking up its opcode table entry.

@@ -49,6 +49,16 @@
 #define Y_NOINLINE
 #endif  // defined(__GNUC__) || defined(__clang__)
 
+// Macro to keep a function out of line and preserve its pointer parameters
+// verbatim across GCC's interprocedural passes (notably IPA-SRA, which can
+// otherwise split a pointer-to-struct argument into 5+ scalar arguments and
+// force stack-frame spills in every caller on ARM).
+#if defined(__GNUC__) && !defined(__clang__)
+#define Y_NOIPA __attribute__((noipa))
+#else
+#define Y_NOIPA Y_NOINLINE
+#endif  // defined(__GNUC__) && !defined(__clang__)
+
 // Macro to keep a function inlined.
 //
 // Like Y_NOINLINE, only worth reaching for against a measurement. The case
