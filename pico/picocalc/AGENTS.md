@@ -1282,10 +1282,12 @@ PICO_SDK_PATH=/usr/share/pico-sdk ./pico/picocalc/build.sh pico2
   about half a second, mostly the read, which the panel bounds. An index of
   recent colors, as QOI keeps, would halve the data again but save little
   time; deflate needs RAM the board lacks.
-- **`debug.ts` drives the T-Deck's runtime too** (`esp32/tdeck/AGENTS.md`),
-  which answers the same commands: it picks the kind of board attached, or
-  `--board`. Changing a command's reply changes both.
-- **`debug.ts` is the host's side**: `screen`, `screenshot FILE.png`,
+- **`tools/debug.ts` drives the T-Deck's runtime too** (`esp32/tdeck/AGENTS.md`),
+  which answers the same commands through `shared/debug/debug_protocol.h`: it
+  picks the kind of board attached, or `--board`. The client lives beside the
+  C protocol in `shared/debug/client.ts`, so changing a command's reply
+  changes both in one place.
+- **`tools/debug.ts` is the host's side**: `screen`, `screenshot FILE.png`,
   `type`, `key`, `wait`, `report`, `ping`, or `run` with a script of them, a
   step a line. `type` sends the keys that type its text, Shift included.
   `wait` polls the screen until a regular expression matches, a graphics mode
@@ -1306,15 +1308,15 @@ PICO_SDK_PATH=/usr/share/pico-sdk ./pico/picocalc/build.sh pico2
   flash gets 800ms to settle. With more than one Pico connected, pass
   `--serial <serial>` or set `YAX86_PICO_SERIAL` (useful for a shell session
   or `debug.ts run` script); with no serial given and more than one board
-  connected, `debug.ts` exits non-zero listing each board's serial number and
-  chip (`RP2040` or `RP2350`), while a single board needs no flag.
+  connected, `tools/debug.ts` exits non-zero listing each board's serial
+  number and chip (`RP2040` or `RP2350`), while a single board needs no flag.
 - **A command goes out with a newline before it as well as after.** A tty
   opens with echo on until it is made raw, so what the board says then - to
-  `serial.ts` before it is raw, or to `stty` or anything else that opens the
-  port - is echoed back without its line end. The next command was read as
-  the rest of that line and lost, two runs in five. The leading newline ends
-  the echo's line instead; the board answers it with an error under id 0,
-  which nothing waits for, and ignores empty lines.
+  `shared/serial.ts` before it is raw, or to `stty` or anything else that
+  opens the port - is echoed back without its line end. The next command was
+  read as the rest of that line and lost, two runs in five. The leading
+  newline ends the echo's line instead; the board answers it with an error
+  under id 0, which nothing waits for, and ignores empty lines.
 
 ## The 4x10 fonts
 

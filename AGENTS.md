@@ -41,37 +41,59 @@ touches too.
 | `core/` | The emulator. Portable C99, no external runtime. |
 | `core/src/<module>/` | One module each: `cpu`, `platform`, `video`, `fdc`, `hdc`, `pit`, `pic`, `dma`, `ppi`, `keyboard`, `bios`, `util`. |
 | `core/tests/` | Unit tests per module, C++14 and Google Test. |
+| `shared/` | Cross-platform portable C components (`shared/<component>/`) and host TypeScript utilities shared by all platforms. |
 | `sdl/` | SDL3 runtime, native and Emscripten. |
-| `pico/bench/` | RP2040 benchmark harness. Standalone CMake project. |
+| `pico/bench/` | RP2040/RP2350 benchmark harness. Standalone CMake project. |
 | `pico/picocalc/` | The runtime for the ClockworkPi PicoCalc. Standalone CMake project. |
-| `pico/common/` | What both Pico targets compile in. |
+| `pico/common/` | What the Pico targets share: hot-path header, PSRAM, pager, board definitions, and Pico discovery/flashing. |
 | `esp32/bench/` | ESP32-S3 benchmark harness, for the LilyGO T-Deck Plus. Standalone ESP-IDF project. |
 | `esp32/tdeck/` | The runtime for the LilyGO T-Deck Plus. Standalone ESP-IDF project. |
-| `esp32/common/` | What the ESP32-S3 targets share: the hot path header, and finding and flashing a board. |
-| `tools/` | Build and test scripts for the native and Emscripten builds. |
+| `esp32/common/` | What the ESP32-S3 targets share: the hot-path header, and finding and flashing a board. |
+| `tools/` | Repository-level build, test, check, set-up scripts, and `debug.ts`. |
 | `resources/` | Floppy and disk images, and third-party code kept as released. |
 | `.cache/` | Downloaded references - GLaBIOS source, the 8088 test suite, other emulators. Not in the repository. |
 
-### Sharing code between the MCU targets - not yet settled
+### Sharing code between devices and platforms
 
-The Pico and ESP32-S3 targets share code by reaching into each other's
-trees, which is to be reorganized; until then, do not add to it without
-deciding where shared code goes.
+Code lives at the scope it serves, whatever the language. Platform trees
+depend on `core/` and `shared/`, never on each other:
 
-- **Host tools**: `pico/picocalc/debug.ts` drives the T-Deck too;
-  `esp32/bench/run.ts` and `esp32/common/serial.ts` import
-  `pico/bench/logfmt.ts`, `serial.ts` and `run.ts`, and `pico/bench/serial.ts`
-  mixes generic port I/O with Pico discovery. The direction proposed: a
-  neutral home such as `tools/device/` for logfmt, port I/O, each board
-  kind's discovery and `debug.ts`, with platform trees depending on it and
-  never on each other. Renames only; no firmware image changes.
-- **Firmware**: nothing is shared, so the same portable C is copied - the
-  boot to the prompt (in `pico/bench`, `pico/picocalc`, `esp32/bench` and
-  `esp32/tdeck`), the debug commands' parsing, replies, `screen` and
-  `screenshot` encoding (PicoCalc and T-Deck). It belongs in a directory both
-  compile, over the core's public interface. This is the first slice of
-  splitting the PicoCalc runtime (#215, Phase 3), and moves PicoCalc code, so
-  it is measured on a PicoCalc against `master` (`pico/bench/AGENTS.md`).
+- **`shared/`**: cross-platform portable C components (`shared/<component>/`,
+  each with its header and native tests) and host TypeScript shared across all
+  platforms (`logfmt.ts`, `serial.ts`, `bench-output.ts`, and the debug client
+  in `shared/debug/` beside the protocol's C half).
+- **`pico/common/`, `esp32/common/`**: code shared within one SDK, including
+  each platform's board discovery and flashing.
+- **Boards** (`pico/picocalc/`, `esp32/tdeck/`): own `main()`, the run loop,
+  drivers and keymap, and which menus, settings and status-row contents exist,
+  composing the components they need.
+- **Benches** (`pico/bench/`, `esp32/bench/`): keep their own copies of
+  firmware code, since changing harness code moves the figures they measure;
+  adopting a component there is a deliberately measured harness change.
+- **`tools/`**: repository-level commands, including `tools/debug.ts`.
+
+Rules for C components in `shared/`:
+
+- **Components, not a HAL**: a board uses what it needs and ignores the rest;
+  nothing requires a board to have an SD card, a battery or a launcher.
+- **No SDK headers**: only libc, the core's public interface (`core/*.h`),
+  FatFs where a component is explicitly about it, and other `shared/`
+  components.
+- **Pass dependencies in**: everything hardware- or OS-dependent is passed in,
+  never fetched (file I/O, time, screen geometry, bus access). Keep pure logic
+  separate from I/O.
+- **Ordinary `.c`/`.h` files**: C99, warning-free with `-Wall -Wextra
+  -Wpedantic`, static allocation only, libc allowed, and host naming rules
+  (never the core's `Y` prefix). No header bundler.
+- **Native tests and isolation**: native GoogleTest tests built with the top
+  level and run by `tools/run-tests.sh`, plus `tools/check-shared.sh`
+  compiling each component alone with only `-I.`.
+- **Extract only when a second board needs it**: board-specific code stays in
+  its board until then; a chip driver moves to `shared/drivers/` against a
+  passed-in register or bus callback once a second platform uses the chip.
+
+Shared TypeScript follows the existing rules: Node's standard library only,
+no `package.json`, covered by `tools/run-typescript-type-check.sh`.
 
 ## Building and testing
 
@@ -150,6 +172,10 @@ build-native/core/tests/cpu/cpu_hardware_tests --gtest_filter='*Opcode8D*'
   this is the only thing that catches it, and missing includes. `-Werror` is
   unconditional, since an implicit declaration is an error by default only
   from GCC 14 and Clang 16. It runs first: it takes a quarter of a second.
+- **`tools/check-shared.sh`** runs `$CC -std=c99 -fsyntax-only -Wall -Wextra
+  -Wpedantic -Werror -I.` over every C file in `shared/`. With only the
+  repository root on the include path, it enforces that `shared/` C components
+  stay C99, warning-free, and free of Pico SDK or ESP-IDF headers.
 - **`tools/check-public-symbols.sh`** compares `nm -g` of
   `libyax86_core.a` with `core/public_symbols.txt`, each symbol with its type
   letter (`T YBIOSGetROMData`), so it catches a definition missing its
@@ -253,11 +279,12 @@ name it defines is taken from the host. All of them are in a `Y` namespace:
 - This departs from Google's `kEnumName`, whose reason - collisions with
   macros - goes away when every enumerator and macro is under `Y_`, and C has
   no `enum class` or namespaces to scope one.
-- **Hosts keep the Google names**: `sdl/`, `pico/bench` and `pico/picocalc`
-  define nothing anything else includes, so `kName` constants, `g_name`
-  file-scope variables, CamelCase functions led by the host's module word
-  (`DisplayPutPixels()`), and plain `static` or nothing for visibility. A host
-  must never take the `Y` prefix: a later core name could collide with it.
+- **Hosts and `shared/` keep the Google names**: `shared/`, `sdl/`, `pico/`,
+  and `esp32/` use `kName` constants, `g_name` file-scope variables, CamelCase
+  functions led by the module or component word (`DisplayPutPixels()`,
+  `BootWatcherPoll()`), and plain `static` or nothing for visibility. Neither
+  a host nor `shared/` may take the `Y` prefix: a later core name could
+  collide with it.
 - **Counts use `Num` / `num_` / `NUM_`, and bounds use `Min` / `min_` / `MIN_`
   and `Max` / `max_` / `MAX_`**: `Y_VIDEO_NUM_MODES`, `YCPUNumBytes`,
   `num_floppy_drives`, `kNumFloppyDrives`, and `Y_LOG_MAX_MODULES`,

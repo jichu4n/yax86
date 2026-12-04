@@ -54,7 +54,7 @@ The console is the S3's own USB Serial/JTAG, not TinyUSB, so esptool can
 always reset the chip into its bootloader: the board is flashed with no
 button pressed, whatever the last image did.
 
-- **`run.ts` opens the port with Node's `fs`, through `pico/bench/serial.ts`,
+- **`run.ts` opens the port with Node's `fs`, through `shared/serial.ts`,
   and that does not reset the chip**: the app keeps running, its run count
   carrying on. No npm package or Python is needed.
 - **Setting DTR and RTS one at a time does reset it**: RTS drives reset and
@@ -71,8 +71,8 @@ button pressed, whatever the last image did.
 - The USB serial number is the chip's MAC; with more than one S3 attached,
   choose with `--serial` or `YAX86_ESP32_SERIAL`.
 - **`esp32/common/serial.ts` finds an S3 and flashes it**, for `run.ts`,
-  `esp32/tdeck/flash.ts` and `pico/picocalc/debug.ts`. It is kept apart from
-  `pico/bench/serial.ts`'s Pico discovery, so that neither tool takes the
+  `esp32/tdeck/flash.ts` and `tools/debug.ts`. It is kept apart from
+  `pico/common/serial.ts`'s Pico discovery, so that neither tool takes the
   other's board, or refuses to choose because both are attached.
 
 ## Current figures

@@ -3,10 +3,9 @@
 The runtime for the LilyGO T-Deck Plus (#215): an IBM PC/XT booting MS-DOS
 3.30 from the floppy in flash, on the panel in 80 columns, typed on the
 T-Deck's keyboard and trackball, with the PC speaker, the battery on the
-status row and both backlights, and driven over USB by
-`pico/picocalc/debug.ts`. The SD card is up at the block level; no file
-system, VMs, menu or settings yet. The radio, GPS, touch panel and microphone
-are out of scope (#215).
+status row and both backlights, and driven over USB by `tools/debug.ts`. The
+SD card is up at the block level; no file system, VMs, menu or settings yet.
+The radio, GPS, touch panel and microphone are out of scope (#215).
 
 Like the other hosts it uses only the core's public interface. Read
 `esp32/bench/AGENTS.md` for the board, the build and the USB port, and
@@ -19,9 +18,9 @@ way.
 export IDF_PATH=~/esp/esp-idf-v6.1.1
 ./esp32/tdeck/build.sh                  # build-esp32/tdeck
 ./esp32/tdeck/flash.ts                  # no button pressed
-./pico/picocalc/debug.ts screen         # finds the T-Deck by its USB IDs
-./pico/picocalc/debug.ts type 'DIR\r'
-./pico/picocalc/debug.ts screenshot screen.png
+./tools/debug.ts screen                 # finds the T-Deck by its USB IDs
+./tools/debug.ts type 'DIR\r'
+./tools/debug.ts screenshot screen.png
 ```
 
 - **`debug.ts` drives it as it drives a PicoCalc**: `ping`, `report`,
@@ -162,9 +161,9 @@ export IDF_PATH=~/esp/esp-idf-v6.1.1
   screen. A 16GB SDHC card read it in 0.81 seconds, about 1.3MB/s, while the
   display drew 21 frames; on an idle bus, 0.63 seconds. The report's `sdcard`
   group has it all.
-- **No file system yet**: FatFs and its configuration are the PicoCalc's, and
-  using them here waits on "Sharing code between the MCU targets" in the root
-  `AGENTS.md`.
+- **No file system yet**: FatFs and its configuration are still in
+  `pico/picocalc/`, waiting to move to `shared/` in #215 Phase 4 (see
+  "Sharing code between devices and platforms" in the root `AGENTS.md`).
 
 ## The battery
 
