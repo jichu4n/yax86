@@ -1,7 +1,6 @@
 #include "emulator.h"
 
 #include <stdio.h>
-#include <string.h>
 
 #include "battery.h"
 #include "console.h"
@@ -19,8 +18,10 @@
 #include "keymap.h"
 #include "lcd.h"
 #include "sdcard.h"
-#include "speaker.h"
 #include "sdkconfig.h"
+#include "shared/boot/boot_watcher.h"
+#include "shared/debug/debug_protocol.h"
+#include "speaker.h"
 // Generated into the build directory - see main/CMakeLists.txt.
 #include "generated/dos_floppy_data.h"
 
@@ -31,14 +32,10 @@ enum {
   // PicoCalc. Keys, commands and pacing happen between batches.
   kCyclesPerBatch = 48000,
   kCyclesPerSecond = Y_PLATFORM_CPU_CYCLES_PER_SECOND,
-  // A frame is handed to the display 60 times a guest second, the status row
-  // 10, and the boot looks at the screen 20.
+  // A frame is handed to the display 60 times a guest second, and the status
+  // row 10.
   kCyclesPerFrame = kCyclesPerSecond / 60,
   kCyclesPerStatus = kCyclesPerSecond / 10,
-  kCyclesPerBootPoll = kCyclesPerSecond / 20,
-  // A boot that has not reached the prompt in this much guest time has gone
-  // wrong; the machine runs on, and the report says so.
-  kBootMaxEmulatedSeconds = 30,
 
   // Falling further behind real time than this drops the difference, as the
   // PicoCalc does: a short stall is made up, a long one lost.
@@ -46,28 +43,12 @@ enum {
   // Ahead of real time by at least this much, the task sleeps.
   kMinSleepUs = 2000,
 
-  kTextColumns = 80,
-  kTextRows = 25,
-  kBytesPerTextCell = 2,
-  kFirstPrintableCharacter = 0x20,
-  kFirstNonPrintableCharacter = 0x7F,
-  kEnterScancode = 0x1C,
-
-  // CRT controller registers 12 to 15: where the screen starts in video
-  // memory, and where the cursor is, each in character cells.
-  kCRTCStartAddressHigh = 12,
-  kCRTCStartAddressLow = 13,
-  kCRTCCursorHigh = 14,
-  kCRTCCursorLow = 15,
-
   // The BIOS data area's keyboard flags.
   kBIOSKeyboardFlags = 0x417,
   kFlagScrollLock = 0x10,
   kFlagNumLock = 0x20,
   kFlagCapsLock = 0x40,
   kFlagInsert = 0x80,
-
-  kMaxCommandPairs = 8,
 
   // How long with no key before the panel turns off, as a PicoCalc's
   // display_timeout does by default: a static DOS screen can mark the panel.
@@ -90,25 +71,16 @@ enum {
   kAttrHeld = 0x1F,
 };
 
-typedef enum BootState {
-  kBootWaitingForDate = 0,
-  kBootWaitingForTime,
-  kBootWaitingForPrompt,
-  kBootDone,
-  kBootTimedOut,
-} BootState;
-
-static const char* const kBootStateNames[] = {
-    "date_prompt", "time_prompt", "command_prompt", "done", "timed_out"};
-
 EXT_RAM_BSS_ATTR static uint8_t g_guest_ram[kGuestRAMSize];
 static uint8_t g_vram[Y_VIDEO_CGA_VRAM_SIZE];
 static YPlatformState g_platform;
 
-static BootState g_boot_state;
+static BootWatcher g_boot_watcher;
 static uint64_t g_boot_instructions;
 static uint64_t g_boot_cycles;
 static uint64_t g_boot_busy_us;
+
+static DebugCommandReader g_command_reader;
 
 // Guest time against real time.
 typedef struct Clock {
@@ -161,7 +133,8 @@ static void FloppyWriteByte(
   (void)value;
 }
 
-static void SetSpeakerFrequency(YPlatformState* platform, uint32_t frequency_hz) {
+static void SetSpeakerFrequency(
+    YPlatformState* platform, uint32_t frequency_hz) {
   (void)platform;
   SpeakerSetFrequency(frequency_hz);
 }
@@ -266,9 +239,8 @@ static void RunBatch(void) {
 // behind to make up.
 static void PaceToRealTime(void) {
   const int64_t guest_us =
-      g_clock.anchor_us +
-      (int64_t)((g_clock.cycles - g_clock.anchor_cycles) * 1000000 /
-                kCyclesPerSecond);
+      g_clock.anchor_us + (int64_t)((g_clock.cycles - g_clock.anchor_cycles) *
+                                    1000000 / kCyclesPerSecond);
   const int64_t now_us = esp_timer_get_time();
   const int64_t ahead_us = guest_us - now_us;
   if (ahead_us >= kMinSleepUs) {
@@ -290,65 +262,24 @@ static uint64_t BusyUs(void) {
 // The boot
 // ============================================================================
 
-static char ScreenCharacter(uint16_t cell) {
-  const uint8_t value = g_vram[cell * kBytesPerTextCell];
-  return (value >= kFirstPrintableCharacter &&
-          value < kFirstNonPrintableCharacter)
-             ? (char)value
-             : ' ';
-}
-
-static bool ScreenContains(const char* needle) {
-  for (uint16_t start = 0; start < kTextColumns * kTextRows; ++start) {
-    uint16_t i = 0;
-    while (needle[i] != '\0' && start + i < kTextColumns * kTextRows &&
-           ScreenCharacter((uint16_t)(start + i)) == needle[i]) {
-      ++i;
-    }
-    if (needle[i] == '\0') {
-      return true;
-    }
-  }
-  return false;
-}
-
 // DOS asks the date and the time before its prompt, and with no clock to set
 // them from, Enter answers both, as pico/bench and pico/picocalc do. The idle
 // skip goes on at the prompt, not before, so the boot is dos-boot's.
-static void AdvanceBoot(void) {
-  switch (g_boot_state) {
-    case kBootWaitingForDate:
-      if (ScreenContains("Enter new date")) {
-        YKeyboardHandleKeyPress(&g_platform.keyboard, kEnterScancode);
-        g_boot_state = kBootWaitingForTime;
-      }
-      break;
-    case kBootWaitingForTime:
-      if (ScreenContains("Enter new time")) {
-        YKeyboardHandleKeyPress(&g_platform.keyboard, kEnterScancode);
-        g_boot_state = kBootWaitingForPrompt;
-      }
-      break;
-    case kBootWaitingForPrompt:
-      if (ScreenContains("A>")) {
-        g_boot_state = kBootDone;
-        g_boot_instructions = g_clock.instructions;
-        g_boot_cycles = g_clock.cycles;
-        g_boot_busy_us = BusyUs();
-        YPlatformSetDOSIdleSkip(&g_platform, true);
-        RUNTIME_INFO(
-            "boot", Y_LOG_UINT("instructions", g_boot_instructions),
-            Y_LOG_UINT("cycles", g_boot_cycles),
-            Y_LOG_UINT("busy_us", g_boot_busy_us));
-      }
-      break;
-    case kBootDone:
-    case kBootTimedOut:
-      return;
+static void PollBoot(void) {
+  if (!BootWatcherPoll(
+          &g_boot_watcher, g_vram, &g_platform.keyboard, g_clock.cycles)) {
+    return;
   }
-  if (g_boot_state != kBootDone &&
-      g_clock.cycles > (uint64_t)kBootMaxEmulatedSeconds * kCyclesPerSecond) {
-    g_boot_state = kBootTimedOut;
+  if (g_boot_watcher.stage == kBootStagePrompt) {
+    g_boot_instructions = g_clock.instructions;
+    g_boot_cycles = g_clock.cycles;
+    g_boot_busy_us = BusyUs();
+    YPlatformSetDOSIdleSkip(&g_platform, true);
+    RUNTIME_INFO(
+        "boot", Y_LOG_UINT("instructions", g_boot_instructions),
+        Y_LOG_UINT("cycles", g_boot_cycles),
+        Y_LOG_UINT("busy_us", g_boot_busy_us));
+  } else if (g_boot_watcher.stage == kBootStageFailed) {
     RUNTIME_WARN("boot_timed_out");
   }
 }
@@ -417,14 +348,26 @@ static void SendStatus(void) {
 
   const KeymapHeld held = KeymapGetHeld();
   column = 21;
-  column = (uint8_t)(PutText(row, column, " Sym ", held.is_sym ? kAttrHeld : kAttrDim) + 1);
-  column = (uint8_t)(PutText(row, column, " Fn ", held.is_fn ? kAttrHeld : kAttrDim) + 1);
-  column = (uint8_t)(PutText(row, column, " Ctrl ", held.is_ctrl ? kAttrHeld : kAttrDim) + 1);
-  column = (uint8_t)(PutText(row, column, " Alt ", held.is_alt ? kAttrHeld : kAttrDim) + 1);
+  column =
+      (uint8_t)(PutText(
+                    row, column, " Sym ", held.is_sym ? kAttrHeld : kAttrDim) +
+                1);
+  column =
+      (uint8_t)(PutText(
+                    row, column, " Fn ", held.is_fn ? kAttrHeld : kAttrDim) +
+                1);
+  column = (uint8_t)(PutText(
+                         row, column, " Ctrl ",
+                         held.is_ctrl ? kAttrHeld : kAttrDim) +
+                     1);
+  column =
+      (uint8_t)(PutText(
+                    row, column, " Alt ", held.is_alt ? kAttrHeld : kAttrDim) +
+                1);
   PutText(row, column, " Shift ", held.is_shift ? kAttrHeld : kAttrDim);
 
   column = 53;
-  if (g_boot_state != kBootDone) {
+  if (g_boot_watcher.stage != kBootStagePrompt) {
     PutText(row, column, "Booting", kAttrDim);
   } else {
     const uint8_t flags =
@@ -450,51 +393,25 @@ static void SendStatus(void) {
 // Commands
 // ============================================================================
 
-typedef struct Command {
-  uint32_t id;
-  const char* name;
-  YLogfmtPair pairs[kMaxCommandPairs];
-  uint8_t num_pairs;
-} Command;
-
-#define REPLY_GROUP(command, group, ...)                     \
-  Y_LOG_REPLY(                                               \
-      &g_runtime_logger, (command)->id, (command)->name,     \
-      Y_LOG_STRING("group", (group)), __VA_ARGS__)
-
-static void ReplyOk(const Command* command) {
-  Y_LOG_REPLY(
-      &g_runtime_logger, command->id, command->name,
-      Y_LOG_STRING("status", "ok"));
-}
-
-static void ReplyError(const Command* command, const char* error) {
-  Y_LOG_REPLY(
-      &g_runtime_logger, command->id, command->name,
-      Y_LOG_STRING("status", "error"), Y_LOG_STRING("error", error));
-}
-
-static const char* Argument(const Command* command, const char* key) {
-  return YLogfmtFind(command->pairs, command->num_pairs, key);
-}
-
-static Y_NOINLINE void RunReport(const Command* command) {
-  REPLY_GROUP(
-      command, "system", Y_LOG_STRING("runtime", "yax86 tdeck"),
+static Y_NOINLINE void RunReport(const DebugCommand* command) {
+  DEBUG_COMMAND_REPLY_GROUP(
+      &g_runtime_logger, command, "system",
+      Y_LOG_STRING("runtime", "yax86 tdeck"),
       Y_LOG_UINT("sys_clk_khz", CONFIG_ESP_DEFAULT_CPU_FREQ_MHZ * 1000),
       Y_LOG_STRING("idf", esp_get_idf_version()),
       Y_LOG_UINT("psram_bytes", esp_psram_get_size()),
       Y_LOG_UINT("internal_free", heap_caps_get_free_size(MALLOC_CAP_INTERNAL)),
       Y_LOG_UINT("stack_free", uxTaskGetStackHighWaterMark(NULL)));
-  REPLY_GROUP(
-      command, "boot", Y_LOG_STRING("state", kBootStateNames[g_boot_state]),
+  DEBUG_COMMAND_REPLY_GROUP(
+      &g_runtime_logger, command, "boot",
+      Y_LOG_STRING("state", BootWatcherStageName(g_boot_watcher.stage)),
       Y_LOG_UINT("instructions", g_boot_instructions),
       Y_LOG_UINT("cycles", g_boot_cycles),
       Y_LOG_UINT("busy_us", g_boot_busy_us));
   const DisplayStats display = DisplayGetStats();
-  REPLY_GROUP(
-      command, "display", Y_LOG_STRING("video_adapter", "cga"),
-      Y_LOG_BOOL("on", g_is_display_on),
+  DEBUG_COMMAND_REPLY_GROUP(
+      &g_runtime_logger, command, "display",
+      Y_LOG_STRING("video_adapter", "cga"), Y_LOG_BOOL("on", g_is_display_on),
       Y_LOG_UINT("timeout_s", kDisplayTimeoutUs / 1000000),
       Y_LOG_UINT("blanks", display.num_blanks),
       Y_LOG_UINT("frames", display.num_frames_drawn),
@@ -502,13 +419,15 @@ static Y_NOINLINE void RunReport(const Command* command) {
       Y_LOG_UINT("render_us", display.render_us),
       Y_LOG_UINT("send_us", display.send_us),
       Y_LOG_UINT("rows_sent", display.num_rows_sent));
-  REPLY_GROUP(
-      command, "backlight", Y_LOG_UINT("display", g_display_backlight),
+  DEBUG_COMMAND_REPLY_GROUP(
+      &g_runtime_logger, command, "backlight",
+      Y_LOG_UINT("display", g_display_backlight),
       Y_LOG_UINT("display_max", kLcdMaxBacklight),
       Y_LOG_UINT("keyboard", g_keyboard_backlight));
   const KeyboardStats keyboard = KeyboardGetStats();
-  REPLY_GROUP(
-      command, "keyboard", Y_LOG_BOOL("raw_mode", keyboard.is_raw_mode),
+  DEBUG_COMMAND_REPLY_GROUP(
+      &g_runtime_logger, command, "keyboard",
+      Y_LOG_BOOL("raw_mode", keyboard.is_raw_mode),
       Y_LOG_UINT("scans", keyboard.num_scans),
       Y_LOG_UINT("read_errors", keyboard.num_read_errors),
       Y_LOG_UINT("ghost_holds", keyboard.num_ghost_holds),
@@ -516,13 +435,13 @@ static Y_NOINLINE void RunReport(const Command* command) {
       Y_LOG_UINT("dropped", keyboard.num_dropped),
       Y_LOG_UINT("backlight_sent", keyboard.backlight));
   const SpeakerStats speaker = SpeakerGetStats();
-  REPLY_GROUP(
-      command, "speaker", Y_LOG_BOOL("ok", speaker.is_ok),
+  DEBUG_COMMAND_REPLY_GROUP(
+      &g_runtime_logger, command, "speaker", Y_LOG_BOOL("ok", speaker.is_ok),
       Y_LOG_UINT("frequency_hz", speaker.frequency_hz),
       Y_LOG_UINT("output_hz", speaker.output_hz),
       Y_LOG_UINT("changes", speaker.num_changes));
-  REPLY_GROUP(
-      command, "battery", Y_LOG_BOOL("ok", g_battery.is_ok),
+  DEBUG_COMMAND_REPLY_GROUP(
+      &g_runtime_logger, command, "battery", Y_LOG_BOOL("ok", g_battery.is_ok),
       Y_LOG_UINT("millivolts", g_battery.millivolts),
       Y_LOG_BOOL("external", g_battery.is_external),
       Y_LOG_UINT("percent", g_battery.percent),
@@ -530,8 +449,9 @@ static Y_NOINLINE void RunReport(const Command* command) {
       Y_LOG_UINT("max_mv", BatteryGetRange().max_millivolts),
       Y_LOG_UINT("readings", BatteryGetRange().num_readings));
   const SdcardInfo sd = SdcardGetInfo();
-  REPLY_GROUP(
-      command, "sdcard", Y_LOG_STRING("state", SdcardStateName(sd.state)),
+  DEBUG_COMMAND_REPLY_GROUP(
+      &g_runtime_logger, command, "sdcard",
+      Y_LOG_STRING("state", SdcardStateName(sd.state)),
       Y_LOG_STRING("name", sd.name), Y_LOG_BOOL("sdhc", sd.is_sdhc),
       Y_LOG_UINT("sectors", sd.num_sectors),
       Y_LOG_UINT("clock_khz", sd.clock_khz),
@@ -539,112 +459,51 @@ static Y_NOINLINE void RunReport(const Command* command) {
       Y_LOG_UINT("test_bytes", kSdcardTestBytes),
       Y_LOG_UINT("test_read_us", sd.test_read_us),
       Y_LOG_UINT("test_frames_drawn", sd.test_frames_drawn));
-  REPLY_GROUP(
-      command, "pacing",
-      Y_LOG_UINT("real_us", (uint64_t)(esp_timer_get_time() - g_clock.start_us)),
+  DEBUG_COMMAND_REPLY_GROUP(
+      &g_runtime_logger, command, "pacing",
+      Y_LOG_UINT(
+          "real_us", (uint64_t)(esp_timer_get_time() - g_clock.start_us)),
       Y_LOG_UINT("busy_us", BusyUs()),
       Y_LOG_UINT("waited_us", g_clock.waited_us),
       Y_LOG_UINT("dropped_us", g_clock.dropped_us),
       Y_LOG_UINT("command_us", g_clock.command_us),
       Y_LOG_UINT("cycles", g_clock.cycles),
       Y_LOG_UINT("instructions", g_clock.instructions));
-  ReplyOk(command);
+  DebugCommandReplyOk(&g_runtime_logger, command);
 }
 
-// The guest's text screen: the mode and the cursor, then each row's characters
-// as hex and, with attrs=true, their attributes - pico/picocalc's format,
-// which debug.ts reads.
-static Y_NOINLINE void RunScreen(const Command* command) {
-  const YVideoState* video = &g_platform.video;
-  const YVideoModeMetadata* mode = YVideoGetModeMetadata(video);
-  if (mode->type != Y_VIDEO_MODE_TEXT || mode->columns > kTextColumns) {
-    ReplyError(command, "not_text_mode");
-    return;
-  }
-  const char* attrs = Argument(command, "attrs");
-  const bool has_attributes = attrs != NULL && attrs[0] == 't';
-  const uint8_t* registers = video->registers;
-  const uint32_t start = ((uint32_t)registers[kCRTCStartAddressHigh] << 8) |
-                         registers[kCRTCStartAddressLow];
-  const uint32_t cursor =
-      ((uint32_t)registers[kCRTCCursorHigh] << 8) | registers[kCRTCCursorLow];
-  const uint32_t num_cells = (uint32_t)mode->columns * mode->rows;
-  const uint32_t vram_size = YVideoGetAdapterMetadata(video)->vram_size;
-  const uint32_t cursor_cell = cursor - start;
-  if (cursor >= start && cursor_cell < num_cells) {
-    Y_LOG_REPLY(
-        &g_runtime_logger, command->id, command->name,
-        Y_LOG_HEX8("mode", mode->mode), Y_LOG_UINT("columns", mode->columns),
-        Y_LOG_UINT("rows", mode->rows),
-        Y_LOG_UINT("cursor_row", cursor_cell / mode->columns),
-        Y_LOG_UINT("cursor_column", cursor_cell % mode->columns));
-  } else {
-    Y_LOG_REPLY(
-        &g_runtime_logger, command->id, command->name,
-        Y_LOG_HEX8("mode", mode->mode), Y_LOG_UINT("columns", mode->columns),
-        Y_LOG_UINT("rows", mode->rows));
-  }
-  for (uint8_t row = 0; row < mode->rows; ++row) {
-    char hex[kTextColumns * 2 + 1];
-    for (uint8_t pass = 0; pass < (has_attributes ? 2 : 1); ++pass) {
-      for (uint8_t column = 0; column < mode->columns; ++column) {
-        const uint32_t cell = start + (uint32_t)row * mode->columns + column;
-        const uint32_t offset = (cell * kBytesPerTextCell + pass) % vram_size;
-        snprintf(&hex[column * 2], 3, "%02X", g_vram[offset]);
-      }
-      Y_LOG_REPLY(
-          &g_runtime_logger, command->id, command->name,
-          Y_LOG_UINT("row", row),
-          Y_LOG_STRING(pass == 0 ? "chars" : "attrs", hex));
-    }
-  }
-  ReplyOk(command);
-}
-
-// A key by name, through the keymap: tapped, or with state=press or release.
-static void RunKey(const Command* command) {
-  const char* name = Argument(command, "name");
-  const char* state = Argument(command, "state");
-  if (name == NULL) {
-    ReplyError(command, "no_name");
-    return;
-  }
-  KeymapTypingAction action = kKeymapTap;
-  if (state != NULL && strcmp(state, "press") == 0) {
-    action = kKeymapPress;
-  } else if (state != NULL && strcmp(state, "release") == 0) {
-    action = kKeymapRelease;
-  } else if (state != NULL) {
-    ReplyError(command, "bad_state");
-    return;
-  }
-  switch (KeymapQueueTyping(name, action)) {
+static DebugKeyResult HandleDebugKey(
+    void* context, const char* name, DebugKeyAction action) {
+  (void)context;
+  const KeymapTypingAction keymap_action =
+      action == kDebugKeyPress     ? kKeymapPress
+      : action == kDebugKeyRelease ? kKeymapRelease
+                                   : kKeymapTap;
+  switch (KeymapQueueTyping(name, keymap_action)) {
     case kKeymapQueued:
-      ReplyOk(command);
-      break;
+      return kDebugKeyQueued;
     case kKeymapUnknownKey:
-      ReplyError(command, "unknown_key");
-      break;
+      return kDebugKeyUnknown;
     case kKeymapQueueFull:
-      ReplyError(command, "queue_full");
-      break;
+      return kDebugKeyQueueFull;
   }
+  return kDebugKeyUnknown;
 }
 
 // Set the backlights: display=1 to kLcdMaxBacklight, keyboard=0 to 255,
 // either or both, until there is a setting for them.
-static void RunBacklight(const Command* command) {
-  const char* display = Argument(command, "display");
-  const char* keyboard = Argument(command, "keyboard");
+static void RunBacklight(const DebugCommand* command) {
+  const char* display = DebugCommandArgument(command, "display");
+  const char* keyboard = DebugCommandArgument(command, "keyboard");
   uint64_t display_level = 0;
   uint64_t keyboard_level = 0;
   if ((display == NULL && keyboard == NULL) ||
-      (display != NULL && (!YLogfmtParseUInt(display, &display_level) ||
-                           display_level < 1 ||
-                           display_level > kLcdMaxBacklight)) ||
+      (display != NULL &&
+       (!YLogfmtParseUInt(display, &display_level) || display_level < 1 ||
+        display_level > kLcdMaxBacklight)) ||
       (keyboard != NULL && (!YLogfmtParseUInt(keyboard, &keyboard_level) ||
                             keyboard_level > UINT8_MAX))) {
-    ReplyError(command, "bad_level");
+    DebugCommandReplyError(&g_runtime_logger, command, "bad_level");
     return;
   }
   if (display != NULL) {
@@ -657,48 +516,43 @@ static void RunBacklight(const Command* command) {
       KeyboardSetBacklight(g_keyboard_backlight);
     }
   }
-  ReplyOk(command);
+  DebugCommandReplyOk(&g_runtime_logger, command);
 }
 
-static void RunCommand(char* line) {
-  Command command = {0};
-  if (!YLogfmtParse(line, command.pairs, kMaxCommandPairs, &command.num_pairs)) {
-    return;
-  }
-  const char* id = Argument(&command, "id");
-  command.name = Argument(&command, "cmd");
-  uint64_t number;
-  if (id == NULL || command.name == NULL || !YLogfmtParseUInt(id, &number) ||
-      number > UINT32_MAX) {
-    return;
-  }
-  command.id = (uint32_t)number;
-  if (strcmp(command.name, "ping") == 0) {
-    ReplyOk(&command);
-  } else if (strcmp(command.name, "report") == 0) {
-    RunReport(&command);
-  } else if (strcmp(command.name, "screen") == 0) {
-    RunScreen(&command);
-  } else if (strcmp(command.name, "key") == 0) {
-    RunKey(&command);
-  } else if (strcmp(command.name, "backlight") == 0) {
-    RunBacklight(&command);
-  } else if (strcmp(command.name, "screenshot") == 0) {
-    if (!DisplaySendScreenshot(command.id)) {
-      ReplyError(&command, "busy");
+static void RunCommand(const DebugCommand* command) {
+  if (DebugCommandIs(command, "ping")) {
+    DebugCommandReplyOk(&g_runtime_logger, command);
+  } else if (DebugCommandIs(command, "report")) {
+    RunReport(command);
+  } else if (DebugCommandIs(command, "screen")) {
+    DebugCommandRunScreen(&g_runtime_logger, command, &g_platform.video);
+  } else if (DebugCommandIs(command, "key")) {
+    DebugCommandRunKey(&g_runtime_logger, command, HandleDebugKey, NULL);
+  } else if (DebugCommandIs(command, "backlight")) {
+    RunBacklight(command);
+  } else if (DebugCommandIs(command, "screenshot")) {
+    if (!DisplaySendScreenshot(command->id)) {
+      DebugCommandReplyError(&g_runtime_logger, command, "busy");
     }
   } else {
-    ReplyError(&command, "unknown_command");
+    DebugCommandReplyError(&g_runtime_logger, command, "unknown_command");
   }
 }
 
 static void TakeCommands(void) {
-  char line[kConsoleMaxLineLength + 1];
   const int64_t start_us = esp_timer_get_time();
   bool did_run = false;
-  while (ConsolePollLine(line)) {
-    RunCommand(line);
-    did_run = true;
+  for (;;) {
+    const int byte = ConsoleReadByte();
+    if (byte < 0) {
+      break;
+    }
+    DebugCommand command;
+    if (DebugCommandFeedByte(
+            &g_command_reader, (uint8_t)byte, &g_runtime_logger, &command)) {
+      RunCommand(&command);
+      did_run = true;
+    }
   }
   if (did_run) {
     g_clock.command_us += (uint64_t)(esp_timer_get_time() - start_us);
@@ -714,12 +568,12 @@ static void EmulatorTask(void* argument) {
     // Nothing to run. The display and console carry on, so the log says why.
     vTaskDelete(NULL);
   }
+  BootWatcherInit(&g_boot_watcher);
   g_clock.start_us = esp_timer_get_time();
   g_clock.anchor_us = g_clock.start_us;
   g_last_key_us = g_clock.start_us;
   uint64_t next_frame = kCyclesPerFrame;
   uint64_t next_status = 0;
-  uint64_t next_boot_poll = kCyclesPerBootPoll;
   for (;;) {
     TakeCommands();
     TakeKeys();
@@ -742,9 +596,8 @@ static void EmulatorTask(void* argument) {
         SendStatus();
       }
     }
-    if (g_clock.cycles >= next_boot_poll && g_boot_state < kBootDone) {
-      next_boot_poll += kCyclesPerBootPoll;
-      AdvanceBoot();
+    if (!BootWatcherIsOver(&g_boot_watcher)) {
+      PollBoot();
     }
     PaceToRealTime();
   }

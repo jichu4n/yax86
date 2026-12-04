@@ -28,6 +28,7 @@
 #include "runtime_log.h"
 #include "screen.h"
 #include "sdcard.h"
+#include "shared/boot/boot_watcher.h"
 #include "southbridge.h"
 #include "speaker.h"
 #include "stack_usage.h"
@@ -83,23 +84,6 @@ enum {
   // UpdateMaxSpeed() excludes them from stepping up.
   kMaxCyclesPerBusyInstruction = 64,
 
-  // The 80x25 text screen, which the boot is watched through. Character and
-  // attribute alternate, so the characters are the even bytes.
-  kScreenColumns = 80,
-  kScreenRows = 25,
-  kNumScreenCells = kScreenColumns * kScreenRows,
-  kBytesPerScreenCell = 2,
-  kFirstPrintableCharacter = 0x20,
-  kFirstNonPrintableCharacter = 0x7F,
-
-  // Enter, which answers DOS's date and time questions.
-  kEnterScancode = 0x1C,
-  // Emulated cycles between looks at the screen, 20 a second.
-  kBootPollCycles = Y_PLATFORM_CPU_CYCLES_PER_SECOND / 20,
-  // How much emulated time a boot may take before it is taken to have gone
-  // wrong. Reaching the prompt takes under six emulated seconds.
-  kBootMaxEmulatedSeconds = 30,
-
   // How often the status rows are composed again. Often enough that a drive's
   // light comes on while it is in use; core 1 is only handed them, and draws
   // only the rows that changed, when something has.
@@ -141,16 +125,6 @@ enum {
   kMaxLagUs = kMaxLagMs * kMicrosecondsPerMillisecond,
 };
 
-// How far the boot has got. DOS asks for the date and then the time before it
-// gives a prompt.
-typedef enum BootStage {
-  kBootStagePowerOn = 0,
-  kBootStageAnsweringDate,
-  kBootStageAnsweringTime,
-  kBootStagePrompt,
-  kBootStageFailed,
-} BootStage;
-
 static const char* const kBootStageNames[] = {
     [kBootStagePowerOn] = "running POST and loading DOS",
     [kBootStageAnsweringDate] = "answered the date prompt",
@@ -159,21 +133,12 @@ static const char* const kBootStageNames[] = {
     [kBootStageFailed] = "did not reach the prompt",
 };
 
-// The same, as a log gives them.
-static const char* const kBootStageEvents[] = {
-    [kBootStagePowerOn] = "power_on",
-    [kBootStageAnsweringDate] = "date_prompt",
-    [kBootStageAnsweringTime] = "time_prompt",
-    [kBootStagePrompt] = "prompt",
-    [kBootStageFailed] = "failed",
-};
-
 // How far the boot has got, for the status page and for the report a host
 // is sent.
 typedef struct RuntimeStatus {
-  BootStage boot_stage;
+  BootWatcher boot;
   // CPU cycles, guest time (in 4.77MHz-equivalent cycles) and host time at the
-  // point boot_stage was last changed.
+  // point boot.stage was last changed.
   uint64_t boot_cycles;
   uint64_t boot_guest_cycles;
   uint64_t boot_elapsed_us;
@@ -275,10 +240,7 @@ static bool g_is_vm_up;
 // Reporting
 // ============================================================================
 
-static bool IsBootOver(void) {
-  return g_status.boot_stage == kBootStagePrompt ||
-         g_status.boot_stage == kBootStageFailed;
-}
+static bool IsBootOver(void) { return BootWatcherIsOver(&g_status.boot); }
 
 // Host time since power on, and how much of it went to running the VM
 // rather than waiting for real time to catch up with it.
@@ -351,13 +313,13 @@ static void FormatBootLine(char* buffer, size_t size) {
                                Y_PLATFORM_CPU_CYCLES_PER_SECOND;
   const uint64_t host_ms =
       g_status.boot_elapsed_us / kMicrosecondsPerMillisecond;
-  if (g_status.boot_stage == kBootStagePowerOn) {
-    snprintf(buffer, size, "%s", kBootStageNames[g_status.boot_stage]);
+  if (g_status.boot.stage == kBootStagePowerOn) {
+    snprintf(buffer, size, "%s", kBootStageNames[g_status.boot.stage]);
     return;
   }
   snprintf(
       buffer, size, "%s at %llu.%03llus emulated, %llu.%03llus real",
-      kBootStageNames[g_status.boot_stage],
+      kBootStageNames[g_status.boot.stage],
       (unsigned long long)(emulated_ms / kMillisecondsPerSecond),
       (unsigned long long)(emulated_ms % kMillisecondsPerSecond),
       (unsigned long long)(host_ms / kMillisecondsPerSecond),
@@ -617,7 +579,7 @@ static void UpdateStatusRows(void) {
 // How far the boot has got, and what it took: the fields of a boot_stage
 // log, and of the boot's group of a report.
 #define BOOT_FIELDS()                                                         \
-  Y_LOG_STRING("stage", kBootStageEvents[g_status.boot_stage]),               \
+  Y_LOG_STRING("stage", BootWatcherStageName(g_status.boot.stage)),           \
       Y_LOG_UINT("instructions", g_status.num_instructions),                  \
       Y_LOG_UINT("cycles", g_status.boot_cycles),                             \
       Y_LOG_UINT(                                                             \
@@ -632,7 +594,7 @@ static void ReplyDiskImage(
     const DebugCommand* command, const char* group, const DiskImage* image) {
   const DiskImageStats* stats = &image->stats;
   DEBUG_COMMAND_REPLY_GROUP(
-      command, group,
+      &g_runtime_logger, command, group,
       Y_LOG_STRING("image", DiskImageDescribeStatus(image->status)),
       Y_LOG_STRING("path", image->path != NULL ? image->path : ""),
       Y_LOG_BOOL("fast_seek", image->uses_fast_seek),
@@ -653,7 +615,8 @@ static void ReplyDiskImage(
 static __noinline void ReportRunning(const DebugCommand* command) {
   const PagerStats pager = PagerGetStats();
   DEBUG_COMMAND_REPLY_GROUP(
-      command, "paging", Y_LOG_UINT("guest_ram_kb", GuestRAMSize() / 1024),
+      &g_runtime_logger, command, "paging",
+      Y_LOG_UINT("guest_ram_kb", GuestRAMSize() / 1024),
       Y_LOG_BOOL("on", g_is_paging),
       Y_LOG_BOOL("off_after_fault", g_init_status->is_after_fault),
       Y_LOG_UINT("frames", pager.num_frames),
@@ -664,10 +627,10 @@ static __noinline void ReportRunning(const DebugCommand* command) {
       Y_LOG_UINT("soft_faults", pager.num_soft_faults),
       Y_LOG_UINT("errors", pager.num_errors),
       Y_LOG_UINT("fault_us", pager.fault_us));
-  DEBUG_COMMAND_REPLY_GROUP(command, "boot", BOOT_FIELDS());
+  DEBUG_COMMAND_REPLY_GROUP(&g_runtime_logger, command, "boot", BOOT_FIELDS());
   const DisplayStats display = DisplayGetStats();
   DEBUG_COMMAND_REPLY_GROUP(
-      command, "display",
+      &g_runtime_logger, command, "display",
       Y_LOG_STRING("video_adapter", VMConfigVideoAdapterName(VideoAdapter())),
       Y_LOG_BOOL("draw_screen", YAX86_PICOCALC_DRAW_SCREEN),
       Y_LOG_BOOL("on", DisplayPowerIsOn()),
@@ -687,11 +650,12 @@ static __noinline void ReportDrives(const DebugCommand* command) {
   ReplyDiskImage(command, "hd1", HardDiskGetImage(kHardDisk1));
   ReplyDiskImage(command, "hd2", HardDiskGetImage(kHardDisk2));
   DEBUG_COMMAND_REPLY_GROUP(
-      command, "vm", Y_LOG_STRING("name", g_has_vm ? g_vm->entry.name : ""),
+      &g_runtime_logger, command, "vm",
+      Y_LOG_STRING("name", g_has_vm ? g_vm->entry.name : ""),
       Y_LOG_UINT("vms", g_vms->num_vms),
       Y_LOG_STRING("speed", VMConfigSpeedName(g_speed_mode)));
   DEBUG_COMMAND_REPLY_GROUP(
-      command, "menu", Y_LOG_BOOL("open", ScreenIsOpen()),
+      &g_runtime_logger, command, "menu", Y_LOG_BOOL("open", ScreenIsOpen()),
       Y_LOG_STRING("page", ScreenIsOpen() ? ScreenPageName() : ""));
 }
 
@@ -701,13 +665,14 @@ static __noinline void ReportPacing(const DebugCommand* command) {
                                    ? g_speed_controller.target_x100
                                    : kMaxSpeedMinRatioX100;
   DEBUG_COMMAND_REPLY_GROUP(
-      command, "speed", Y_LOG_STRING("mode", VMConfigSpeedName(g_speed_mode)),
+      &g_runtime_logger, command, "speed",
+      Y_LOG_STRING("mode", VMConfigSpeedName(g_speed_mode)),
       Y_LOG_UINT("cycles_per_pit_tick", g_platform.cycles_per_pit_tick),
       Y_LOG_UINT("target_x100", target_x100),
       Y_LOG_UINT("cpu_hz", EffectiveCPUCyclesPerSecond()),
       Y_LOG_UINT("cycles", g_clock.cycles));
   DEBUG_COMMAND_REPLY_GROUP(
-      command, "pacing", Y_LOG_UINT("real_us", ElapsedUs()),
+      &g_runtime_logger, command, "pacing", Y_LOG_UINT("real_us", ElapsedUs()),
       Y_LOG_UINT(
           "emulated_us", g_clock.guest_cycles * kMicrosecondsPerSecond /
                              Y_PLATFORM_CPU_CYCLES_PER_SECOND),
@@ -724,7 +689,7 @@ static void Report(const DebugCommand* command) {
   ReportRunning(command);
   ReportDrives(command);
   ReportPacing(command);
-  DebugCommandReplyOk(command);
+  DebugCommandReplyOk(&g_runtime_logger, command);
 }
 
 // Say the boot is over to a host that has attached since the last look, if
@@ -809,62 +774,7 @@ static bool InitVM(void) {
   return true;
 }
 
-// The character in a text screen cell, with anything unprintable read as a
-// space so that the screen matches the way it looks.
-static char ScreenCharacter(uint16_t cell) {
-  const uint8_t value = g_vram[cell * kBytesPerScreenCell];
-  return (value >= kFirstPrintableCharacter &&
-          value < kFirstNonPrintableCharacter)
-             ? (char)value
-             : ' ';
-}
-
-static bool ScreenContains(const char* needle) {
-  for (uint16_t start = 0; start < kNumScreenCells; ++start) {
-    uint16_t i = 0;
-    while (needle[i] != '\0' && start + i < kNumScreenCells &&
-           ScreenCharacter((uint16_t)(start + i)) == needle[i]) {
-      ++i;
-    }
-    if (needle[i] == '\0') {
-      return true;
-    }
-  }
-  return false;
-}
-
-// Answer whichever question DOS is asking, and return the stage the boot has
-// reached. The VM has no clock to set the date and time from, and
-// answering for the user keeps the boot the dos-boot workload, which is what
-// the speed figures measure.
-static BootStage AdvanceBoot(BootStage stage) {
-  switch (stage) {
-    case kBootStagePowerOn:
-      if (ScreenContains("Enter new date")) {
-        YKeyboardHandleKeyPress(&g_platform.keyboard, kEnterScancode);
-        return kBootStageAnsweringDate;
-      }
-      break;
-    case kBootStageAnsweringDate:
-      if (ScreenContains("Enter new time")) {
-        YKeyboardHandleKeyPress(&g_platform.keyboard, kEnterScancode);
-        return kBootStageAnsweringTime;
-      }
-      break;
-    case kBootStageAnsweringTime:
-      if (ScreenContains("A>")) {
-        return kBootStagePrompt;
-      }
-      break;
-    case kBootStagePrompt:
-    case kBootStageFailed:
-      break;
-  }
-  return stage;
-}
-
-static void SetBootStage(BootStage stage) {
-  g_status.boot_stage = stage;
+static void RecordBootStage(void) {
   g_status.boot_cycles = g_clock.cycles;
   g_status.boot_guest_cycles = g_clock.guest_cycles;
   g_status.boot_elapsed_us = ElapsedUs();
@@ -1060,90 +970,13 @@ static void TypeKey(SouthbridgeKeyEvent event) {
 // Commands
 // ============================================================================
 
-enum {
-  // CRT controller registers 12 to 15: where the screen starts in video
-  // memory, and where the cursor is, each in character cells.
-  kCRTCStartAddressHigh = 12,
-  kCRTCStartAddressLow = 13,
-  kCRTCCursorHigh = 14,
-  kCRTCCursorLow = 15,
-  kBytesPerTextCell = 2,
-  kMaxTextColumns = 80,
-};
-
-// The guest's text screen: the mode, the cursor, then a line for each row of
-// the screen with its characters as hex, as the guest's code page has them,
-// and with attrs=true another with their attributes. Hex, because a row of
-// box drawing characters escaped as text would not fit on a line.
-static void RunScreen(const DebugCommand* command) {
-  const YVideoState* video = &g_platform.video;
-  const YVideoModeMetadata* mode = YVideoGetModeMetadata(video);
-  if (mode->type != Y_VIDEO_MODE_TEXT || mode->columns > kMaxTextColumns) {
-    DebugCommandReplyError(command, "not_text_mode");
-    return;
-  }
-  const char* attrs = DebugCommandArgument(command, "attrs");
-  const bool has_attributes = attrs != NULL && attrs[0] == 't';
-  const uint8_t* registers = video->registers;
-  const uint32_t start = ((uint32_t)registers[kCRTCStartAddressHigh] << 8) |
-                         registers[kCRTCStartAddressLow];
-  const uint32_t cursor =
-      ((uint32_t)registers[kCRTCCursorHigh] << 8) | registers[kCRTCCursorLow];
-  const uint32_t num_cells = (uint32_t)mode->columns * mode->rows;
-  const uint32_t vram_size = YVideoGetAdapterMetadata(video)->vram_size;
-  // Where the cursor is on the screen, if it is on it at all.
-  const uint32_t cursor_cell = cursor - start;
-  if (cursor >= start && cursor_cell < num_cells) {
-    Y_LOG_REPLY(
-        &g_runtime_logger, command->id, command->name,
-        Y_LOG_HEX8("mode", mode->mode), Y_LOG_UINT("columns", mode->columns),
-        Y_LOG_UINT("rows", mode->rows),
-        Y_LOG_UINT("cursor_row", cursor_cell / mode->columns),
-        Y_LOG_UINT("cursor_column", cursor_cell % mode->columns));
-  } else {
-    Y_LOG_REPLY(
-        &g_runtime_logger, command->id, command->name,
-        Y_LOG_HEX8("mode", mode->mode), Y_LOG_UINT("columns", mode->columns),
-        Y_LOG_UINT("rows", mode->rows));
-  }
-  for (uint8_t row = 0; row < mode->rows; ++row) {
-    uint8_t characters[kMaxTextColumns];
-    uint8_t attributes[kMaxTextColumns];
-    for (uint8_t column = 0; column < mode->columns; ++column) {
-      // The screen can start anywhere, and wraps at the end of video memory.
-      const uint32_t cell = start + (uint32_t)row * mode->columns + column;
-      const uint32_t offset = (cell * kBytesPerTextCell) % vram_size;
-      characters[column] = g_vram[offset];
-      attributes[column] = g_vram[(offset + 1) % vram_size];
-    }
-    // Two hex digits a byte, and room for the null snprintf() writes after
-    // the last pair.
-    char hex[kMaxTextColumns * 2 + 1];
-    for (uint8_t column = 0; column < mode->columns; ++column) {
-      snprintf(&hex[column * 2], 3, "%02X", characters[column]);
-    }
-    Y_LOG_REPLY(
-        &g_runtime_logger, command->id, command->name, Y_LOG_UINT("row", row),
-        Y_LOG_STRING("chars", hex));
-    if (has_attributes) {
-      for (uint8_t column = 0; column < mode->columns; ++column) {
-        snprintf(&hex[column * 2], 3, "%02X", attributes[column]);
-      }
-      Y_LOG_REPLY(
-          &g_runtime_logger, command->id, command->name, Y_LOG_UINT("row", row),
-          Y_LOG_STRING("attrs", hex));
-    }
-  }
-  DebugCommandReplyOk(command);
-}
-
 // Answer a command: report and screen here, as they depend on the mode, and
 // any other with DebugCommandRunCommon().
 static void RunCommand(const DebugCommand* command) {
   if (DebugCommandIs(command, "report")) {
     Report(command);
   } else if (DebugCommandIs(command, "screen")) {
-    RunScreen(command);
+    DebugCommandRunScreen(&g_runtime_logger, command, &g_platform.video);
   } else {
     DebugCommandRunCommon(command);
   }
@@ -1360,9 +1193,7 @@ static __noinline void DrawMenu(void) {
 // menu is open, the VM is paused and the loop only looks after the menu,
 // the keyboard and commands.
 static void RunVM(bool is_vm_ready) {
-  const uint64_t max_boot_cycles =
-      (uint64_t)kBootMaxEmulatedSeconds * Y_PLATFORM_CPU_CYCLES_PER_SECOND;
-  uint64_t next_poll_cycles = kBootPollCycles;
+  BootWatcherInit(&g_status.boot);
   uint64_t next_render_cycles = kCyclesPerRender;
   bool is_running = is_vm_ready;
   absolute_time_t next_status_at = get_absolute_time();
@@ -1421,17 +1252,13 @@ static void RunVM(bool is_vm_ready) {
     }
 
     if (!IsBootOver() && !ScreenIsOpen()) {
-      BootStage stage = g_status.boot_stage;
-      if (!is_running || g_clock.guest_cycles >= max_boot_cycles) {
-        stage = kBootStageFailed;
-      } else if (g_clock.guest_cycles >= next_poll_cycles) {
-        do {
-          next_poll_cycles += kBootPollCycles;
-        } while (next_poll_cycles <= g_clock.guest_cycles);
-        stage = AdvanceBoot(stage);
-      }
-      if (stage != g_status.boot_stage) {
-        SetBootStage(stage);
+      const bool did_change =
+          !is_running ? BootWatcherFail(&g_status.boot)
+                      : BootWatcherPoll(
+                            &g_status.boot, g_vram, &g_platform.keyboard,
+                            g_clock.guest_cycles);
+      if (did_change) {
+        RecordBootStage();
       }
       if (IsBootOver()) {
         // DOS polls for a key at the prompt rather than halting, and the

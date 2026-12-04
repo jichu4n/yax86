@@ -5,15 +5,9 @@
 #ifndef YAX86_TDECK_CONSOLE_H
 #define YAX86_TDECK_CONSOLE_H
 
-#include <stdbool.h>
 #include <stddef.h>
 
 #include "core/platform.h"
-
-enum {
-  // The longest command line read; longer lines are dropped whole.
-  kConsoleMaxLineLength = 128,
-};
 
 // The loggers: the runtime's, used on the emulator's task, the display's,
 // used on the display's, the startup task's, used by app_main() and what it
@@ -41,8 +35,8 @@ extern const YLogModule kRuntimeLogModule;
 
 void ConsoleInit(void);
 
-// Read what has arrived without waiting, and return true with a whole line in
-// line, without its end, once one is in. Called from one task only.
-bool ConsolePollLine(char line[kConsoleMaxLineLength + 1]);
+// Read one byte from the USB Serial/JTAG port without waiting, returning the
+// byte (0..255) or -1 if none is ready. Called from one task only.
+int ConsoleReadByte(void);
 
 #endif  // YAX86_TDECK_CONSOLE_H

@@ -16,11 +16,14 @@ idf_component_register(
         "main.c"
         "sdcard.c"
         "speaker.c"
+        "${YAX86_ROOT}/shared/boot/boot_watcher.c"
+        "${YAX86_ROOT}/shared/debug/debug_protocol.c"
         "${floppy_data_prefix}.c"
         "${YAX86_CORE_ROOT}/core/yax86_core.c"
     INCLUDE_DIRS
         "."
         "${YAX86_CORE_ROOT}"
+        "${YAX86_ROOT}"
         "${CMAKE_CURRENT_BINARY_DIR}"
     PRIV_REQUIRES
         esp_adc

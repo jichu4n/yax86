@@ -187,6 +187,8 @@ add_executable(yax86_picocalc
     src/launcher_status_bar.c
     src/usb_descriptors.c
     src/usb_storage.c
+    "${YAX86_ROOT}/shared/boot/boot_watcher.c"
+    "${YAX86_ROOT}/shared/debug/debug_protocol.c"
     "${fatfs_dir}/ff.c"
     "${floppy_data_prefix}.c"
     "${YAX86_ROOT}/core/yax86_core.c"

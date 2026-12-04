@@ -272,14 +272,15 @@ static __noinline bool HandleMenuExit(uint8_t* copy_buffer, VMConfig* vm) {
 static void Report(const DebugCommand* command) {
   DebugCommandReportSystem(command);
   DEBUG_COMMAND_REPLY_GROUP(
-      command, "display", Y_LOG_BOOL("on", DisplayPowerIsOn()),
+      &g_runtime_logger, command, "display",
+      Y_LOG_BOOL("on", DisplayPowerIsOn()),
       Y_LOG_UINT("timeout_s", g_settings->display_timeout),
       Y_LOG_STRING("font", Font4x10Name(g_settings->font)));
   DEBUG_COMMAND_REPLY_GROUP(
-      command, "vm", Y_LOG_STRING("name", ""),
+      &g_runtime_logger, command, "vm", Y_LOG_STRING("name", ""),
       Y_LOG_UINT("vms", g_vms->num_vms));
   DEBUG_COMMAND_REPLY_GROUP(
-      command, "menu", Y_LOG_BOOL("open", true),
+      &g_runtime_logger, command, "menu", Y_LOG_BOOL("open", true),
       Y_LOG_STRING("page", ScreenPageName()),
       g_settings->boot_delay == kSettingsBootDelayNever
           ? Y_LOG_STRING("boot_delay", "never")
@@ -287,7 +288,7 @@ static void Report(const DebugCommand* command) {
       Y_LOG_UINT(
           "system_clock_mhz",
           SettingsSystemClockMHz(g_settings->system_clock)));
-  DebugCommandReplyOk(command);
+  DebugCommandReplyOk(&g_runtime_logger, command);
 }
 
 // Answer a command: report here, and screen with no_guest, as no guest runs
@@ -296,7 +297,7 @@ static void RunCommand(const DebugCommand* command) {
   if (DebugCommandIs(command, "report")) {
     Report(command);
   } else if (DebugCommandIs(command, "screen")) {
-    DebugCommandReplyError(command, "no_guest");
+    DebugCommandReplyError(&g_runtime_logger, command, "no_guest");
   } else {
     DebugCommandRunCommon(command);
   }
