@@ -20,6 +20,10 @@ enum {
   // Cycles per byte transferred over the data bus. The 8088's bus is 8 bits
   // wide, so a word costs twice a byte.
   Y_CPU_BUS_CYCLES_PER_BYTE = 4,
+  // Low-end published microcode cycle counts for 16-bit unsigned and signed
+  // multiply/divide instructions.
+  Y_CPU_MUL_WORD_CYCLES = 118,
+  Y_CPU_IMUL_WORD_CYCLES = 128,
 };
 
 // Cycles to compute the effective address of a ModR/M memory operand.

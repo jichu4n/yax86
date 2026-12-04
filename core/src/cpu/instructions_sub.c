@@ -23,7 +23,7 @@ Y_MODULE_PRIVATE YCPUInstructionResult YCPUExecuteSub(
 
 // SUB r/m8, r8
 // SUB r/m16, r16
-Y_MODULE_PRIVATE Y_HOT YCPUInstructionResult
+Y_MODULE_PRIVATE YCPUInstructionResult
 YCPUExecuteSubRegisterFromRegisterOrMemory(const YCPUInstructionContext* ctx) {
   YCPUOperand dest;
   YCPUReadRegisterOrMemoryOperand(ctx, &dest);
@@ -34,7 +34,7 @@ YCPUExecuteSubRegisterFromRegisterOrMemory(const YCPUInstructionContext* ctx) {
 
 // SUB r8, r/m8
 // SUB r16, r/m16
-Y_MODULE_PRIVATE Y_HOT YCPUInstructionResult
+Y_MODULE_PRIVATE YCPUInstructionResult
 YCPUExecuteSubRegisterOrMemoryFromRegister(const YCPUInstructionContext* ctx) {
   YCPUOperand dest;
   YCPUReadRegisterOperand(ctx, &dest);

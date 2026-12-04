@@ -1257,4 +1257,299 @@ TEST_F(SpecialisedHandlerTest, PagedWordReadAndWriteForms) {
       0, 2, 0xFE);
 }
 
+TEST_F(SpecialisedHandlerTest, RegRegWordAluForms) {
+  const uint8_t opcodes[] = {
+      0x01, 0x03,  // ADD r16, r16
+      0x29, 0x2B,  // SUB r16, r16
+      0x39, 0x3B,  // CMP r16, r16
+      0x09, 0x0B,  // OR r16, r16
+      0x31, 0x33,  // XOR r16, r16
+      0x11, 0x13,  // ADC r16, r16
+      0x19, 0x1B,  // SBB r16, r16
+  };
+  const uint16_t pairs[][2] = {
+      {0x0000, 0x0000}, {0x7FFF, 0x0001}, {0x8000, 0x8000},
+      {0x1234, 0x5678}, {0xFFFF, 0x0001},
+  };
+  for (uint8_t op : opcodes) {
+    for (const auto& p : pairs) {
+      for (uint16_t cf : {(uint16_t)0, (uint16_t)Y_CPU_CF}) {
+        // mod=3, reg=AX(0), rm=BX(3) -> 0xC3; and reg=rm=AX -> 0xC0.
+        for (uint8_t modrm : {0xC3, 0xC0}) {
+          ExpectLockstep(
+              "alu_r16_" + std::to_string(op), {op, modrm},
+              [p, cf](LockstepMachine& m) {
+                m.cpu.registers[Y_CPU_AX] = p[0];
+                m.cpu.registers[Y_CPU_BX] = p[1];
+                m.cpu.flags = (uint16_t)(0x0002 | cf);
+              });
+        }
+      }
+    }
+  }
+}
+
+TEST_F(SpecialisedHandlerTest, RegRegByteAndMovForms) {
+  // ADD, XOR, MOV r8, r8 in both directions across low and high byte regs.
+  const uint8_t byte_ops[] = {0x00, 0x02, 0x30, 0x32, 0x88, 0x8A};
+  // modrm: (reg=AL, rm=BH) -> 0xC7; (reg=AH, rm=BL) -> 0xE3; (reg=CH, rm=CH) ->
+  // 0xED.
+  const uint8_t modrms[] = {0xC7, 0xE3, 0xED};
+  for (uint8_t op : byte_ops) {
+    for (uint8_t modrm : modrms) {
+      ExpectLockstep(
+          "byte_r8_" + std::to_string(op), {op, modrm}, [](LockstepMachine& m) {
+            m.cpu.registers[Y_CPU_AX] = 0x7F81;
+            m.cpu.registers[Y_CPU_BX] = 0x807F;
+            m.cpu.registers[Y_CPU_CX] = 0xAA55;
+            m.cpu.flags = 0x0002 | Y_CPU_CF | Y_CPU_OF;
+          });
+    }
+  }
+
+  // MOV r8, imm8 (0xB0..0xB7) for all 8 byte registers.
+  for (uint8_t i = 0; i < 8; ++i) {
+    ExpectLockstep(
+        "mov_r8_imm8_" + std::to_string(i),
+        {(uint8_t)(0xB0 + i), (uint8_t)(0x37 + i * 0x11)},
+        [](LockstepMachine& m) {
+          m.cpu.registers[Y_CPU_AX] = 0x1122;
+          m.cpu.registers[Y_CPU_CX] = 0x3344;
+          m.cpu.registers[Y_CPU_DX] = 0x5566;
+          m.cpu.registers[Y_CPU_BX] = 0x7788;
+        });
+  }
+
+  // MOV Sreg, r16 (0x8E mod=3) and MOV r16, Sreg (0x8C mod=3), including
+  // reg=4..7 aliases wrapping mod 4.
+  for (uint8_t sreg = 0; sreg < 8; ++sreg) {
+    const uint8_t modrm = (uint8_t)(0xC0 | (sreg << 3) | 3);  // rm=BX
+    ExpectLockstep(
+        "mov_sreg_r16_" + std::to_string(sreg), {0x8E, modrm},
+        [](LockstepMachine& m) { m.cpu.registers[Y_CPU_BX] = 0x2345; });
+    ExpectLockstep(
+        "mov_r16_sreg_" + std::to_string(sreg), {0x8C, modrm},
+        [](LockstepMachine& m) {
+          m.cpu.registers[Y_CPU_ES] = 0x1111;
+          m.cpu.registers[Y_CPU_SS] = 0x2222;
+          m.cpu.registers[Y_CPU_DS] = 0x3333;
+          m.cpu.registers[Y_CPU_BX] = 0x0000;
+        });
+  }
+}
+
+TEST_F(SpecialisedHandlerTest, ImmediateAndAccumulatorAluForms) {
+  // CMP AL, imm8 (0x3C), TEST AL, imm8 (0xA8), CMP r8, imm8 (0x80/0x82 /7).
+  for (uint8_t imm : {0x00, 0x01, 0x7F, 0x80, 0xFF}) {
+    const auto setup = [](LockstepMachine& m) {
+      m.cpu.registers[Y_CPU_AX] = 0xAA80;
+      m.cpu.registers[Y_CPU_BX] = 0x7F55;
+      m.cpu.flags = 0x0002 | Y_CPU_CF | Y_CPU_OF;
+    };
+    ExpectLockstep("cmp_al_imm8", {0x3C, imm}, setup);
+    ExpectLockstep("test_al_imm8", {0xA8, imm}, setup);
+    // 0x80 /7 rm=BH (mod=3 reg=7 rm=7 -> 0xFF) and 0x82 /7 rm=BL (0xFB).
+    ExpectLockstep("cmp_r8_imm8_80", {0x80, 0xFF, imm}, setup);
+    ExpectLockstep("cmp_r8_imm8_82", {0x82, 0xFB, imm}, setup);
+  }
+
+  // CMP AX, imm16 (0x3D) and ADD AX, imm16 (0x05).
+  for (uint16_t imm : {0x0000, 0x0001, 0x7FFF, 0x8000, 0xFFFF}) {
+    const auto setup = [](LockstepMachine& m) {
+      m.cpu.registers[Y_CPU_AX] = 0x8000;
+      m.cpu.flags = 0x0002 | Y_CPU_CF;
+    };
+    const uint8_t lo = (uint8_t)(imm & 0xFF);
+    const uint8_t hi = (uint8_t)(imm >> 8);
+    ExpectLockstep("cmp_ax_imm16", {0x3D, lo, hi}, setup);
+    ExpectLockstep("add_ax_imm16", {0x05, lo, hi}, setup);
+  }
+
+  // ADC r16, simm8 (0x83 /2) and SBB r16, simm8 (0x83 /3).
+  for (uint8_t imm : {0x00, 0x01, 0x7F, 0x80, 0xFF}) {
+    for (uint16_t cf : {(uint16_t)0, (uint16_t)Y_CPU_CF}) {
+      const auto setup = [cf](LockstepMachine& m) {
+        m.cpu.registers[Y_CPU_DX] = 0x7FFF;
+        m.cpu.flags = (uint16_t)(0x0002 | cf);
+      };
+      // mod=3, reg=2 (ADC), rm=DX(2) -> 0xD2; reg=3 (SBB), rm=DX(2) -> 0xDA.
+      ExpectLockstep("adc_r16_simm8", {0x83, 0xD2, imm}, setup);
+      ExpectLockstep("sbb_r16_simm8", {0x83, 0xDA, imm}, setup);
+    }
+  }
+}
+
+TEST_F(SpecialisedHandlerTest, IncDecXchgCbwFlagsAndControlForms) {
+  // INC r16 (0x40..0x47) and DEC r16 (0x48..0x4F) preserve CF.
+  for (uint8_t i = 0; i < 8; ++i) {
+    for (uint16_t val : {0x0000, 0x7FFF, 0x8000, 0xFFFF}) {
+      for (uint16_t cf : {(uint16_t)0, (uint16_t)Y_CPU_CF}) {
+        const auto setup = [i, val, cf](LockstepMachine& m) {
+          m.cpu.registers[i] = val;
+          m.cpu.flags = (uint16_t)(0x0002 | cf);
+        };
+        ExpectLockstep("inc_r16", {(uint8_t)(0x40 + i)}, setup);
+        ExpectLockstep("dec_r16", {(uint8_t)(0x48 + i)}, setup);
+      }
+    }
+  }
+
+  // XCHG AX, r16 (0x90..0x97, including 0x90 NOP).
+  for (uint8_t i = 0; i < 8; ++i) {
+    ExpectLockstep(
+        "xchg_ax_r16_" + std::to_string(i), {(uint8_t)(0x90 + i)},
+        [i](LockstepMachine& m) {
+          m.cpu.registers[Y_CPU_AX] = 0x1234;
+          m.cpu.registers[i] = 0xABCD;
+        });
+  }
+
+  // XCHG r8, r8 (0x86 mod=3): distinct low/high regs and same reg.
+  for (uint8_t modrm : {0xC7, 0xE3, 0xC0}) {
+    ExpectLockstep("xchg_r8_r8", {0x86, modrm}, [](LockstepMachine& m) {
+      m.cpu.registers[Y_CPU_AX] = 0x1234;
+      m.cpu.registers[Y_CPU_BX] = 0x5678;
+    });
+  }
+
+  // CBW (0x98) with positive and negative AL.
+  for (uint16_t ax : {0xAB00, 0xAB7F, 0x1280, 0x12FF}) {
+    ExpectLockstep("cbw", {0x98}, [ax](LockstepMachine& m) {
+      m.cpu.registers[Y_CPU_AX] = ax;
+    });
+  }
+
+  // CLC, STC, CLI, STI, CLD, STD (0xF8..0xFD).
+  for (uint8_t op = 0xF8; op <= 0xFD; ++op) {
+    for (uint16_t flags :
+         {(uint16_t)0x0002,
+          (uint16_t)(0x0002 | Y_CPU_CF | Y_CPU_IF | Y_CPU_DF)}) {
+      ExpectLockstep(
+          "flag_op_" + std::to_string(op), {op},
+          [flags](LockstepMachine& m) { m.cpu.flags = flags; });
+    }
+  }
+
+  // PUSHF (0x9C) and POPF (0x9D, with TF=0 and TF=1).
+  ExpectLockstep("pushf", {0x9C}, [](LockstepMachine& m) {
+    m.cpu.flags = 0x0002 | Y_CPU_CF | Y_CPU_ZF | Y_CPU_IF | Y_CPU_DF | Y_CPU_OF;
+  });
+  for (uint16_t popped_flags :
+       {(uint16_t)0x0000, (uint16_t)0xFFFF, (uint16_t)(0x0002 | Y_CPU_TF)}) {
+    ExpectLockstep("popf", {0x9D}, [popped_flags](LockstepMachine& m) {
+      const uint32_t sp_addr = (((uint32_t)m.cpu.registers[Y_CPU_SS] << 4) +
+                                m.cpu.registers[Y_CPU_SP]) &
+                               0xFFFFFu;
+      m.memory[sp_addr] = (uint8_t)(popped_flags & 0xFF);
+      m.memory[sp_addr + 1] = (uint8_t)(popped_flags >> 8);
+    });
+  }
+
+  // Verify POPF setting TF=1 stops a multi-instruction run immediately so the
+  // following instruction runs on the next tick and traps.
+  {
+    LockstepMachine m;
+    m.Init(/*with_direct_window=*/true);
+    const uint32_t sp_addr = (((uint32_t)m.cpu.registers[Y_CPU_SS] << 4) +
+                              m.cpu.registers[Y_CPU_SP]) &
+                             0xFFFFFu;
+    const uint16_t tf_flags = 0x0002 | Y_CPU_TF;
+    m.memory[sp_addr] = (uint8_t)(tf_flags & 0xFF);
+    m.memory[sp_addr + 1] = (uint8_t)(tf_flags >> 8);
+    // POPF; INC AX; INC AX
+    LoadBytesAtCSIP(m, {0x9D, 0x40, 0x40});
+    m.cpu.registers[Y_CPU_AX] = 0;
+    ASSERT_EQ(YCPUTick(&m.cpu, 100), Y_CPU_TICK_EXECUTED);
+    // Must stop right after POPF (1 instruction retired, AX still 0, TF set).
+    EXPECT_EQ(YCPUNumInstructionsRetired(&m.cpu), 1u);
+    EXPECT_EQ(m.cpu.registers[Y_CPU_AX], 0u);
+    EXPECT_TRUE(YCPUGetFlag(&m.cpu, Y_CPU_TF));
+  }
+
+  // CALL far (0x9A) and JMP rel16 (0xE9).
+  ExpectLockstep("call_far", {0x9A, 0x34, 0x12, 0x78, 0x56}, nullptr);
+  ExpectLockstep("jmp_rel16_fwd", {0xE9, 0x10, 0x00}, nullptr);
+  ExpectLockstep("jmp_rel16_back", {0xE9, 0xF0, 0xFF}, nullptr);
+}
+
+TEST_F(SpecialisedHandlerTest, ShiftRotateNotAndMulForms) {
+  const uint16_t word_vals[] = {0x0000, 0x0001, 0x4000, 0x8000, 0xC000, 0xFFFF};
+  for (uint16_t val : word_vals) {
+    for (uint16_t cf : {(uint16_t)0, (uint16_t)Y_CPU_CF}) {
+      const auto setup = [val, cf](LockstepMachine& m) {
+        m.cpu.registers[Y_CPU_CX] = val;
+        m.cpu.flags = (uint16_t)(0x0002 | cf);
+      };
+      // 0xD1 mod=3 rm=CX(1): reg=4 (SHL) -> 0xE1, reg=5 (SHR) -> 0xE9,
+      // reg=2 (RCL) -> 0xD1.
+      ExpectLockstep("shl_r16_1", {0xD1, 0xE1}, setup);
+      ExpectLockstep("shr_r16_1", {0xD1, 0xE9}, setup);
+      ExpectLockstep("rcl_r16_1", {0xD1, 0xD1}, setup);
+      // 0xD0 mod=3 rm=CH(5): reg=4 (SHL) -> 0xE5, reg=5 (SHR) -> 0xED.
+      ExpectLockstep("shl_r8_1", {0xD0, 0xE5}, setup);
+      ExpectLockstep("shr_r8_1", {0xD0, 0xED}, setup);
+      // 0xF7 mod=3 reg=2 (NOT) rm=CX(1) -> 0xD1.
+      ExpectLockstep("not_r16", {0xF7, 0xD1}, setup);
+    }
+  }
+
+  // Confirm 0xD0 /6 and 0xD1 /6 (undocumented SETMO) stay on generic form.
+  {
+    LockstepMachine m;
+    m.Init(/*with_direct_window=*/true);
+    LoadBytesAtCSIP(m, {0xD1, 0xF1});
+    YCPUInstruction instr = {};
+    ASSERT_EQ(YCPUFetchNextInstruction(&m.cpu, &instr), Y_CPU_FETCH_SUCCESS);
+    EXPECT_EQ(instr.form, 0u);
+  }
+
+  // MUL r16 (0xF7 mod=3 reg=4 rm=BX -> 0xE3).
+  const uint16_t mul_pairs[][2] = {
+      {0x0000, 0x1234},
+      {0x0010, 0x0020},
+      {0x1000, 0x0020},
+      {0xFFFF, 0xFFFF},
+  };
+  for (const auto& p : mul_pairs) {
+    ExpectLockstep("mul_r16", {0xF7, 0xE3}, [p](LockstepMachine& m) {
+      m.cpu.registers[Y_CPU_AX] = p[0];
+      m.cpu.registers[Y_CPU_BX] = p[1];
+      m.cpu.registers[Y_CPU_DX] = 0x9999;
+    });
+  }
+
+  // IMUL m16 (0xF7 mod=0 reg=5 rm=[BX] -> 0x2F), direct, callback, and paged.
+  const int16_t imul_pairs[][2] = {
+      {0, 123}, {10, -20}, {-100, -200}, {30000, 2}, {-32768, -1},
+  };
+  for (const auto& p : imul_pairs) {
+    ExpectLockstep("imul_m16", {0xF7, 0x2F}, [p](LockstepMachine& m) {
+      m.cpu.registers[Y_CPU_AX] = (uint16_t)p[0];
+      m.cpu.registers[Y_CPU_BX] = 0x0100;
+      m.cpu.registers[Y_CPU_DX] = 0x9999;
+      const uint32_t addr =
+          (((uint32_t)m.cpu.registers[Y_CPU_DS] << 4) + 0x0100u) & 0xFFFFFu;
+      m.memory[addr] = (uint8_t)((uint16_t)p[1] & 0xFF);
+      m.memory[addr + 1] = (uint8_t)((uint16_t)p[1] >> 8);
+    });
+  }
+  // IMUL m16 over paged memory (resident dirty, straddling, and non-resident).
+  ExpectPagedLockstep(
+      "imul_m16_paged_resident", {0xF7, 0x2F},
+      [](PagedLockstepMachine& m) {
+        m.cpu.registers[Y_CPU_DS] = 0x0300;
+        m.cpu.registers[Y_CPU_BX] = 0x0010;
+        m.cpu.registers[Y_CPU_AX] = 0xFFFE;
+      },
+      0, 0);
+  ExpectPagedLockstep(
+      "imul_m16_paged_straddle", {0xF7, 0x2F},
+      [](PagedLockstepMachine& m) {
+        m.cpu.registers[Y_CPU_DS] = 0x0300;
+        m.cpu.registers[Y_CPU_BX] = 0x01FF;
+        m.cpu.registers[Y_CPU_AX] = 0x0123;
+      },
+      1, 0);
+}
+
 }  // namespace

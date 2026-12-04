@@ -10,7 +10,7 @@
 // ============================================================================
 
 // PUSH AX/CX/DX/BX/SP/BP/SI/DI
-Y_MODULE_PRIVATE Y_HOT YCPUInstructionResult
+Y_MODULE_PRIVATE YCPUInstructionResult
 YCPUExecutePushRegister(const YCPUInstructionContext* ctx) {
   YCPURegisterIndex register_index =
       (YCPURegisterIndex)(ctx->instruction->opcode - 0x50);
@@ -21,7 +21,7 @@ YCPUExecutePushRegister(const YCPUInstructionContext* ctx) {
 }
 
 // POP AX/CX/DX/BX/SP/BP/SI/DI
-Y_MODULE_PRIVATE Y_HOT YCPUInstructionResult
+Y_MODULE_PRIVATE YCPUInstructionResult
 YCPUExecutePopRegister(const YCPUInstructionContext* ctx) {
   YCPURegisterIndex register_index =
       (YCPURegisterIndex)(ctx->instruction->opcode - 0x58);
@@ -33,7 +33,7 @@ YCPUExecutePopRegister(const YCPUInstructionContext* ctx) {
 }
 
 // PUSH ES/CS/SS/DS
-Y_MODULE_PRIVATE Y_HOT YCPUInstructionResult
+Y_MODULE_PRIVATE YCPUInstructionResult
 YCPUExecutePushSegmentRegister(const YCPUInstructionContext* ctx) {
   YCPURegisterIndex register_index =
       (YCPURegisterIndex)(((ctx->instruction->opcode >> 3) & 0x03) + 8);
@@ -44,7 +44,7 @@ YCPUExecutePushSegmentRegister(const YCPUInstructionContext* ctx) {
 }
 
 // POP ES/CS/SS/DS
-Y_MODULE_PRIVATE Y_HOT YCPUInstructionResult
+Y_MODULE_PRIVATE YCPUInstructionResult
 YCPUExecutePopSegmentRegister(const YCPUInstructionContext* ctx) {
   // The segment register field is only two bits wide, which is what makes
   // 0x0F decode as POP CS on the 8086/8088. Popping into CS is legal there -

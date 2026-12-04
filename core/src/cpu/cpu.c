@@ -334,68 +334,302 @@ Y_FILE_PRIVATE uint8_t YCPUGetImmediateSize(
   }
 }
 
-// Selects the specialised execution form for a decoded instruction. Kept out
-// of line in flash so growing the form table does not inflate
-// YCPUDecodeInstructionFromFetchState() in SRAM (classification runs only once
-// per decoded instruction on cache miss).
+enum {
+  Y_CPU_FORM_CLASSIFY_GROUP_80 = Y_CPU_NUM_FORMS,
+  Y_CPU_FORM_CLASSIFY_GROUP_83,
+  Y_CPU_FORM_CLASSIFY_GROUP_D0,
+  Y_CPU_FORM_CLASSIFY_GROUP_D1,
+  Y_CPU_FORM_CLASSIFY_GROUP_F7,
+  Y_CPU_FORM_CLASSIFY_GROUP_FF,
+  Y_CPU_FORM_CLASSIFY_NON_REP_STOSW,
+  Y_CPU_FORM_CLASSIFY_NON_REP_LODSW,
+};
+
+Y_FILE_PRIVATE const uint8_t YCPUOpcodeFormTable[256][2] = {
+    {Y_CPU_FORM_GENERIC, Y_CPU_FORM_ADD_R8_R8},
+    {Y_CPU_FORM_GENERIC, Y_CPU_FORM_ADD_R16_R16},
+    {Y_CPU_FORM_GENERIC, Y_CPU_FORM_ADD_R8_R8},
+    {Y_CPU_FORM_ADD_R16_M16, Y_CPU_FORM_ADD_R16_R16},
+    {0, 0},
+    {Y_CPU_FORM_ADD_AX_IMM16, Y_CPU_FORM_GENERIC},
+    {Y_CPU_FORM_PUSH_SREG, Y_CPU_FORM_GENERIC},
+    {Y_CPU_FORM_POP_SREG, Y_CPU_FORM_GENERIC},
+    {0, 0},
+    {Y_CPU_FORM_GENERIC, Y_CPU_FORM_OR_R16_R16},
+    {0, 0},
+    {Y_CPU_FORM_GENERIC, Y_CPU_FORM_OR_R16_R16},
+    {0, 0},
+    {0, 0},
+    {Y_CPU_FORM_PUSH_SREG, Y_CPU_FORM_GENERIC},
+    {Y_CPU_FORM_POP_SREG, Y_CPU_FORM_GENERIC},
+    {0, 0},
+    {Y_CPU_FORM_GENERIC, Y_CPU_FORM_ADC_R16_R16},
+    {0, 0},
+    {Y_CPU_FORM_GENERIC, Y_CPU_FORM_ADC_R16_R16},
+    {0, 0},
+    {0, 0},
+    {Y_CPU_FORM_PUSH_SREG, Y_CPU_FORM_GENERIC},
+    {Y_CPU_FORM_POP_SREG, Y_CPU_FORM_GENERIC},
+    {0, 0},
+    {Y_CPU_FORM_GENERIC, Y_CPU_FORM_SBB_R16_R16},
+    {0, 0},
+    {Y_CPU_FORM_GENERIC, Y_CPU_FORM_SBB_R16_R16},
+    {0, 0},
+    {0, 0},
+    {Y_CPU_FORM_PUSH_SREG, Y_CPU_FORM_GENERIC},
+    {Y_CPU_FORM_POP_SREG, Y_CPU_FORM_GENERIC},
+    {0, 0},
+    {0, 0},
+    {0, 0},
+    {0, 0},
+    {0, 0},
+    {0, 0},
+    {0, 0},
+    {0, 0},
+    {0, 0},
+    {Y_CPU_FORM_GENERIC, Y_CPU_FORM_SUB_R16_R16},
+    {0, 0},
+    {Y_CPU_FORM_SUB_R16_M16, Y_CPU_FORM_SUB_R16_R16},
+    {0, 0},
+    {0, 0},
+    {0, 0},
+    {0, 0},
+    {Y_CPU_FORM_GENERIC, Y_CPU_FORM_XOR_R8_R8},
+    {Y_CPU_FORM_GENERIC, Y_CPU_FORM_XOR_R16_R16},
+    {Y_CPU_FORM_GENERIC, Y_CPU_FORM_XOR_R8_R8},
+    {Y_CPU_FORM_GENERIC, Y_CPU_FORM_XOR_R16_R16},
+    {0, 0},
+    {0, 0},
+    {0, 0},
+    {0, 0},
+    {Y_CPU_FORM_CMP_M8_R8, Y_CPU_FORM_GENERIC},
+    {Y_CPU_FORM_CMP_M16_R16, Y_CPU_FORM_CMP_R16_R16},
+    {Y_CPU_FORM_CMP_R8_M8, Y_CPU_FORM_GENERIC},
+    {Y_CPU_FORM_CMP_R16_M16, Y_CPU_FORM_CMP_R16_R16},
+    {Y_CPU_FORM_CMP_AL_IMM8, Y_CPU_FORM_GENERIC},
+    {Y_CPU_FORM_CMP_AX_IMM16, Y_CPU_FORM_GENERIC},
+    {0, 0},
+    {0, 0},
+    {Y_CPU_FORM_INC_R16, Y_CPU_FORM_GENERIC},
+    {Y_CPU_FORM_INC_R16, Y_CPU_FORM_GENERIC},
+    {Y_CPU_FORM_INC_R16, Y_CPU_FORM_GENERIC},
+    {Y_CPU_FORM_INC_R16, Y_CPU_FORM_GENERIC},
+    {Y_CPU_FORM_INC_R16, Y_CPU_FORM_GENERIC},
+    {Y_CPU_FORM_INC_R16, Y_CPU_FORM_GENERIC},
+    {Y_CPU_FORM_INC_R16, Y_CPU_FORM_GENERIC},
+    {Y_CPU_FORM_INC_R16, Y_CPU_FORM_GENERIC},
+    {Y_CPU_FORM_DEC_R16, Y_CPU_FORM_GENERIC},
+    {Y_CPU_FORM_DEC_R16, Y_CPU_FORM_GENERIC},
+    {Y_CPU_FORM_DEC_R16, Y_CPU_FORM_GENERIC},
+    {Y_CPU_FORM_DEC_R16, Y_CPU_FORM_GENERIC},
+    {Y_CPU_FORM_DEC_R16, Y_CPU_FORM_GENERIC},
+    {Y_CPU_FORM_DEC_R16, Y_CPU_FORM_GENERIC},
+    {Y_CPU_FORM_DEC_R16, Y_CPU_FORM_GENERIC},
+    {Y_CPU_FORM_DEC_R16, Y_CPU_FORM_GENERIC},
+    {Y_CPU_FORM_PUSH_R16, Y_CPU_FORM_GENERIC},
+    {Y_CPU_FORM_PUSH_R16, Y_CPU_FORM_GENERIC},
+    {Y_CPU_FORM_PUSH_R16, Y_CPU_FORM_GENERIC},
+    {Y_CPU_FORM_PUSH_R16, Y_CPU_FORM_GENERIC},
+    {Y_CPU_FORM_PUSH_R16, Y_CPU_FORM_GENERIC},
+    {Y_CPU_FORM_PUSH_R16, Y_CPU_FORM_GENERIC},
+    {Y_CPU_FORM_PUSH_R16, Y_CPU_FORM_GENERIC},
+    {Y_CPU_FORM_PUSH_R16, Y_CPU_FORM_GENERIC},
+    {Y_CPU_FORM_POP_R16, Y_CPU_FORM_GENERIC},
+    {Y_CPU_FORM_POP_R16, Y_CPU_FORM_GENERIC},
+    {Y_CPU_FORM_POP_R16, Y_CPU_FORM_GENERIC},
+    {Y_CPU_FORM_POP_R16, Y_CPU_FORM_GENERIC},
+    {Y_CPU_FORM_POP_R16, Y_CPU_FORM_GENERIC},
+    {Y_CPU_FORM_POP_R16, Y_CPU_FORM_GENERIC},
+    {Y_CPU_FORM_POP_R16, Y_CPU_FORM_GENERIC},
+    {Y_CPU_FORM_POP_R16, Y_CPU_FORM_GENERIC},
+    {Y_CPU_FORM_JCC_UNSIGNED, Y_CPU_FORM_GENERIC},
+    {Y_CPU_FORM_JCC_UNSIGNED, Y_CPU_FORM_GENERIC},
+    {Y_CPU_FORM_JCC_UNSIGNED, Y_CPU_FORM_GENERIC},
+    {Y_CPU_FORM_JCC_UNSIGNED, Y_CPU_FORM_GENERIC},
+    {Y_CPU_FORM_JCC_UNSIGNED, Y_CPU_FORM_GENERIC},
+    {Y_CPU_FORM_JCC_UNSIGNED, Y_CPU_FORM_GENERIC},
+    {Y_CPU_FORM_JCC_UNSIGNED, Y_CPU_FORM_GENERIC},
+    {Y_CPU_FORM_JCC_UNSIGNED, Y_CPU_FORM_GENERIC},
+    {Y_CPU_FORM_JCC_UNSIGNED, Y_CPU_FORM_GENERIC},
+    {Y_CPU_FORM_JCC_UNSIGNED, Y_CPU_FORM_GENERIC},
+    {Y_CPU_FORM_JCC_UNSIGNED, Y_CPU_FORM_GENERIC},
+    {Y_CPU_FORM_JCC_UNSIGNED, Y_CPU_FORM_GENERIC},
+    {Y_CPU_FORM_JCC_SIGNED, Y_CPU_FORM_GENERIC},
+    {Y_CPU_FORM_JCC_SIGNED, Y_CPU_FORM_GENERIC},
+    {Y_CPU_FORM_JCC_SIGNED, Y_CPU_FORM_GENERIC},
+    {Y_CPU_FORM_JCC_SIGNED, Y_CPU_FORM_GENERIC},
+    {Y_CPU_FORM_JCC_UNSIGNED, Y_CPU_FORM_GENERIC},
+    {Y_CPU_FORM_JCC_UNSIGNED, Y_CPU_FORM_GENERIC},
+    {Y_CPU_FORM_JCC_UNSIGNED, Y_CPU_FORM_GENERIC},
+    {Y_CPU_FORM_JCC_UNSIGNED, Y_CPU_FORM_GENERIC},
+    {Y_CPU_FORM_JCC_UNSIGNED, Y_CPU_FORM_GENERIC},
+    {Y_CPU_FORM_JCC_UNSIGNED, Y_CPU_FORM_GENERIC},
+    {Y_CPU_FORM_JCC_UNSIGNED, Y_CPU_FORM_GENERIC},
+    {Y_CPU_FORM_JCC_UNSIGNED, Y_CPU_FORM_GENERIC},
+    {Y_CPU_FORM_JCC_UNSIGNED, Y_CPU_FORM_GENERIC},
+    {Y_CPU_FORM_JCC_UNSIGNED, Y_CPU_FORM_GENERIC},
+    {Y_CPU_FORM_JCC_UNSIGNED, Y_CPU_FORM_GENERIC},
+    {Y_CPU_FORM_JCC_UNSIGNED, Y_CPU_FORM_GENERIC},
+    {Y_CPU_FORM_JCC_SIGNED, Y_CPU_FORM_GENERIC},
+    {Y_CPU_FORM_JCC_SIGNED, Y_CPU_FORM_GENERIC},
+    {Y_CPU_FORM_JCC_SIGNED, Y_CPU_FORM_GENERIC},
+    {Y_CPU_FORM_JCC_SIGNED, Y_CPU_FORM_GENERIC},
+    {Y_CPU_FORM_CLASSIFY_GROUP_80, Y_CPU_FORM_CLASSIFY_GROUP_80},
+    {0, 0},
+    {Y_CPU_FORM_CLASSIFY_GROUP_80, Y_CPU_FORM_CLASSIFY_GROUP_80},
+    {Y_CPU_FORM_CLASSIFY_GROUP_83, Y_CPU_FORM_CLASSIFY_GROUP_83},
+    {Y_CPU_FORM_GENERIC, Y_CPU_FORM_TEST_R8_R8},
+    {0, 0},
+    {Y_CPU_FORM_GENERIC, Y_CPU_FORM_XCHG_R8_R8},
+    {0, 0},
+    {Y_CPU_FORM_MOV_M8_R8, Y_CPU_FORM_MOV_R8_R8},
+    {Y_CPU_FORM_MOV_M16_R16, Y_CPU_FORM_MOV_RM16_R16},
+    {Y_CPU_FORM_MOV_R8_M8, Y_CPU_FORM_MOV_R8_R8},
+    {Y_CPU_FORM_MOV_R16_M16, Y_CPU_FORM_MOV_R16_R16},
+    {Y_CPU_FORM_GENERIC, Y_CPU_FORM_MOV_R16_SREG},
+    {Y_CPU_FORM_LEA, Y_CPU_FORM_GENERIC},
+    {Y_CPU_FORM_MOV_SREG_M16, Y_CPU_FORM_MOV_SREG_R16},
+    {0, 0},
+    {Y_CPU_FORM_XCHG_AX_R16, Y_CPU_FORM_GENERIC},
+    {Y_CPU_FORM_XCHG_AX_R16, Y_CPU_FORM_GENERIC},
+    {Y_CPU_FORM_XCHG_AX_R16, Y_CPU_FORM_GENERIC},
+    {Y_CPU_FORM_XCHG_AX_R16, Y_CPU_FORM_GENERIC},
+    {Y_CPU_FORM_XCHG_AX_R16, Y_CPU_FORM_GENERIC},
+    {Y_CPU_FORM_XCHG_AX_R16, Y_CPU_FORM_GENERIC},
+    {Y_CPU_FORM_XCHG_AX_R16, Y_CPU_FORM_GENERIC},
+    {Y_CPU_FORM_XCHG_AX_R16, Y_CPU_FORM_GENERIC},
+    {Y_CPU_FORM_CBW, Y_CPU_FORM_GENERIC},
+    {0, 0},
+    {Y_CPU_FORM_CALL_FAR, Y_CPU_FORM_GENERIC},
+    {0, 0},
+    {Y_CPU_FORM_PUSHF, Y_CPU_FORM_GENERIC},
+    {Y_CPU_FORM_POPF, Y_CPU_FORM_GENERIC},
+    {0, 0},
+    {0, 0},
+    {0, 0},
+    {Y_CPU_FORM_MOV_AX_MOFFS, Y_CPU_FORM_GENERIC},
+    {0, 0},
+    {0, 0},
+    {0, 0},
+    {0, 0},
+    {0, 0},
+    {0, 0},
+    {Y_CPU_FORM_TEST_AL_IMM8, Y_CPU_FORM_GENERIC},
+    {0, 0},
+    {0, 0},
+    {Y_CPU_FORM_CLASSIFY_NON_REP_STOSW, Y_CPU_FORM_GENERIC},
+    {0, 0},
+    {Y_CPU_FORM_CLASSIFY_NON_REP_LODSW, Y_CPU_FORM_GENERIC},
+    {0, 0},
+    {0, 0},
+    {Y_CPU_FORM_MOV_R8_IMM8, Y_CPU_FORM_GENERIC},
+    {Y_CPU_FORM_MOV_R8_IMM8, Y_CPU_FORM_GENERIC},
+    {Y_CPU_FORM_MOV_R8_IMM8, Y_CPU_FORM_GENERIC},
+    {Y_CPU_FORM_MOV_R8_IMM8, Y_CPU_FORM_GENERIC},
+    {Y_CPU_FORM_MOV_R8_IMM8, Y_CPU_FORM_GENERIC},
+    {Y_CPU_FORM_MOV_R8_IMM8, Y_CPU_FORM_GENERIC},
+    {Y_CPU_FORM_MOV_R8_IMM8, Y_CPU_FORM_GENERIC},
+    {Y_CPU_FORM_MOV_R8_IMM8, Y_CPU_FORM_GENERIC},
+    {Y_CPU_FORM_MOV_R16_IMM16, Y_CPU_FORM_GENERIC},
+    {Y_CPU_FORM_MOV_R16_IMM16, Y_CPU_FORM_GENERIC},
+    {Y_CPU_FORM_MOV_R16_IMM16, Y_CPU_FORM_GENERIC},
+    {Y_CPU_FORM_MOV_R16_IMM16, Y_CPU_FORM_GENERIC},
+    {Y_CPU_FORM_MOV_R16_IMM16, Y_CPU_FORM_GENERIC},
+    {Y_CPU_FORM_MOV_R16_IMM16, Y_CPU_FORM_GENERIC},
+    {Y_CPU_FORM_MOV_R16_IMM16, Y_CPU_FORM_GENERIC},
+    {Y_CPU_FORM_MOV_R16_IMM16, Y_CPU_FORM_GENERIC},
+    {0, 0},
+    {Y_CPU_FORM_RET, Y_CPU_FORM_GENERIC},
+    {0, 0},
+    {Y_CPU_FORM_RET, Y_CPU_FORM_GENERIC},
+    {Y_CPU_FORM_LOAD_SEGMENT_PTR, Y_CPU_FORM_GENERIC},
+    {Y_CPU_FORM_LOAD_SEGMENT_PTR, Y_CPU_FORM_GENERIC},
+    {Y_CPU_FORM_MOV_M8_IMM8, Y_CPU_FORM_GENERIC},
+    {Y_CPU_FORM_MOV_M16_IMM16, Y_CPU_FORM_GENERIC},
+    {0, 0},
+    {Y_CPU_FORM_RETF, Y_CPU_FORM_GENERIC},
+    {0, 0},
+    {Y_CPU_FORM_RETF, Y_CPU_FORM_GENERIC},
+    {0, 0},
+    {0, 0},
+    {0, 0},
+    {0, 0},
+    {Y_CPU_FORM_GENERIC, Y_CPU_FORM_CLASSIFY_GROUP_D0},
+    {Y_CPU_FORM_GENERIC, Y_CPU_FORM_CLASSIFY_GROUP_D1},
+    {0, 0},
+    {0, 0},
+    {0, 0},
+    {0, 0},
+    {0, 0},
+    {0, 0},
+    {0, 0},
+    {0, 0},
+    {0, 0},
+    {0, 0},
+    {0, 0},
+    {0, 0},
+    {0, 0},
+    {0, 0},
+    {0, 0},
+    {0, 0},
+    {Y_CPU_FORM_LOOP, Y_CPU_FORM_GENERIC},
+    {0, 0},
+    {0, 0},
+    {0, 0},
+    {0, 0},
+    {0, 0},
+    {Y_CPU_FORM_CALL_REL16, Y_CPU_FORM_GENERIC},
+    {Y_CPU_FORM_JMP_REL16, Y_CPU_FORM_GENERIC},
+    {0, 0},
+    {Y_CPU_FORM_JMP_REL8, Y_CPU_FORM_GENERIC},
+    {0, 0},
+    {0, 0},
+    {0, 0},
+    {0, 0},
+    {0, 0},
+    {0, 0},
+    {0, 0},
+    {0, 0},
+    {0, 0},
+    {0, 0},
+    {0, 0},
+    {Y_CPU_FORM_CLASSIFY_GROUP_F7, Y_CPU_FORM_CLASSIFY_GROUP_F7},
+    {Y_CPU_FORM_SET_CLEAR_FLAG, Y_CPU_FORM_GENERIC},
+    {Y_CPU_FORM_SET_CLEAR_FLAG, Y_CPU_FORM_GENERIC},
+    {Y_CPU_FORM_SET_CLEAR_FLAG, Y_CPU_FORM_GENERIC},
+    {Y_CPU_FORM_SET_CLEAR_FLAG, Y_CPU_FORM_GENERIC},
+    {Y_CPU_FORM_SET_CLEAR_FLAG, Y_CPU_FORM_GENERIC},
+    {Y_CPU_FORM_SET_CLEAR_FLAG, Y_CPU_FORM_GENERIC},
+    {0, 0},
+    {Y_CPU_FORM_CLASSIFY_GROUP_FF, Y_CPU_FORM_GENERIC},
+};
+
 Y_FILE_PRIVATE Y_NOINLINE uint8_t
-YCPUClassifyInstructionForm(const YCPUInstruction* instruction) {
-  const uint8_t opcode = instruction->opcode;
-  if ((opcode & 0xF0u) == 0x70u || (opcode & 0xF0u) == 0x60u) {
-    return (opcode & 0x0Fu) < 0x0Cu ? (uint8_t)Y_CPU_FORM_JCC_UNSIGNED
-                                    : (uint8_t)Y_CPU_FORM_JCC_SIGNED;
+YCPUClassifyInstructionForm(const YCPUInstruction* instruction, bool is_mod3) {
+  const uint8_t form =
+      YCPUOpcodeFormTable[instruction->opcode][is_mod3 ? 1 : 0];
+  if (form < (uint8_t)Y_CPU_NUM_FORMS) {
+    return form;
   }
-  if (opcode >= 0x50u && opcode <= 0x57u) {
-    return (uint8_t)Y_CPU_FORM_PUSH_R16;
-  }
-  if (opcode >= 0x58u && opcode <= 0x5Fu) {
-    return (uint8_t)Y_CPU_FORM_POP_R16;
-  }
-  if (opcode >= 0xB8u && opcode <= 0xBFu) {
-    return (uint8_t)Y_CPU_FORM_MOV_R16_IMM16;
-  }
-  switch (opcode) {
-    case 0x03:
-      return instruction->mod_rm.mod != 3 ? (uint8_t)Y_CPU_FORM_ADD_R16_M16
-                                          : (uint8_t)Y_CPU_FORM_GENERIC;
-    case 0x06:
-    case 0x0E:
-    case 0x16:
-    case 0x1E:
-      return (uint8_t)Y_CPU_FORM_PUSH_SREG;
-    case 0x07:
-    case 0x0F:
-    case 0x17:
-    case 0x1F:
-      return (uint8_t)Y_CPU_FORM_POP_SREG;
-    case 0x2B:
-      return instruction->mod_rm.mod != 3 ? (uint8_t)Y_CPU_FORM_SUB_R16_M16
-                                          : (uint8_t)Y_CPU_FORM_GENERIC;
-    case 0x38:
-      return instruction->mod_rm.mod != 3 ? (uint8_t)Y_CPU_FORM_CMP_M8_R8
-                                          : (uint8_t)Y_CPU_FORM_GENERIC;
-    case 0x39:
-      return instruction->mod_rm.mod != 3 ? (uint8_t)Y_CPU_FORM_CMP_M16_R16
-                                          : (uint8_t)Y_CPU_FORM_GENERIC;
-    case 0x3A:
-      return instruction->mod_rm.mod != 3 ? (uint8_t)Y_CPU_FORM_CMP_R8_M8
-                                          : (uint8_t)Y_CPU_FORM_GENERIC;
-    case 0x3B:
-      return instruction->mod_rm.mod != 3 ? (uint8_t)Y_CPU_FORM_CMP_R16_M16
-                                          : (uint8_t)Y_CPU_FORM_GENERIC;
-    case 0x80:
-    case 0x82:
-      return instruction->mod_rm.mod != 3 && instruction->mod_rm.reg == 7
-                 ? (uint8_t)Y_CPU_FORM_CMP_M8_IMM8
-                 : (uint8_t)Y_CPU_FORM_GENERIC;
-    case 0x83:
-      if (instruction->mod_rm.mod != 3) {
+  switch (form) {
+    case Y_CPU_FORM_CLASSIFY_GROUP_80:
+      if (instruction->mod_rm.reg == 7) {
+        return is_mod3 ? (uint8_t)Y_CPU_FORM_CMP_R8_IMM8
+                       : (uint8_t)Y_CPU_FORM_CMP_M8_IMM8;
+      }
+      return (uint8_t)Y_CPU_FORM_GENERIC;
+    case Y_CPU_FORM_CLASSIFY_GROUP_83:
+      if (!is_mod3) {
         return instruction->mod_rm.reg == 7 ? (uint8_t)Y_CPU_FORM_CMP_M16_SIMM8
                                             : (uint8_t)Y_CPU_FORM_GENERIC;
       }
       switch (instruction->mod_rm.reg) {
         case 0:
           return (uint8_t)Y_CPU_FORM_ADD_R16_SIMM8;
+        case 2:
+          return (uint8_t)Y_CPU_FORM_ADC_R16_SIMM8;
+        case 3:
+          return (uint8_t)Y_CPU_FORM_SBB_R16_SIMM8;
         case 5:
           return (uint8_t)Y_CPU_FORM_SUB_R16_SIMM8;
         case 7:
@@ -403,71 +637,55 @@ YCPUClassifyInstructionForm(const YCPUInstruction* instruction) {
         default:
           return (uint8_t)Y_CPU_FORM_GENERIC;
       }
-    case 0x84:
-      return instruction->mod_rm.mod == 3 ? (uint8_t)Y_CPU_FORM_TEST_R8_R8
-                                          : (uint8_t)Y_CPU_FORM_GENERIC;
-    case 0x88:
-      return instruction->mod_rm.mod != 3 ? (uint8_t)Y_CPU_FORM_MOV_M8_R8
-                                          : (uint8_t)Y_CPU_FORM_GENERIC;
-    case 0x89:
-      return instruction->mod_rm.mod == 3 ? (uint8_t)Y_CPU_FORM_MOV_RM16_R16
-                                          : (uint8_t)Y_CPU_FORM_MOV_M16_R16;
-    case 0x8A:
-      return instruction->mod_rm.mod != 3 ? (uint8_t)Y_CPU_FORM_MOV_R8_M8
-                                          : (uint8_t)Y_CPU_FORM_GENERIC;
-    case 0x8B:
-      return instruction->mod_rm.mod == 3 ? (uint8_t)Y_CPU_FORM_MOV_R16_R16
-                                          : (uint8_t)Y_CPU_FORM_MOV_R16_M16;
-    case 0x8D:
-      return instruction->mod_rm.mod != 3 ? (uint8_t)Y_CPU_FORM_LEA
-                                          : (uint8_t)Y_CPU_FORM_GENERIC;
-    case 0x8E:
-      return instruction->mod_rm.mod != 3 ? (uint8_t)Y_CPU_FORM_MOV_SREG_M16
-                                          : (uint8_t)Y_CPU_FORM_GENERIC;
-    case 0xA1:
-      return (uint8_t)Y_CPU_FORM_MOV_AX_MOFFS;
-    case 0xAB:
+    case Y_CPU_FORM_CLASSIFY_GROUP_D0:
+      if (instruction->mod_rm.reg == 4) {
+        return (uint8_t)Y_CPU_FORM_SHL_R8_1;
+      }
+      if (instruction->mod_rm.reg == 5) {
+        return (uint8_t)Y_CPU_FORM_SHR_R8_1;
+      }
+      return (uint8_t)Y_CPU_FORM_GENERIC;
+    case Y_CPU_FORM_CLASSIFY_GROUP_D1:
+      switch (instruction->mod_rm.reg) {
+        case 2:
+          return (uint8_t)Y_CPU_FORM_RCL_R16_1;
+        case 4:
+          return (uint8_t)Y_CPU_FORM_SHL_R16_1;
+        case 5:
+          return (uint8_t)Y_CPU_FORM_SHR_R16_1;
+        default:
+          return (uint8_t)Y_CPU_FORM_GENERIC;
+      }
+    case Y_CPU_FORM_CLASSIFY_GROUP_F7:
+      if (!is_mod3) {
+        return instruction->mod_rm.reg == 5 ? (uint8_t)Y_CPU_FORM_IMUL_M16
+                                            : (uint8_t)Y_CPU_FORM_GENERIC;
+      }
+      if (instruction->mod_rm.reg == 2) {
+        return (uint8_t)Y_CPU_FORM_NOT_R16;
+      }
+      if (instruction->mod_rm.reg == 4) {
+        return (uint8_t)Y_CPU_FORM_MUL_R16;
+      }
+      return (uint8_t)Y_CPU_FORM_GENERIC;
+    case Y_CPU_FORM_CLASSIFY_GROUP_FF:
+      if (instruction->mod_rm.reg == 0) {
+        return (uint8_t)Y_CPU_FORM_INC_M16;
+      }
+      if (instruction->mod_rm.reg >= 6) {
+        return (uint8_t)Y_CPU_FORM_PUSH_M16;
+      }
+      return (uint8_t)Y_CPU_FORM_GENERIC;
+    case Y_CPU_FORM_CLASSIFY_NON_REP_STOSW:
       return (instruction->prefixes &
               (uint8_t)Y_CPU_PREFIXES_REPETITION_MASK) == 0
                  ? (uint8_t)Y_CPU_FORM_STOSW
                  : (uint8_t)Y_CPU_FORM_GENERIC;
-    case 0xAD:
+    case Y_CPU_FORM_CLASSIFY_NON_REP_LODSW:
       return (instruction->prefixes &
               (uint8_t)Y_CPU_PREFIXES_REPETITION_MASK) == 0
                  ? (uint8_t)Y_CPU_FORM_LODSW
                  : (uint8_t)Y_CPU_FORM_GENERIC;
-    case 0xC1:
-    case 0xC3:
-      return (uint8_t)Y_CPU_FORM_RET;
-    case 0xC4:
-    case 0xC5:
-      return instruction->mod_rm.mod != 3 ? (uint8_t)Y_CPU_FORM_LOAD_SEGMENT_PTR
-                                          : (uint8_t)Y_CPU_FORM_GENERIC;
-    case 0xC6:
-      return instruction->mod_rm.mod != 3 ? (uint8_t)Y_CPU_FORM_MOV_M8_IMM8
-                                          : (uint8_t)Y_CPU_FORM_GENERIC;
-    case 0xC7:
-      return instruction->mod_rm.mod != 3 ? (uint8_t)Y_CPU_FORM_MOV_M16_IMM16
-                                          : (uint8_t)Y_CPU_FORM_GENERIC;
-    case 0xC9:
-    case 0xCB:
-      return (uint8_t)Y_CPU_FORM_RETF;
-    case 0xE2:
-      return (uint8_t)Y_CPU_FORM_LOOP;
-    case 0xE8:
-      return (uint8_t)Y_CPU_FORM_CALL_REL16;
-    case 0xEB:
-      return (uint8_t)Y_CPU_FORM_JMP_REL8;
-    case 0xFF:
-      if (instruction->mod_rm.mod != 3) {
-        if (instruction->mod_rm.reg == 0) {
-          return (uint8_t)Y_CPU_FORM_INC_M16;
-        }
-        if (instruction->mod_rm.reg >= 6) {
-          return (uint8_t)Y_CPU_FORM_PUSH_M16;
-        }
-      }
-      return (uint8_t)Y_CPU_FORM_GENERIC;
     default:
       return (uint8_t)Y_CPU_FORM_GENERIC;
   }
@@ -511,12 +729,14 @@ YCPUDecodeInstructionFromFetchState(
   // computed whether or not the instruction carries a ModR/M byte.
   uint8_t reg = 0;
   uint8_t ea_cycles = 0;
+  bool is_mod3 = false;
   if (metadata->has_modrm) {
     uint8_t mod_rm_byte = YCPUFetchNextInstructionByte(cpu, fetch_state);
     reg = (mod_rm_byte >> 3) & 0x07;
     instruction->mod_rm.mod = (mod_rm_byte >> 6) & 0x03;
     instruction->mod_rm.reg = reg;
     instruction->mod_rm.rm = mod_rm_byte & 0x07;
+    is_mod3 = instruction->mod_rm.mod == 3;
 
     // Displacement, sign-extended to 16 bits here so
     // YCPUGetMemoryOperandAddress can add it unconditionally without switching
@@ -566,7 +786,7 @@ YCPUDecodeInstructionFromFetchState(
   // is already in hand, so the base cost is read from an entry the decode has
   // loaded rather than indexed again from the caller.
   instruction->base_cycles = (uint8_t)(metadata->base_cycles + ea_cycles);
-  instruction->form = YCPUClassifyInstructionForm(instruction);
+  instruction->form = YCPUClassifyInstructionForm(instruction, is_mod3);
 
   return Y_CPU_FETCH_SUCCESS;
 }
@@ -926,10 +1146,11 @@ YCPUExecuteDecodedInstruction(
 }
 
 // Outcome of executing one decoded instruction through the YCPUFormHandlers[]
-// dispatch in YCPUTick(). Specialised forms cannot fail or trigger any mid-run
-// stop condition, so they return Y_CPU_STEP_CONTINUE unconditionally and
-// YCPUTick() tests one status value instead of re-checking interrupt/halt/TF/
-// port flags per instruction.
+// dispatch in YCPUTick(). Except for YCPUFormPopf() (which stops a run when
+// POPF sets TF), specialised forms cannot fail or trigger any mid-run stop
+// condition and return Y_CPU_STEP_CONTINUE unconditionally, so YCPUTick() tests
+// one status value instead of re-checking interrupt/halt/TF/port flags per
+// instruction.
 typedef enum YCPUStepResult {
   Y_CPU_STEP_CONTINUE = 0,
   Y_CPU_STEP_STOP_RUN = 1,
@@ -1336,6 +1557,424 @@ YCPUFormStosw(YCPUState* cpu, Y_UNUSED YCPUInstruction* instruction) {
   return Y_CPU_STEP_CONTINUE;
 }
 
+// Flag bitmasks for CLC/STC (0xF8-0xF9), CLI/STI (0xFA-0xFB), and
+// CLD/STD (0xFC-0xFD), indexed by (opcode - 0xF8) >> 1.
+Y_FILE_PRIVATE const uint16_t YCPUFormClearSetFlagBitmasks[] = {
+    Y_CPU_CF,
+    Y_CPU_IF,
+    Y_CPU_DF,
+};
+
+Y_FILE_PRIVATE Y_HOT YCPUStepResult
+YCPUFormAddR16R16(YCPUState* cpu, YCPUInstruction* instruction) {
+  const bool reg_is_dest = (instruction->opcode & 2u) != 0;
+  const uint8_t dest_index =
+      reg_is_dest ? instruction->mod_rm.reg : instruction->mod_rm.rm;
+  const uint8_t source_index =
+      reg_is_dest ? instruction->mod_rm.rm : instruction->mod_rm.reg;
+  const uint32_t op1 = cpu->registers[dest_index];
+  const uint32_t op2 = cpu->registers[source_index];
+  const uint32_t result = op1 + op2;
+  cpu->registers[dest_index] = (uint16_t)result;
+  YCPUSetFlagsAfterAdd(cpu, Y_CPU_WORD, op1, op2, result);
+  return Y_CPU_STEP_CONTINUE;
+}
+
+Y_FILE_PRIVATE Y_HOT YCPUStepResult
+YCPUFormSubR16R16(YCPUState* cpu, YCPUInstruction* instruction) {
+  const bool reg_is_dest = (instruction->opcode & 2u) != 0;
+  const uint8_t dest_index =
+      reg_is_dest ? instruction->mod_rm.reg : instruction->mod_rm.rm;
+  const uint8_t source_index =
+      reg_is_dest ? instruction->mod_rm.rm : instruction->mod_rm.reg;
+  const uint32_t op1 = cpu->registers[dest_index];
+  const uint32_t op2 = cpu->registers[source_index];
+  const uint32_t result = op1 - op2;
+  cpu->registers[dest_index] = (uint16_t)result;
+  YCPUSetFlagsAfterSub(cpu, Y_CPU_WORD, op1, op2, result);
+  return Y_CPU_STEP_CONTINUE;
+}
+
+Y_FILE_PRIVATE Y_HOT YCPUStepResult
+YCPUFormCmpR16R16(YCPUState* cpu, YCPUInstruction* instruction) {
+  const bool reg_is_dest = (instruction->opcode & 2u) != 0;
+  const uint8_t dest_index =
+      reg_is_dest ? instruction->mod_rm.reg : instruction->mod_rm.rm;
+  const uint8_t source_index =
+      reg_is_dest ? instruction->mod_rm.rm : instruction->mod_rm.reg;
+  const uint32_t op1 = cpu->registers[dest_index];
+  const uint32_t op2 = cpu->registers[source_index];
+  YCPUSetFlagsAfterSub(cpu, Y_CPU_WORD, op1, op2, op1 - op2);
+  return Y_CPU_STEP_CONTINUE;
+}
+
+Y_FILE_PRIVATE Y_HOT YCPUStepResult
+YCPUFormOrR16R16(YCPUState* cpu, YCPUInstruction* instruction) {
+  const bool reg_is_dest = (instruction->opcode & 2u) != 0;
+  const uint8_t dest_index =
+      reg_is_dest ? instruction->mod_rm.reg : instruction->mod_rm.rm;
+  const uint8_t source_index =
+      reg_is_dest ? instruction->mod_rm.rm : instruction->mod_rm.reg;
+  const uint32_t result =
+      (uint32_t)cpu->registers[dest_index] | cpu->registers[source_index];
+  cpu->registers[dest_index] = (uint16_t)result;
+  YCPUSetFlagsAfterBoolean(cpu, Y_CPU_WORD, result);
+  return Y_CPU_STEP_CONTINUE;
+}
+
+Y_FILE_PRIVATE Y_HOT YCPUStepResult
+YCPUFormXorR16R16(YCPUState* cpu, YCPUInstruction* instruction) {
+  const bool reg_is_dest = (instruction->opcode & 2u) != 0;
+  const uint8_t dest_index =
+      reg_is_dest ? instruction->mod_rm.reg : instruction->mod_rm.rm;
+  const uint8_t source_index =
+      reg_is_dest ? instruction->mod_rm.rm : instruction->mod_rm.reg;
+  const uint32_t result =
+      (uint32_t)cpu->registers[dest_index] ^ cpu->registers[source_index];
+  cpu->registers[dest_index] = (uint16_t)result;
+  YCPUSetFlagsAfterBoolean(cpu, Y_CPU_WORD, result);
+  return Y_CPU_STEP_CONTINUE;
+}
+
+Y_FILE_PRIVATE Y_HOT YCPUStepResult
+YCPUFormAddR8R8(YCPUState* cpu, YCPUInstruction* instruction) {
+  const bool reg_is_dest = (instruction->opcode & 2u) != 0;
+  const uint8_t dest_index =
+      reg_is_dest ? instruction->mod_rm.reg : instruction->mod_rm.rm;
+  const uint8_t source_index =
+      reg_is_dest ? instruction->mod_rm.rm : instruction->mod_rm.reg;
+  const uint32_t op1 = YCPUFormReadRegisterByte(cpu, dest_index);
+  const uint32_t op2 = YCPUFormReadRegisterByte(cpu, source_index);
+  const uint32_t result = op1 + op2;
+  YCPUFormWriteRegisterByte(cpu, dest_index, (uint8_t)result);
+  YCPUSetFlagsAfterAdd(cpu, Y_CPU_BYTE, op1, op2, result);
+  return Y_CPU_STEP_CONTINUE;
+}
+
+Y_FILE_PRIVATE Y_HOT YCPUStepResult
+YCPUFormXorR8R8(YCPUState* cpu, YCPUInstruction* instruction) {
+  const bool reg_is_dest = (instruction->opcode & 2u) != 0;
+  const uint8_t dest_index =
+      reg_is_dest ? instruction->mod_rm.reg : instruction->mod_rm.rm;
+  const uint8_t source_index =
+      reg_is_dest ? instruction->mod_rm.rm : instruction->mod_rm.reg;
+  const uint32_t result = (uint32_t)YCPUFormReadRegisterByte(cpu, dest_index) ^
+                          YCPUFormReadRegisterByte(cpu, source_index);
+  YCPUFormWriteRegisterByte(cpu, dest_index, (uint8_t)result);
+  YCPUSetFlagsAfterBoolean(cpu, Y_CPU_BYTE, result);
+  return Y_CPU_STEP_CONTINUE;
+}
+
+Y_FILE_PRIVATE Y_HOT YCPUStepResult
+YCPUFormMovR8R8(YCPUState* cpu, YCPUInstruction* instruction) {
+  const bool reg_is_dest = (instruction->opcode & 2u) != 0;
+  const uint8_t dest_index =
+      reg_is_dest ? instruction->mod_rm.reg : instruction->mod_rm.rm;
+  const uint8_t source_index =
+      reg_is_dest ? instruction->mod_rm.rm : instruction->mod_rm.reg;
+  YCPUFormWriteRegisterByte(
+      cpu, dest_index, YCPUFormReadRegisterByte(cpu, source_index));
+  return Y_CPU_STEP_CONTINUE;
+}
+
+Y_FILE_PRIVATE Y_HOT YCPUStepResult
+YCPUFormMovR8Imm8(YCPUState* cpu, YCPUInstruction* instruction) {
+  YCPUFormWriteRegisterByte(
+      cpu, (uint8_t)(instruction->opcode - 0xB0u),
+      (uint8_t)instruction->immediate);
+  return Y_CPU_STEP_CONTINUE;
+}
+
+Y_FILE_PRIVATE Y_HOT YCPUStepResult
+YCPUFormMovSregR16(YCPUState* cpu, YCPUInstruction* instruction) {
+  cpu->registers[Y_CPU_ES + (instruction->mod_rm.reg & 3u)] =
+      cpu->registers[instruction->mod_rm.rm];
+  return Y_CPU_STEP_CONTINUE;
+}
+
+Y_FILE_PRIVATE Y_HOT YCPUStepResult
+YCPUFormMovR16Sreg(YCPUState* cpu, YCPUInstruction* instruction) {
+  cpu->registers[instruction->mod_rm.rm] =
+      cpu->registers[Y_CPU_ES + (instruction->mod_rm.reg & 3u)];
+  return Y_CPU_STEP_CONTINUE;
+}
+
+Y_FILE_PRIVATE Y_HOT YCPUStepResult
+YCPUFormCmpAlImm8(YCPUState* cpu, YCPUInstruction* instruction) {
+  const uint32_t op1 = cpu->registers[Y_CPU_AX] & 0xFFu;
+  const uint32_t op2 = instruction->immediate & 0xFFu;
+  YCPUSetFlagsAfterSub(cpu, Y_CPU_BYTE, op1, op2, op1 - op2);
+  return Y_CPU_STEP_CONTINUE;
+}
+
+Y_FILE_PRIVATE Y_HOT YCPUStepResult
+YCPUFormCmpAxImm16(YCPUState* cpu, YCPUInstruction* instruction) {
+  const uint32_t op1 = cpu->registers[Y_CPU_AX];
+  const uint32_t op2 = instruction->immediate;
+  YCPUSetFlagsAfterSub(cpu, Y_CPU_WORD, op1, op2, op1 - op2);
+  return Y_CPU_STEP_CONTINUE;
+}
+
+Y_FILE_PRIVATE Y_HOT YCPUStepResult
+YCPUFormAddAxImm16(YCPUState* cpu, YCPUInstruction* instruction) {
+  const uint32_t op1 = cpu->registers[Y_CPU_AX];
+  const uint32_t op2 = instruction->immediate;
+  const uint32_t result = op1 + op2;
+  cpu->registers[Y_CPU_AX] = (uint16_t)result;
+  YCPUSetFlagsAfterAdd(cpu, Y_CPU_WORD, op1, op2, result);
+  return Y_CPU_STEP_CONTINUE;
+}
+
+Y_FILE_PRIVATE Y_HOT YCPUStepResult
+YCPUFormAdcR16Simm8(YCPUState* cpu, YCPUInstruction* instruction) {
+  const uint8_t register_index = instruction->mod_rm.rm;
+  const uint32_t op1 = cpu->registers[register_index];
+  const uint32_t op2 = (uint16_t)(int16_t)(int8_t)instruction->immediate;
+  const uint32_t carry = (uint32_t)YCPUGetFlag(cpu, Y_CPU_CF);
+  const uint32_t result = op1 + op2 + carry;
+  cpu->registers[register_index] = (uint16_t)result;
+  YCPUSetFlagsAfterAdd(cpu, Y_CPU_WORD, op1, op2, result);
+  return Y_CPU_STEP_CONTINUE;
+}
+
+Y_FILE_PRIVATE Y_HOT YCPUStepResult
+YCPUFormSbbR16Simm8(YCPUState* cpu, YCPUInstruction* instruction) {
+  const uint8_t register_index = instruction->mod_rm.rm;
+  const uint32_t op1 = cpu->registers[register_index];
+  const uint32_t op2 = (uint16_t)(int16_t)(int8_t)instruction->immediate;
+  const uint32_t borrow = (uint32_t)YCPUGetFlag(cpu, Y_CPU_CF);
+  const uint32_t result = op1 - op2 - borrow;
+  cpu->registers[register_index] = (uint16_t)result;
+  YCPUSetFlagsAfterSub(cpu, Y_CPU_WORD, op1, op2, result);
+  return Y_CPU_STEP_CONTINUE;
+}
+
+Y_FILE_PRIVATE Y_HOT YCPUStepResult
+YCPUFormIncR16(YCPUState* cpu, YCPUInstruction* instruction) {
+  const uint8_t register_index = (uint8_t)(instruction->opcode - 0x40u);
+  const uint32_t op1 = cpu->registers[register_index];
+  const uint32_t result = op1 + 1u;
+  cpu->registers[register_index] = (uint16_t)result;
+  YCPUSetFlagsAfterInc(cpu, Y_CPU_WORD, op1, result);
+  return Y_CPU_STEP_CONTINUE;
+}
+
+Y_FILE_PRIVATE Y_HOT YCPUStepResult
+YCPUFormDecR16(YCPUState* cpu, YCPUInstruction* instruction) {
+  const uint8_t register_index = (uint8_t)(instruction->opcode - 0x48u);
+  const uint32_t op1 = cpu->registers[register_index];
+  const uint32_t result = op1 - 1u;
+  cpu->registers[register_index] = (uint16_t)result;
+  YCPUSetFlagsAfterDec(cpu, Y_CPU_WORD, op1, result);
+  return Y_CPU_STEP_CONTINUE;
+}
+
+Y_FILE_PRIVATE Y_HOT YCPUStepResult
+YCPUFormCbw(YCPUState* cpu, Y_UNUSED YCPUInstruction* instruction) {
+  cpu->registers[Y_CPU_AX] =
+      (uint16_t)(int16_t)(int8_t)(cpu->registers[Y_CPU_AX] & 0xFFu);
+  return Y_CPU_STEP_CONTINUE;
+}
+
+Y_FILE_PRIVATE Y_HOT YCPUStepResult
+YCPUFormSetClearFlag(YCPUState* cpu, YCPUInstruction* instruction) {
+  const uint8_t opcode_index = (uint8_t)(instruction->opcode - 0xF8u);
+  YCPUSetFlag(
+      cpu, (YCPUFlag)YCPUFormClearSetFlagBitmasks[opcode_index >> 1],
+      (opcode_index & 1u) != 0);
+  return Y_CPU_STEP_CONTINUE;
+}
+
+Y_FILE_PRIVATE Y_HOT YCPUStepResult
+YCPUFormShlR16By1(YCPUState* cpu, YCPUInstruction* instruction) {
+  const uint8_t register_index = instruction->mod_rm.rm;
+  const uint32_t value = cpu->registers[register_index];
+  const uint32_t result = (value << 1) & 0xFFFFu;
+  cpu->registers[register_index] = (uint16_t)result;
+  const bool carry = (value & 0x8000u) != 0;
+  const bool overflow = carry != ((result & 0x8000u) != 0);
+  YCPUSetFlagsAfterShift(cpu, Y_CPU_WORD, result, carry, overflow);
+  return Y_CPU_STEP_CONTINUE;
+}
+
+Y_FILE_PRIVATE Y_HOT YCPUStepResult
+YCPUFormShrR8By1(YCPUState* cpu, YCPUInstruction* instruction) {
+  const uint8_t register_index = instruction->mod_rm.rm;
+  const uint32_t value = YCPUFormReadRegisterByte(cpu, register_index);
+  const uint32_t result = value >> 1;
+  YCPUFormWriteRegisterByte(cpu, register_index, (uint8_t)result);
+  const bool carry = (value & 1u) != 0;
+  const bool overflow = (value & 0x80u) != 0;
+  YCPUSetFlagsAfterShift(cpu, Y_CPU_BYTE, result, carry, overflow);
+  return Y_CPU_STEP_CONTINUE;
+}
+
+Y_FILE_PRIVATE Y_HOT YCPUStepResult
+YCPUFormAdcR16R16(YCPUState* cpu, YCPUInstruction* instruction) {
+  const bool reg_is_dest = (instruction->opcode & 2u) != 0;
+  const uint8_t dest_index =
+      reg_is_dest ? instruction->mod_rm.reg : instruction->mod_rm.rm;
+  const uint8_t source_index =
+      reg_is_dest ? instruction->mod_rm.rm : instruction->mod_rm.reg;
+  const uint32_t op1 = cpu->registers[dest_index];
+  const uint32_t op2 = cpu->registers[source_index];
+  const uint32_t carry = (uint32_t)YCPUGetFlag(cpu, Y_CPU_CF);
+  const uint32_t result = op1 + op2 + carry;
+  cpu->registers[dest_index] = (uint16_t)result;
+  YCPUSetFlagsAfterAdd(cpu, Y_CPU_WORD, op1, op2, result);
+  return Y_CPU_STEP_CONTINUE;
+}
+
+Y_FILE_PRIVATE Y_HOT YCPUStepResult
+YCPUFormSbbR16R16(YCPUState* cpu, YCPUInstruction* instruction) {
+  const bool reg_is_dest = (instruction->opcode & 2u) != 0;
+  const uint8_t dest_index =
+      reg_is_dest ? instruction->mod_rm.reg : instruction->mod_rm.rm;
+  const uint8_t source_index =
+      reg_is_dest ? instruction->mod_rm.rm : instruction->mod_rm.reg;
+  const uint32_t op1 = cpu->registers[dest_index];
+  const uint32_t op2 = cpu->registers[source_index];
+  const uint32_t borrow = (uint32_t)YCPUGetFlag(cpu, Y_CPU_CF);
+  const uint32_t result = op1 - op2 - borrow;
+  cpu->registers[dest_index] = (uint16_t)result;
+  YCPUSetFlagsAfterSub(cpu, Y_CPU_WORD, op1, op2, result);
+  return Y_CPU_STEP_CONTINUE;
+}
+
+Y_FILE_PRIVATE Y_HOT YCPUStepResult
+YCPUFormTestAlImm8(YCPUState* cpu, YCPUInstruction* instruction) {
+  const uint32_t result =
+      (cpu->registers[Y_CPU_AX] & 0xFFu) & (instruction->immediate & 0xFFu);
+  YCPUSetFlagsAfterBoolean(cpu, Y_CPU_BYTE, result);
+  return Y_CPU_STEP_CONTINUE;
+}
+
+Y_FILE_PRIVATE Y_HOT YCPUStepResult
+YCPUFormCmpR8Imm8(YCPUState* cpu, YCPUInstruction* instruction) {
+  const uint32_t op1 = YCPUFormReadRegisterByte(cpu, instruction->mod_rm.rm);
+  const uint32_t op2 = instruction->immediate & 0xFFu;
+  YCPUSetFlagsAfterSub(cpu, Y_CPU_BYTE, op1, op2, op1 - op2);
+  return Y_CPU_STEP_CONTINUE;
+}
+
+Y_FILE_PRIVATE Y_HOT YCPUStepResult
+YCPUFormXchgAxR16(YCPUState* cpu, YCPUInstruction* instruction) {
+  const uint8_t register_index = (uint8_t)(instruction->opcode - 0x90u);
+  const uint16_t temp = cpu->registers[Y_CPU_AX];
+  cpu->registers[Y_CPU_AX] = cpu->registers[register_index];
+  cpu->registers[register_index] = temp;
+  return Y_CPU_STEP_CONTINUE;
+}
+
+Y_FILE_PRIVATE Y_HOT YCPUStepResult
+YCPUFormXchgR8R8(YCPUState* cpu, YCPUInstruction* instruction) {
+  const uint8_t reg_index = instruction->mod_rm.reg;
+  const uint8_t rm_index = instruction->mod_rm.rm;
+  const uint8_t reg_value = YCPUFormReadRegisterByte(cpu, reg_index);
+  const uint8_t rm_value = YCPUFormReadRegisterByte(cpu, rm_index);
+  YCPUFormWriteRegisterByte(cpu, rm_index, reg_value);
+  YCPUFormWriteRegisterByte(cpu, reg_index, rm_value);
+  return Y_CPU_STEP_CONTINUE;
+}
+
+Y_FILE_PRIVATE Y_HOT YCPUStepResult
+YCPUFormPushf(YCPUState* cpu, Y_UNUSED YCPUInstruction* instruction) {
+  YCPUPushValue(cpu, cpu->flags);
+  return Y_CPU_STEP_CONTINUE;
+}
+
+Y_FILE_PRIVATE Y_HOT YCPUStepResult
+YCPUFormPopf(YCPUState* cpu, Y_UNUSED YCPUInstruction* instruction) {
+  cpu->flags = YCPUToFlagsRegisterValue(YCPUPop(cpu));
+  return YCPUGetFlag(cpu, Y_CPU_TF) ? Y_CPU_STEP_STOP_RUN : Y_CPU_STEP_CONTINUE;
+}
+
+Y_FILE_PRIVATE Y_HOT YCPUStepResult
+YCPUFormCallFar(YCPUState* cpu, YCPUInstruction* instruction) {
+  YCPUPushValue(cpu, cpu->registers[Y_CPU_CS]);
+  YCPUPushValue(cpu, cpu->registers[Y_CPU_IP]);
+  cpu->registers[Y_CPU_CS] = instruction->displacement;
+  cpu->registers[Y_CPU_IP] = instruction->immediate;
+  return Y_CPU_STEP_CONTINUE;
+}
+
+Y_FILE_PRIVATE Y_HOT YCPUStepResult
+YCPUFormJmpRel16(YCPUState* cpu, YCPUInstruction* instruction) {
+  cpu->registers[Y_CPU_IP] =
+      YCPUAddSignedOffsetWord(cpu->registers[Y_CPU_IP], instruction->immediate);
+  return Y_CPU_STEP_CONTINUE;
+}
+
+Y_FILE_PRIVATE Y_HOT YCPUStepResult
+YCPUFormShrR16By1(YCPUState* cpu, YCPUInstruction* instruction) {
+  const uint8_t register_index = instruction->mod_rm.rm;
+  const uint32_t value = cpu->registers[register_index];
+  const uint32_t result = value >> 1;
+  cpu->registers[register_index] = (uint16_t)result;
+  const bool carry = (value & 1u) != 0;
+  const bool overflow = (value & 0x8000u) != 0;
+  YCPUSetFlagsAfterShift(cpu, Y_CPU_WORD, result, carry, overflow);
+  return Y_CPU_STEP_CONTINUE;
+}
+
+Y_FILE_PRIVATE Y_HOT YCPUStepResult
+YCPUFormRclR16By1(YCPUState* cpu, YCPUInstruction* instruction) {
+  const uint8_t register_index = instruction->mod_rm.rm;
+  const uint32_t value = cpu->registers[register_index];
+  const uint32_t old_carry = (uint32_t)YCPUGetFlag(cpu, Y_CPU_CF);
+  const uint32_t result = ((value << 1) | old_carry) & 0xFFFFu;
+  cpu->registers[register_index] = (uint16_t)result;
+  const bool carry = (value & 0x8000u) != 0;
+  const bool overflow = carry != ((result & 0x8000u) != 0);
+  YCPUSetCarryAndOverflowFlags(cpu, carry, overflow);
+  return Y_CPU_STEP_CONTINUE;
+}
+
+Y_FILE_PRIVATE Y_HOT YCPUStepResult
+YCPUFormShlR8By1(YCPUState* cpu, YCPUInstruction* instruction) {
+  const uint8_t register_index = instruction->mod_rm.rm;
+  const uint32_t value = YCPUFormReadRegisterByte(cpu, register_index);
+  const uint32_t result = (value << 1) & 0xFFu;
+  YCPUFormWriteRegisterByte(cpu, register_index, (uint8_t)result);
+  const bool carry = (value & 0x80u) != 0;
+  const bool overflow = carry != ((result & 0x80u) != 0);
+  YCPUSetFlagsAfterShift(cpu, Y_CPU_BYTE, result, carry, overflow);
+  return Y_CPU_STEP_CONTINUE;
+}
+
+Y_FILE_PRIVATE Y_HOT YCPUStepResult
+YCPUFormNotR16(YCPUState* cpu, YCPUInstruction* instruction) {
+  const uint8_t register_index = instruction->mod_rm.rm;
+  cpu->registers[register_index] = (uint16_t)(~cpu->registers[register_index]);
+  return Y_CPU_STEP_CONTINUE;
+}
+
+Y_FILE_PRIVATE Y_HOT YCPUStepResult
+YCPUFormMulR16(YCPUState* cpu, YCPUInstruction* instruction) {
+  YCPUAddCycles(cpu, Y_CPU_MUL_WORD_CYCLES);
+  const uint32_t result = (uint32_t)cpu->registers[Y_CPU_AX] *
+                          cpu->registers[instruction->mod_rm.rm];
+  cpu->registers[Y_CPU_AX] = (uint16_t)result;
+  cpu->registers[Y_CPU_DX] = (uint16_t)(result >> 16);
+  const bool did_overflow = result > 0xFFFFu;
+  YCPUSetCarryAndOverflowFlags(cpu, did_overflow, did_overflow);
+  return Y_CPU_STEP_CONTINUE;
+}
+
+Y_FILE_PRIVATE Y_HOT YCPUStepResult
+YCPUFormImulM16(YCPUState* cpu, YCPUInstruction* instruction) {
+  YCPUAddCycles(cpu, Y_CPU_IMUL_WORD_CYCLES);
+  const int32_t op1 = (int16_t)cpu->registers[Y_CPU_AX];
+  const int32_t op2 = (int16_t)YCPUReadEffectiveMemoryWord(cpu, instruction);
+  const int32_t result = op1 * op2;
+  cpu->registers[Y_CPU_AX] = (uint16_t)result;
+  cpu->registers[Y_CPU_DX] = (uint16_t)((uint32_t)result >> 16);
+  const bool did_overflow = result > YCPUMaxSignedValue[Y_CPU_WORD] ||
+                            result < YCPUMinSignedValue[Y_CPU_WORD];
+  YCPUSetCarryAndOverflowFlags(cpu, did_overflow, did_overflow);
+  return Y_CPU_STEP_CONTINUE;
+}
+
 Y_FILE_PRIVATE const YCPUFormHandler YCPUFormHandlers[Y_CPU_NUM_FORMS] = {
     YCPUExecuteGenericForm,  // Y_CPU_FORM_GENERIC
     YCPUFormJccUnsigned,     // Y_CPU_FORM_JCC_UNSIGNED
@@ -1378,6 +2017,44 @@ Y_FILE_PRIVATE const YCPUFormHandler YCPUFormHandlers[Y_CPU_NUM_FORMS] = {
     YCPUFormIncM16,          // Y_CPU_FORM_INC_M16
     YCPUFormLodsw,           // Y_CPU_FORM_LODSW
     YCPUFormStosw,           // Y_CPU_FORM_STOSW
+    YCPUFormAddR16R16,       // Y_CPU_FORM_ADD_R16_R16
+    YCPUFormSubR16R16,       // Y_CPU_FORM_SUB_R16_R16
+    YCPUFormCmpR16R16,       // Y_CPU_FORM_CMP_R16_R16
+    YCPUFormOrR16R16,        // Y_CPU_FORM_OR_R16_R16
+    YCPUFormXorR16R16,       // Y_CPU_FORM_XOR_R16_R16
+    YCPUFormAddR8R8,         // Y_CPU_FORM_ADD_R8_R8
+    YCPUFormXorR8R8,         // Y_CPU_FORM_XOR_R8_R8
+    YCPUFormMovR8R8,         // Y_CPU_FORM_MOV_R8_R8
+    YCPUFormMovR8Imm8,       // Y_CPU_FORM_MOV_R8_IMM8
+    YCPUFormMovSregR16,      // Y_CPU_FORM_MOV_SREG_R16
+    YCPUFormMovR16Sreg,      // Y_CPU_FORM_MOV_R16_SREG
+    YCPUFormCmpAlImm8,       // Y_CPU_FORM_CMP_AL_IMM8
+    YCPUFormCmpAxImm16,      // Y_CPU_FORM_CMP_AX_IMM16
+    YCPUFormAddAxImm16,      // Y_CPU_FORM_ADD_AX_IMM16
+    YCPUFormAdcR16Simm8,     // Y_CPU_FORM_ADC_R16_SIMM8
+    YCPUFormSbbR16Simm8,     // Y_CPU_FORM_SBB_R16_SIMM8
+    YCPUFormIncR16,          // Y_CPU_FORM_INC_R16
+    YCPUFormDecR16,          // Y_CPU_FORM_DEC_R16
+    YCPUFormCbw,             // Y_CPU_FORM_CBW
+    YCPUFormSetClearFlag,    // Y_CPU_FORM_SET_CLEAR_FLAG
+    YCPUFormShlR16By1,       // Y_CPU_FORM_SHL_R16_1
+    YCPUFormShrR8By1,        // Y_CPU_FORM_SHR_R8_1
+    YCPUFormAdcR16R16,       // Y_CPU_FORM_ADC_R16_R16
+    YCPUFormSbbR16R16,       // Y_CPU_FORM_SBB_R16_R16
+    YCPUFormTestAlImm8,      // Y_CPU_FORM_TEST_AL_IMM8
+    YCPUFormCmpR8Imm8,       // Y_CPU_FORM_CMP_R8_IMM8
+    YCPUFormXchgAxR16,       // Y_CPU_FORM_XCHG_AX_R16
+    YCPUFormXchgR8R8,        // Y_CPU_FORM_XCHG_R8_R8
+    YCPUFormPushf,           // Y_CPU_FORM_PUSHF
+    YCPUFormPopf,            // Y_CPU_FORM_POPF
+    YCPUFormCallFar,         // Y_CPU_FORM_CALL_FAR
+    YCPUFormJmpRel16,        // Y_CPU_FORM_JMP_REL16
+    YCPUFormShrR16By1,       // Y_CPU_FORM_SHR_R16_1
+    YCPUFormRclR16By1,       // Y_CPU_FORM_RCL_R16_1
+    YCPUFormShlR8By1,        // Y_CPU_FORM_SHL_R8_1
+    YCPUFormNotR16,          // Y_CPU_FORM_NOT_R16
+    YCPUFormMulR16,          // Y_CPU_FORM_MUL_R16
+    YCPUFormImulM16,         // Y_CPU_FORM_IMUL_M16
 };
 
 // Runs a decoded instruction by looking up its opcode table entry.

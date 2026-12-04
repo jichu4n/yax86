@@ -109,7 +109,7 @@ Y_MODULE_PRIVATE YCPUInstructionResult YCPUExecuteBooleanXor(
 
 // XOR r/m8, r8
 // XOR r/m16, r16
-Y_MODULE_PRIVATE Y_HOT YCPUInstructionResult
+Y_MODULE_PRIVATE YCPUInstructionResult
 YCPUExecuteBooleanXorRegisterToRegisterOrMemory(
     const YCPUInstructionContext* ctx) {
   YCPUOperand dest;
@@ -156,7 +156,7 @@ Y_MODULE_PRIVATE YCPUInstructionResult YCPUExecuteTest(
 
 // TEST r/m8, r8
 // TEST r/m16, r16
-Y_MODULE_PRIVATE Y_HOT YCPUInstructionResult
+Y_MODULE_PRIVATE YCPUInstructionResult
 YCPUExecuteTestRegisterToRegisterOrMemory(const YCPUInstructionContext* ctx) {
   YCPUOperand dest;
   YCPUReadRegisterOrMemoryOperand(ctx, &dest);
