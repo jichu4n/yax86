@@ -184,7 +184,11 @@ visibility, and how performance work is measured - are in the root
   writes to active code pages or code-page straddles to a `Y_NOINLINE` slow
   path (`YCPUNotifyMemoryWriteWordSlow()`), leaving `code_page_generation`
   (including wraps from `0xFE`/`0xFF` via `YCPUInvalidateDecodeCachePage()`)
-  identical to two byte reports.
+  identical to two byte reports. Specialised memory forms reach resident frames
+  inline through the shared `YCPU{Read,Write}PagedMemory{Byte,Word}()` helpers
+  inside `YCPU{Read,Write}EffectiveMemory{Byte,Word}()` and
+  `YCPU{Read,Write}MemoryAddressWord()` rather than calling
+  `*OutsideDirectWindow()`.
 - **Paged translation and `YCPUState` layout**: `paged_data_window` sits right
   before `code_page_generation` in `YCPUState` (offset 80, leaving every
   earlier field at its original offset), with `page_shift` stored as `uint32_t`

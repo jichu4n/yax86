@@ -1062,23 +1062,24 @@ YCPUFormCmpR16Simm8(YCPUState* cpu, YCPUInstruction* instruction) {
 }
 
 Y_FILE_PRIVATE Y_ALWAYS_INLINE uint8_t
-YCPUFormReadReg8(const YCPUState* cpu, uint8_t reg) {
+YCPUFormReadRegisterByte(const YCPUState* cpu, uint8_t reg) {
   return (uint8_t)(cpu->registers[reg & 3u] >> ((reg & 4u) << 1));
 }
 
-Y_FILE_PRIVATE Y_ALWAYS_INLINE void YCPUFormWriteReg8(
+Y_FILE_PRIVATE Y_ALWAYS_INLINE void YCPUFormWriteRegisterByte(
     YCPUState* cpu, uint8_t reg, uint8_t value) {
-  const uint8_t idx = reg & 3u;
+  const uint8_t register_index = reg & 3u;
   const uint8_t shift = (uint8_t)((reg & 4u) << 1);
-  cpu->registers[idx] =
-      (uint16_t)((cpu->registers[idx] & (uint16_t)(0xFFu << (8u - shift))) |
+  cpu->registers[register_index] =
+      (uint16_t)((cpu->registers[register_index] &
+                  (uint16_t)(0xFFu << (8u - shift))) |
                  ((uint16_t)value << shift));
 }
 
 Y_FILE_PRIVATE Y_HOT YCPUStepResult
 YCPUFormTestR8R8(YCPUState* cpu, YCPUInstruction* instruction) {
-  const uint32_t op1 = YCPUFormReadReg8(cpu, instruction->mod_rm.rm);
-  const uint32_t op2 = YCPUFormReadReg8(cpu, instruction->mod_rm.reg);
+  const uint32_t op1 = YCPUFormReadRegisterByte(cpu, instruction->mod_rm.rm);
+  const uint32_t op2 = YCPUFormReadRegisterByte(cpu, instruction->mod_rm.reg);
   YCPUSetFlagsAfterBoolean(cpu, Y_CPU_BYTE, op1 & op2);
   return Y_CPU_STEP_CONTINUE;
 }
@@ -1116,11 +1117,11 @@ YCPUFormJmpRel8(YCPUState* cpu, YCPUInstruction* instruction) {
 
 Y_FILE_PRIVATE Y_HOT YCPUStepResult
 YCPUFormMovAxMoffs(YCPUState* cpu, YCPUInstruction* instruction) {
-  YCPUMemoryAddress addr;
-  addr.segment_register_index = Y_CPU_DS;
-  YCPUApplySegmentOverride(instruction, &addr.segment_register_index);
-  addr.offset = instruction->immediate;
-  cpu->registers[Y_CPU_AX] = YCPUReadMemoryAddressWord(cpu, addr);
+  YCPUMemoryAddress address;
+  address.segment_register_index = Y_CPU_DS;
+  YCPUApplySegmentOverride(instruction, &address.segment_register_index);
+  address.offset = instruction->immediate;
+  cpu->registers[Y_CPU_AX] = YCPUReadMemoryAddressWord(cpu, address);
   return Y_CPU_STEP_CONTINUE;
 }
 
@@ -1141,14 +1142,14 @@ YCPUFormMovM16R16(YCPUState* cpu, YCPUInstruction* instruction) {
 Y_FILE_PRIVATE Y_HOT YCPUStepResult
 YCPUFormMovR8M8(YCPUState* cpu, YCPUInstruction* instruction) {
   const uint8_t value = YCPUReadEffectiveMemoryByte(cpu, instruction);
-  YCPUFormWriteReg8(cpu, instruction->mod_rm.reg, value);
+  YCPUFormWriteRegisterByte(cpu, instruction->mod_rm.reg, value);
   return Y_CPU_STEP_CONTINUE;
 }
 
 Y_FILE_PRIVATE Y_HOT YCPUStepResult
 YCPUFormMovM8R8(YCPUState* cpu, YCPUInstruction* instruction) {
   YCPUWriteEffectiveMemoryByte(
-      cpu, instruction, YCPUFormReadReg8(cpu, instruction->mod_rm.reg));
+      cpu, instruction, YCPUFormReadRegisterByte(cpu, instruction->mod_rm.reg));
   return Y_CPU_STEP_CONTINUE;
 }
 
@@ -1174,13 +1175,13 @@ YCPUFormMovM8Imm8(YCPUState* cpu, YCPUInstruction* instruction) {
 
 Y_FILE_PRIVATE Y_HOT YCPUStepResult
 YCPUFormLoadSegmentPtr(YCPUState* cpu, YCPUInstruction* instruction) {
-  YCPUMemoryAddress addr = YCPUGetMemoryOperandAddress(cpu, instruction);
-  const uint16_t offset_val = YCPUReadMemoryAddressWord(cpu, addr);
-  addr.offset = (uint16_t)(addr.offset + 2u);
-  const uint16_t segment_val = YCPUReadMemoryAddressWord(cpu, addr);
-  cpu->registers[instruction->mod_rm.reg] = offset_val;
+  YCPUMemoryAddress address = YCPUGetMemoryOperandAddress(cpu, instruction);
+  const uint16_t offset_value = YCPUReadMemoryAddressWord(cpu, address);
+  address.offset = (uint16_t)(address.offset + 2u);
+  const uint16_t segment_value = YCPUReadMemoryAddressWord(cpu, address);
+  cpu->registers[instruction->mod_rm.reg] = offset_value;
   cpu->registers[instruction->opcode == 0xC4u ? Y_CPU_ES : Y_CPU_DS] =
-      segment_val;
+      segment_value;
   return Y_CPU_STEP_CONTINUE;
 }
 
@@ -1262,7 +1263,7 @@ YCPUFormCmpM16R16(YCPUState* cpu, YCPUInstruction* instruction) {
 Y_FILE_PRIVATE Y_HOT YCPUStepResult
 YCPUFormCmpR8M8(YCPUState* cpu, YCPUInstruction* instruction) {
   const uint32_t op2 = YCPUReadEffectiveMemoryByte(cpu, instruction);
-  const uint32_t op1 = YCPUFormReadReg8(cpu, instruction->mod_rm.reg);
+  const uint32_t op1 = YCPUFormReadRegisterByte(cpu, instruction->mod_rm.reg);
   const uint32_t result = op1 - op2;
   YCPUSetFlagsAfterSub(cpu, Y_CPU_BYTE, op1, op2, result);
   return Y_CPU_STEP_CONTINUE;
@@ -1271,7 +1272,7 @@ YCPUFormCmpR8M8(YCPUState* cpu, YCPUInstruction* instruction) {
 Y_FILE_PRIVATE Y_HOT YCPUStepResult
 YCPUFormCmpM8R8(YCPUState* cpu, YCPUInstruction* instruction) {
   const uint32_t op1 = YCPUReadEffectiveMemoryByte(cpu, instruction);
-  const uint32_t op2 = YCPUFormReadReg8(cpu, instruction->mod_rm.reg);
+  const uint32_t op2 = YCPUFormReadRegisterByte(cpu, instruction->mod_rm.reg);
   const uint32_t result = op1 - op2;
   YCPUSetFlagsAfterSub(cpu, Y_CPU_BYTE, op1, op2, result);
   return Y_CPU_STEP_CONTINUE;
@@ -1297,21 +1298,22 @@ YCPUFormCmpM8Imm8(YCPUState* cpu, YCPUInstruction* instruction) {
 
 Y_FILE_PRIVATE Y_HOT YCPUStepResult
 YCPUFormIncM16(YCPUState* cpu, YCPUInstruction* instruction) {
-  const YCPUMemoryAddress addr = YCPUGetMemoryOperandAddress(cpu, instruction);
-  const uint32_t op1 = YCPUReadMemoryAddressWord(cpu, addr);
+  const YCPUMemoryAddress address =
+      YCPUGetMemoryOperandAddress(cpu, instruction);
+  const uint32_t op1 = YCPUReadMemoryAddressWord(cpu, address);
   const uint32_t result = op1 + 1u;
-  YCPUWriteMemoryAddressWord(cpu, addr, (uint16_t)result);
+  YCPUWriteMemoryAddressWord(cpu, address, (uint16_t)result);
   YCPUSetFlagsAfterInc(cpu, Y_CPU_WORD, op1, result);
   return Y_CPU_STEP_CONTINUE;
 }
 
 Y_FILE_PRIVATE Y_HOT YCPUStepResult
 YCPUFormLodsw(YCPUState* cpu, YCPUInstruction* instruction) {
-  YCPUMemoryAddress addr;
-  addr.segment_register_index = Y_CPU_DS;
-  YCPUApplySegmentOverride(instruction, &addr.segment_register_index);
-  addr.offset = cpu->registers[Y_CPU_SI];
-  cpu->registers[Y_CPU_AX] = YCPUReadMemoryAddressWord(cpu, addr);
+  YCPUMemoryAddress address;
+  address.segment_register_index = Y_CPU_DS;
+  YCPUApplySegmentOverride(instruction, &address.segment_register_index);
+  address.offset = cpu->registers[Y_CPU_SI];
+  cpu->registers[Y_CPU_AX] = YCPUReadMemoryAddressWord(cpu, address);
   if (YCPUGetFlag(cpu, Y_CPU_DF)) {
     cpu->registers[Y_CPU_SI] -= 2;
   } else {
@@ -1322,10 +1324,10 @@ YCPUFormLodsw(YCPUState* cpu, YCPUInstruction* instruction) {
 
 Y_FILE_PRIVATE Y_HOT YCPUStepResult
 YCPUFormStosw(YCPUState* cpu, Y_UNUSED YCPUInstruction* instruction) {
-  YCPUMemoryAddress addr;
-  addr.segment_register_index = Y_CPU_ES;
-  addr.offset = cpu->registers[Y_CPU_DI];
-  YCPUWriteMemoryAddressWord(cpu, addr, cpu->registers[Y_CPU_AX]);
+  YCPUMemoryAddress address;
+  address.segment_register_index = Y_CPU_ES;
+  address.offset = cpu->registers[Y_CPU_DI];
+  YCPUWriteMemoryAddressWord(cpu, address, cpu->registers[Y_CPU_AX]);
   if (YCPUGetFlag(cpu, Y_CPU_DF)) {
     cpu->registers[Y_CPU_DI] -= 2;
   } else {

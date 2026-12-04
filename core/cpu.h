@@ -1718,18 +1718,13 @@ YCPUReadMemoryByteCallback(YCPUState* cpu, uint32_t raw_address) {
              : 0xFF;
 }
 
-// Read a byte at an address the direct data window does not cover: from its
-// frame if the address is paged and its page is resident, and otherwise from
-// the host, which brings a paged-out page in.
-//
-// Split out of YCPUReadRawMemoryByte() with Y_NOINLINE so every inlined access
-// site stays small (keeping YCPUReadRegisterOrMemoryOperand() and its callers
-// within GCC's inlining budget in SRAM). The frame offset uses
-// ((frame - page) << page_shift) + offset = (frame << page_shift) +
-// (offset & page_mask), avoiding a page_mask calculation and redundant NULL
-// check on Cortex-M0+.
-Y_FILE_PRIVATE Y_HOT Y_NOINLINE uint8_t
-YCPUReadMemoryByteOutsideDirectWindow(YCPUState* cpu, uint32_t raw_address) {
+// Shared resident-frame lookup for a byte outside the direct data window:
+// reads from its frame if paged and resident, otherwise falls back to the host.
+// The frame offset uses ((frame - page) << page_shift) + offset =
+// (frame << page_shift) + (offset & page_mask), avoiding a page_mask
+// calculation and redundant NULL check on Cortex-M0+.
+Y_FILE_PRIVATE Y_ALWAYS_INLINE uint8_t
+YCPUReadPagedMemoryByte(YCPUState* cpu, uint32_t raw_address) {
   const YCPUPagedDataWindow* window = &cpu->paged_data_window;
   const uint32_t offset = raw_address - window->start;
   if (offset >= window->size) {
@@ -1743,6 +1738,15 @@ YCPUReadMemoryByteOutsideDirectWindow(YCPUState* cpu, uint32_t raw_address) {
   }
   const uint32_t frame = entry & Y_CPU_PAGED_DATA_FRAME_MASK;
   return window->frames[((frame - page) << page_shift) + offset];
+}
+
+// Read a byte at an address the direct data window does not cover.
+// Split out of YCPUReadRawMemoryByte() with Y_NOINLINE so every inlined access
+// site stays small (keeping YCPUReadRegisterOrMemoryOperand() and its callers
+// within GCC's inlining budget in SRAM).
+Y_FILE_PRIVATE Y_HOT Y_NOINLINE uint8_t
+YCPUReadMemoryByteOutsideDirectWindow(YCPUState* cpu, uint32_t raw_address) {
+  return YCPUReadPagedMemoryByte(cpu, raw_address);
 }
 
 // Read a byte from memory as a uint8_t.
@@ -1766,10 +1770,10 @@ YCPUReadMemoryWordFallback(YCPUState* cpu, uint32_t raw_address) {
   return (uint16_t)((((uint16_t)high_byte_value) << 8) | low_byte_value);
 }
 
-// Read a word at an address the direct data window does not cover in one
-// lookup when both bytes lie in the same resident page.
-Y_FILE_PRIVATE Y_HOT Y_NOINLINE uint16_t
-YCPUReadMemoryWordOutsideDirectWindow(YCPUState* cpu, uint32_t raw_address) {
+// Shared resident-frame lookup for a word outside the direct data window:
+// reads both bytes in one lookup when they lie in the same resident page.
+Y_FILE_PRIVATE Y_ALWAYS_INLINE uint16_t
+YCPUReadPagedMemoryWord(YCPUState* cpu, uint32_t raw_address) {
   const YCPUPagedDataWindow* window = &cpu->paged_data_window;
   const uint32_t offset = raw_address - window->start;
   if (offset >= window->size) {
@@ -1787,6 +1791,13 @@ YCPUReadMemoryWordOutsideDirectWindow(YCPUState* cpu, uint32_t raw_address) {
   const uint32_t frame = entry & Y_CPU_PAGED_DATA_FRAME_MASK;
   const uint8_t* ptr = &window->frames[((frame - page) << page_shift) + offset];
   return (uint16_t)((((uint16_t)ptr[1]) << 8) | ptr[0]);
+}
+
+// Read a word at an address the direct data window does not cover in one
+// lookup when both bytes lie in the same resident page.
+Y_FILE_PRIVATE Y_HOT Y_NOINLINE uint16_t
+YCPUReadMemoryWordOutsideDirectWindow(YCPUState* cpu, uint32_t raw_address) {
+  return YCPUReadPagedMemoryWord(cpu, raw_address);
 }
 
 // Read a word from memory as a uint16_t.
@@ -1846,19 +1857,7 @@ YCPUReadMemoryAddressByteInline(YCPUState* cpu, YCPUMemoryAddress address) {
   if (raw_address < cpu->direct_data_window.end) {
     return cpu->direct_data_window.data[raw_address];
   }
-  const YCPUPagedDataWindow* window = &cpu->paged_data_window;
-  const uint32_t offset = raw_address - window->start;
-  if (offset >= window->size) {
-    return YCPUReadMemoryByteCallback(cpu, raw_address);
-  }
-  const uint32_t page_shift = window->page_shift;
-  const uint32_t page = offset >> page_shift;
-  const uint16_t entry = window->pages[page];
-  if (!(entry & Y_CPU_PAGED_DATA_RESIDENT)) {
-    return YCPUReadMemoryByteCallback(cpu, raw_address);
-  }
-  const uint32_t frame = entry & Y_CPU_PAGED_DATA_FRAME_MASK;
-  return window->frames[((frame - page) << page_shift) + offset];
+  return YCPUReadPagedMemoryByte(cpu, raw_address);
 }
 
 // Read a word at a resolved memory address, charging 2 bus cycles.
@@ -1875,23 +1874,7 @@ YCPUReadMemoryAddressWordInline(YCPUState* cpu, YCPUMemoryAddress address) {
     const uint8_t* ptr = &cpu->direct_data_window.data[raw_address];
     return (uint16_t)((((uint16_t)ptr[1]) << 8) | ptr[0]);
   }
-  const YCPUPagedDataWindow* window = &cpu->paged_data_window;
-  const uint32_t offset = raw_address - window->start;
-  if (offset >= window->size) {
-    return YCPUReadMemoryWordFallback(cpu, raw_address);
-  }
-  const uint32_t page_shift = window->page_shift;
-  const uint32_t page = offset >> page_shift;
-  if (((offset + 1) >> page_shift) != page) {
-    return YCPUReadMemoryWordFallback(cpu, raw_address);
-  }
-  const uint16_t entry = window->pages[page];
-  if (!(entry & Y_CPU_PAGED_DATA_RESIDENT)) {
-    return YCPUReadMemoryWordFallback(cpu, raw_address);
-  }
-  const uint32_t frame = entry & Y_CPU_PAGED_DATA_FRAME_MASK;
-  const uint8_t* ptr = &window->frames[((frame - page) << page_shift) + offset];
-  return (uint16_t)((((uint16_t)ptr[1]) << 8) | ptr[0]);
+  return YCPUReadPagedMemoryWord(cpu, raw_address);
 }
 
 // Read a word at a resolved memory address, charging 2 bus cycles.
@@ -1950,13 +1933,10 @@ Y_FILE_PRIVATE Y_NOINLINE void YCPUWriteMemoryByteCallback(
   }
 }
 
-// Write a byte at an address the direct data window does not cover: into its
-// frame if the address is paged and its page is resident and dirty, and
-// otherwise through the host, which brings the page in and marks it dirty.
-//
-// Split out of YCPUWriteRawMemoryByte() with Y_NOINLINE for the same reason as
-// YCPUReadMemoryByteOutsideDirectWindow().
-Y_FILE_PRIVATE Y_HOT Y_NOINLINE void YCPUWriteMemoryByteOutsideDirectWindow(
+// Shared resident-frame write for a byte outside the direct data window:
+// writes into its frame if paged, resident and dirty, otherwise falls back to
+// the host, which brings the page in and marks it dirty.
+Y_FILE_PRIVATE Y_ALWAYS_INLINE void YCPUWritePagedMemoryByte(
     YCPUState* cpu, uint32_t address, uint8_t value) {
   const YCPUPagedDataWindow* window = &cpu->paged_data_window;
   const uint32_t offset = address - window->start;
@@ -1974,6 +1954,14 @@ Y_FILE_PRIVATE Y_HOT Y_NOINLINE void YCPUWriteMemoryByteOutsideDirectWindow(
   }
   const uint32_t frame = entry & Y_CPU_PAGED_DATA_FRAME_MASK;
   window->frames[((frame - page) << page_shift) + offset] = value;
+}
+
+// Write a byte at an address the direct data window does not cover.
+// Split out of YCPUWriteRawMemoryByte() with Y_NOINLINE for the same reason as
+// YCPUReadMemoryByteOutsideDirectWindow().
+Y_FILE_PRIVATE Y_HOT Y_NOINLINE void YCPUWriteMemoryByteOutsideDirectWindow(
+    YCPUState* cpu, uint32_t address, uint8_t value) {
+  YCPUWritePagedMemoryByte(cpu, address, value);
 }
 
 // Slow path for a single-byte write to a code page holding cached decodes.
@@ -2061,9 +2049,10 @@ Y_FILE_PRIVATE Y_NOINLINE void YCPUWriteMemoryWordFallback(
       (uint8_t)(value >> 8));
 }
 
-// Write a word at an address the direct data window does not cover in one
-// lookup when both bytes lie in the same resident dirty page.
-Y_FILE_PRIVATE Y_HOT Y_NOINLINE void YCPUWriteMemoryWordOutsideDirectWindow(
+// Shared resident-frame write for a word outside the direct data window:
+// writes both bytes in one lookup when they lie in the same resident dirty
+// page.
+Y_FILE_PRIVATE Y_ALWAYS_INLINE void YCPUWritePagedMemoryWord(
     YCPUState* cpu, uint32_t raw_address, uint16_t value) {
   const YCPUPagedDataWindow* window = &cpu->paged_data_window;
   const uint32_t offset = raw_address - window->start;
@@ -2088,6 +2077,13 @@ Y_FILE_PRIVATE Y_HOT Y_NOINLINE void YCPUWriteMemoryWordOutsideDirectWindow(
   ptr[0] = (uint8_t)value;
   ptr[1] = (uint8_t)(value >> 8);
   YCPUNotifyMemoryWriteWord(cpu, raw_address);
+}
+
+// Write a word at an address the direct data window does not cover in one
+// lookup when both bytes lie in the same resident dirty page.
+Y_FILE_PRIVATE Y_HOT Y_NOINLINE void YCPUWriteMemoryWordOutsideDirectWindow(
+    YCPUState* cpu, uint32_t raw_address, uint16_t value) {
+  YCPUWritePagedMemoryWord(cpu, raw_address, value);
 }
 
 // Slow path for a word write whose 16-bit offset wraps from 0xFFFF to 0x0000
@@ -2138,22 +2134,7 @@ Y_FILE_PRIVATE Y_ALWAYS_INLINE void YCPUWriteMemoryAddressByteInline(
     cpu->direct_data_window.data[raw_address] = value;
     return;
   }
-  const YCPUPagedDataWindow* window = &cpu->paged_data_window;
-  const uint32_t offset = raw_address - window->start;
-  if (offset >= window->size) {
-    YCPUWriteMemoryByteCallback(cpu, raw_address, value);
-    return;
-  }
-  const uint32_t page_shift = window->page_shift;
-  const uint32_t page = offset >> page_shift;
-  const uint16_t entry = window->pages[page];
-  if ((entry & (Y_CPU_PAGED_DATA_RESIDENT | Y_CPU_PAGED_DATA_DIRTY)) !=
-      (Y_CPU_PAGED_DATA_RESIDENT | Y_CPU_PAGED_DATA_DIRTY)) {
-    YCPUWriteMemoryByteCallback(cpu, raw_address, value);
-    return;
-  }
-  const uint32_t frame = entry & Y_CPU_PAGED_DATA_FRAME_MASK;
-  window->frames[((frame - page) << page_shift) + offset] = value;
+  YCPUWritePagedMemoryByte(cpu, raw_address, value);
 }
 
 // Write a word at a resolved memory address, charging 2 bus cycles.
@@ -2174,29 +2155,7 @@ Y_FILE_PRIVATE Y_ALWAYS_INLINE void YCPUWriteMemoryAddressWordInline(
     YCPUNotifyMemoryWriteWord(cpu, raw_address);
     return;
   }
-  const YCPUPagedDataWindow* window = &cpu->paged_data_window;
-  const uint32_t offset = raw_address - window->start;
-  if (offset >= window->size) {
-    YCPUWriteMemoryWordFallback(cpu, raw_address, value);
-    return;
-  }
-  const uint32_t page_shift = window->page_shift;
-  const uint32_t page = offset >> page_shift;
-  if (((offset + 1) >> page_shift) != page) {
-    YCPUWriteMemoryWordFallback(cpu, raw_address, value);
-    return;
-  }
-  const uint16_t entry = window->pages[page];
-  if ((entry & (Y_CPU_PAGED_DATA_RESIDENT | Y_CPU_PAGED_DATA_DIRTY)) !=
-      (Y_CPU_PAGED_DATA_RESIDENT | Y_CPU_PAGED_DATA_DIRTY)) {
-    YCPUWriteMemoryWordFallback(cpu, raw_address, value);
-    return;
-  }
-  const uint32_t frame = entry & Y_CPU_PAGED_DATA_FRAME_MASK;
-  uint8_t* ptr = &window->frames[((frame - page) << page_shift) + offset];
-  ptr[0] = (uint8_t)value;
-  ptr[1] = (uint8_t)(value >> 8);
-  YCPUNotifyMemoryWriteWord(cpu, raw_address);
+  YCPUWritePagedMemoryWord(cpu, raw_address, value);
 }
 
 // Write a word at a resolved memory address, charging 2 bus cycles.
@@ -8901,23 +8860,24 @@ YCPUFormCmpR16Simm8(YCPUState* cpu, YCPUInstruction* instruction) {
 }
 
 Y_FILE_PRIVATE Y_ALWAYS_INLINE uint8_t
-YCPUFormReadReg8(const YCPUState* cpu, uint8_t reg) {
+YCPUFormReadRegisterByte(const YCPUState* cpu, uint8_t reg) {
   return (uint8_t)(cpu->registers[reg & 3u] >> ((reg & 4u) << 1));
 }
 
-Y_FILE_PRIVATE Y_ALWAYS_INLINE void YCPUFormWriteReg8(
+Y_FILE_PRIVATE Y_ALWAYS_INLINE void YCPUFormWriteRegisterByte(
     YCPUState* cpu, uint8_t reg, uint8_t value) {
-  const uint8_t idx = reg & 3u;
+  const uint8_t register_index = reg & 3u;
   const uint8_t shift = (uint8_t)((reg & 4u) << 1);
-  cpu->registers[idx] =
-      (uint16_t)((cpu->registers[idx] & (uint16_t)(0xFFu << (8u - shift))) |
+  cpu->registers[register_index] =
+      (uint16_t)((cpu->registers[register_index] &
+                  (uint16_t)(0xFFu << (8u - shift))) |
                  ((uint16_t)value << shift));
 }
 
 Y_FILE_PRIVATE Y_HOT YCPUStepResult
 YCPUFormTestR8R8(YCPUState* cpu, YCPUInstruction* instruction) {
-  const uint32_t op1 = YCPUFormReadReg8(cpu, instruction->mod_rm.rm);
-  const uint32_t op2 = YCPUFormReadReg8(cpu, instruction->mod_rm.reg);
+  const uint32_t op1 = YCPUFormReadRegisterByte(cpu, instruction->mod_rm.rm);
+  const uint32_t op2 = YCPUFormReadRegisterByte(cpu, instruction->mod_rm.reg);
   YCPUSetFlagsAfterBoolean(cpu, Y_CPU_BYTE, op1 & op2);
   return Y_CPU_STEP_CONTINUE;
 }
@@ -8955,11 +8915,11 @@ YCPUFormJmpRel8(YCPUState* cpu, YCPUInstruction* instruction) {
 
 Y_FILE_PRIVATE Y_HOT YCPUStepResult
 YCPUFormMovAxMoffs(YCPUState* cpu, YCPUInstruction* instruction) {
-  YCPUMemoryAddress addr;
-  addr.segment_register_index = Y_CPU_DS;
-  YCPUApplySegmentOverride(instruction, &addr.segment_register_index);
-  addr.offset = instruction->immediate;
-  cpu->registers[Y_CPU_AX] = YCPUReadMemoryAddressWord(cpu, addr);
+  YCPUMemoryAddress address;
+  address.segment_register_index = Y_CPU_DS;
+  YCPUApplySegmentOverride(instruction, &address.segment_register_index);
+  address.offset = instruction->immediate;
+  cpu->registers[Y_CPU_AX] = YCPUReadMemoryAddressWord(cpu, address);
   return Y_CPU_STEP_CONTINUE;
 }
 
@@ -8980,14 +8940,14 @@ YCPUFormMovM16R16(YCPUState* cpu, YCPUInstruction* instruction) {
 Y_FILE_PRIVATE Y_HOT YCPUStepResult
 YCPUFormMovR8M8(YCPUState* cpu, YCPUInstruction* instruction) {
   const uint8_t value = YCPUReadEffectiveMemoryByte(cpu, instruction);
-  YCPUFormWriteReg8(cpu, instruction->mod_rm.reg, value);
+  YCPUFormWriteRegisterByte(cpu, instruction->mod_rm.reg, value);
   return Y_CPU_STEP_CONTINUE;
 }
 
 Y_FILE_PRIVATE Y_HOT YCPUStepResult
 YCPUFormMovM8R8(YCPUState* cpu, YCPUInstruction* instruction) {
   YCPUWriteEffectiveMemoryByte(
-      cpu, instruction, YCPUFormReadReg8(cpu, instruction->mod_rm.reg));
+      cpu, instruction, YCPUFormReadRegisterByte(cpu, instruction->mod_rm.reg));
   return Y_CPU_STEP_CONTINUE;
 }
 
@@ -9013,13 +8973,13 @@ YCPUFormMovM8Imm8(YCPUState* cpu, YCPUInstruction* instruction) {
 
 Y_FILE_PRIVATE Y_HOT YCPUStepResult
 YCPUFormLoadSegmentPtr(YCPUState* cpu, YCPUInstruction* instruction) {
-  YCPUMemoryAddress addr = YCPUGetMemoryOperandAddress(cpu, instruction);
-  const uint16_t offset_val = YCPUReadMemoryAddressWord(cpu, addr);
-  addr.offset = (uint16_t)(addr.offset + 2u);
-  const uint16_t segment_val = YCPUReadMemoryAddressWord(cpu, addr);
-  cpu->registers[instruction->mod_rm.reg] = offset_val;
+  YCPUMemoryAddress address = YCPUGetMemoryOperandAddress(cpu, instruction);
+  const uint16_t offset_value = YCPUReadMemoryAddressWord(cpu, address);
+  address.offset = (uint16_t)(address.offset + 2u);
+  const uint16_t segment_value = YCPUReadMemoryAddressWord(cpu, address);
+  cpu->registers[instruction->mod_rm.reg] = offset_value;
   cpu->registers[instruction->opcode == 0xC4u ? Y_CPU_ES : Y_CPU_DS] =
-      segment_val;
+      segment_value;
   return Y_CPU_STEP_CONTINUE;
 }
 
@@ -9101,7 +9061,7 @@ YCPUFormCmpM16R16(YCPUState* cpu, YCPUInstruction* instruction) {
 Y_FILE_PRIVATE Y_HOT YCPUStepResult
 YCPUFormCmpR8M8(YCPUState* cpu, YCPUInstruction* instruction) {
   const uint32_t op2 = YCPUReadEffectiveMemoryByte(cpu, instruction);
-  const uint32_t op1 = YCPUFormReadReg8(cpu, instruction->mod_rm.reg);
+  const uint32_t op1 = YCPUFormReadRegisterByte(cpu, instruction->mod_rm.reg);
   const uint32_t result = op1 - op2;
   YCPUSetFlagsAfterSub(cpu, Y_CPU_BYTE, op1, op2, result);
   return Y_CPU_STEP_CONTINUE;
@@ -9110,7 +9070,7 @@ YCPUFormCmpR8M8(YCPUState* cpu, YCPUInstruction* instruction) {
 Y_FILE_PRIVATE Y_HOT YCPUStepResult
 YCPUFormCmpM8R8(YCPUState* cpu, YCPUInstruction* instruction) {
   const uint32_t op1 = YCPUReadEffectiveMemoryByte(cpu, instruction);
-  const uint32_t op2 = YCPUFormReadReg8(cpu, instruction->mod_rm.reg);
+  const uint32_t op2 = YCPUFormReadRegisterByte(cpu, instruction->mod_rm.reg);
   const uint32_t result = op1 - op2;
   YCPUSetFlagsAfterSub(cpu, Y_CPU_BYTE, op1, op2, result);
   return Y_CPU_STEP_CONTINUE;
@@ -9136,21 +9096,22 @@ YCPUFormCmpM8Imm8(YCPUState* cpu, YCPUInstruction* instruction) {
 
 Y_FILE_PRIVATE Y_HOT YCPUStepResult
 YCPUFormIncM16(YCPUState* cpu, YCPUInstruction* instruction) {
-  const YCPUMemoryAddress addr = YCPUGetMemoryOperandAddress(cpu, instruction);
-  const uint32_t op1 = YCPUReadMemoryAddressWord(cpu, addr);
+  const YCPUMemoryAddress address =
+      YCPUGetMemoryOperandAddress(cpu, instruction);
+  const uint32_t op1 = YCPUReadMemoryAddressWord(cpu, address);
   const uint32_t result = op1 + 1u;
-  YCPUWriteMemoryAddressWord(cpu, addr, (uint16_t)result);
+  YCPUWriteMemoryAddressWord(cpu, address, (uint16_t)result);
   YCPUSetFlagsAfterInc(cpu, Y_CPU_WORD, op1, result);
   return Y_CPU_STEP_CONTINUE;
 }
 
 Y_FILE_PRIVATE Y_HOT YCPUStepResult
 YCPUFormLodsw(YCPUState* cpu, YCPUInstruction* instruction) {
-  YCPUMemoryAddress addr;
-  addr.segment_register_index = Y_CPU_DS;
-  YCPUApplySegmentOverride(instruction, &addr.segment_register_index);
-  addr.offset = cpu->registers[Y_CPU_SI];
-  cpu->registers[Y_CPU_AX] = YCPUReadMemoryAddressWord(cpu, addr);
+  YCPUMemoryAddress address;
+  address.segment_register_index = Y_CPU_DS;
+  YCPUApplySegmentOverride(instruction, &address.segment_register_index);
+  address.offset = cpu->registers[Y_CPU_SI];
+  cpu->registers[Y_CPU_AX] = YCPUReadMemoryAddressWord(cpu, address);
   if (YCPUGetFlag(cpu, Y_CPU_DF)) {
     cpu->registers[Y_CPU_SI] -= 2;
   } else {
@@ -9161,10 +9122,10 @@ YCPUFormLodsw(YCPUState* cpu, YCPUInstruction* instruction) {
 
 Y_FILE_PRIVATE Y_HOT YCPUStepResult
 YCPUFormStosw(YCPUState* cpu, Y_UNUSED YCPUInstruction* instruction) {
-  YCPUMemoryAddress addr;
-  addr.segment_register_index = Y_CPU_ES;
-  addr.offset = cpu->registers[Y_CPU_DI];
-  YCPUWriteMemoryAddressWord(cpu, addr, cpu->registers[Y_CPU_AX]);
+  YCPUMemoryAddress address;
+  address.segment_register_index = Y_CPU_ES;
+  address.offset = cpu->registers[Y_CPU_DI];
+  YCPUWriteMemoryAddressWord(cpu, address, cpu->registers[Y_CPU_AX]);
   if (YCPUGetFlag(cpu, Y_CPU_DF)) {
     cpu->registers[Y_CPU_DI] -= 2;
   } else {

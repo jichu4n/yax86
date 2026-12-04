@@ -760,4 +760,501 @@ TEST_F(SpecialisedHandlerTest, LodswAndStosw) {
       false);
 }
 
+// ============================================================================
+// Paged-memory lockstep tests
+// ============================================================================
+//
+// Exercises the resident-frame fast paths and fault/straddle/bounds fallbacks
+// for specialised byte and word memory forms. Frames are mapped out of page
+// order and backing storage holds distinct sentinel bytes for resident pages so
+// that any skipped RESIDENT/DIRTY check, wrong frame arithmetic, or missing
+// page-straddle check causes an immediate mismatch against the generic path.
+
+constexpr uint32_t kPagedPageShift = 8;
+constexpr uint32_t kPagedPageSize = 1u << kPagedPageShift;  // 256 bytes
+constexpr uint32_t kPagedStart = 0x02000;
+constexpr uint32_t kPagedNumPages = 64;  // 0x02000..0x05FFF (16KB)
+constexpr uint32_t kPagedSize = kPagedNumPages * kPagedPageSize;
+constexpr uint32_t kPagedNumFrames = 16;
+
+struct PagedLockstepMachine {
+  std::vector<uint8_t> backing;
+  std::vector<uint8_t> frames;
+  uint16_t page_table[kPagedNumPages] = {};
+  uint16_t next_free_frame = 0;
+  uint32_t read_callbacks = 0;
+  uint32_t write_callbacks = 0;
+
+  YCPUState cpu = {};
+  YCPUDecodeCacheEntry cache[kNumCacheEntries] = {};
+  uint16_t cache_index[kNumCacheIndexEntries] = {};
+  bool interrupt_hint = false;
+
+  PagedLockstepMachine()
+      : backing(kMemorySize, 0),
+        frames(kPagedNumFrames * kPagedPageSize, 0xDD) {}
+
+  void Init() {
+    cpu = YCPUState{};
+    memset(cache, 0, sizeof(cache));
+    memset(cache_index, 0, sizeof(cache_index));
+    memset(page_table, 0, sizeof(page_table));
+    backing.assign(kMemorySize, 0);
+    frames.assign(kPagedNumFrames * kPagedPageSize, 0xDD);
+    next_free_frame = 0;
+    read_callbacks = 0;
+    write_callbacks = 0;
+
+    cpu.config.context = this;
+    cpu.config.read_memory_byte = ReadMemoryByte;
+    cpu.config.write_memory_byte = WriteMemoryByte;
+    cpu.config.get_instruction_fetch_window = GetFetchWindow;
+    cpu.config.interrupt_request_hint = &interrupt_hint;
+    cpu.config.decode_cache = cache;
+    cpu.config.decode_cache_index = cache_index;
+    cpu.config.decode_cache_num_entries = kNumCacheEntries;
+    cpu.config.decode_cache_index_num_entries = kNumCacheIndexEntries;
+    YCPUInit(&cpu);
+
+    // Direct data window stays closed (end=0) so every data access goes through
+    // the paged data window or callbacks.
+    YCPUPagedDataWindow paged = {};
+    paged.pages = page_table;
+    paged.frames = frames.data();
+    paged.start = kPagedStart;
+    paged.size = kPagedSize;
+    paged.page_shift = kPagedPageShift;
+    cpu.paged_data_window = paged;
+
+    cpu.registers[Y_CPU_CS] = kDefaultCS;  // 0x01000: outside paged window
+    cpu.registers[Y_CPU_IP] = kDefaultIP;
+    cpu.registers[Y_CPU_SS] = kDefaultSS;  // 0x02000: inside paged window
+    cpu.registers[Y_CPU_SP] = kDefaultSP;  // 0x02400
+    cpu.registers[Y_CPU_DS] = 0x0300;      // 0x03000: inside paged window
+    cpu.registers[Y_CPU_ES] = 0x0400;      // 0x04000: inside paged window
+
+    // Map specific pages in non-identity frame order:
+    //   DS+0x0000 (0x03000, page 16) -> frame 5, RESIDENT | DIRTY
+    //   DS+0x0100 (0x03100, page 17) -> frame 2, RESIDENT (clean)
+    //   DS+0x0200 (0x03200, page 18) -> non-resident (only in backing)
+    //   DS+0x0300 (0x03300, page 19) -> frame 7, RESIDENT | DIRTY
+    //   ES+0x0000 (0x04000, page 32) -> frame 4, RESIDENT | DIRTY
+    //   ES+0x0100 (0x04100, page 33) -> frame 1, RESIDENT (clean)
+    //   SS+0x0300 (0x02300, page 3)  -> frame 6, RESIDENT | DIRTY
+    //   SS+0x0400 (0x02400, page 4)  -> frame 3, RESIDENT | DIRTY
+    MapResidentPage(0x03000, 5, /*is_dirty=*/true, 0x10);
+    MapResidentPage(0x03100, 2, /*is_dirty=*/false, 0x40);
+    // Page at 0x03200 stays non-resident; seed backing with distinct values.
+    for (uint32_t i = 0; i < kPagedPageSize; ++i) {
+      backing[0x03200 + i] = (uint8_t)(0x80 + (i & 0x3F));
+    }
+    MapResidentPage(0x03300, 7, /*is_dirty=*/true, 0xA0);
+    MapResidentPage(0x04000, 4, /*is_dirty=*/true, 0x20);
+    MapResidentPage(0x04100, 1, /*is_dirty=*/false, 0x60);
+    MapResidentPage(0x02300, 6, /*is_dirty=*/true, 0x30);
+    MapResidentPage(0x02400, 3, /*is_dirty=*/true, 0x50);
+    next_free_frame = 8;
+
+    // Seed addresses outside the paged window (below 0x02000 and above 0x05FFF)
+    // for out-of-window fallback checks.
+    for (uint32_t i = 0; i < 16; ++i) {
+      backing[0x00500 + i] = (uint8_t)(0xC0 + i);
+      backing[0x07000 + i] = (uint8_t)(0x90 + i);
+    }
+  }
+
+  void MapResidentPage(
+      uint32_t linear_base, uint16_t frame, bool is_dirty, uint8_t seed) {
+    const uint32_t page = (linear_base - kPagedStart) >> kPagedPageShift;
+    page_table[page] =
+        (uint16_t)(Y_CPU_PAGED_DATA_RESIDENT |
+                   (is_dirty ? Y_CPU_PAGED_DATA_DIRTY : 0) | frame);
+    for (uint32_t i = 0; i < kPagedPageSize; ++i) {
+      frames[frame * kPagedPageSize + i] = (uint8_t)(seed + (i & 0x3F));
+      // Deliberately fill backing with 0xEE so bypassing the frame is caught.
+      backing[linear_base + i] = 0xEE;
+    }
+  }
+
+  void SeedCodePageGenerations(uint8_t value = 1) {
+    memset(cpu.code_page_generation, value, sizeof(cpu.code_page_generation));
+    cpu.did_write_code_page = false;
+  }
+
+  uint8_t* FaultPage(uint32_t page, bool is_write) {
+    uint16_t entry = page_table[page];
+    if (!(entry & Y_CPU_PAGED_DATA_RESIDENT)) {
+      const uint16_t frame = next_free_frame++;
+      EXPECT_LT(frame, kPagedNumFrames);
+      memcpy(
+          &frames[frame * kPagedPageSize],
+          &backing[kPagedStart + page * kPagedPageSize], kPagedPageSize);
+      entry = (uint16_t)(Y_CPU_PAGED_DATA_RESIDENT | frame);
+    }
+    if (is_write) {
+      entry |= Y_CPU_PAGED_DATA_DIRTY;
+    }
+    page_table[page] = entry;
+    const uint16_t frame = entry & Y_CPU_PAGED_DATA_FRAME_MASK;
+    return &frames[frame * kPagedPageSize];
+  }
+
+  // Returns the flat logical memory image (resident frames overlaid onto
+  // backing storage) so paged execution can also be checked against a
+  // callback-only machine with no paged data window.
+  std::vector<uint8_t> LogicalMemory() const {
+    std::vector<uint8_t> flat = backing;
+    for (uint32_t page = 0; page < kPagedNumPages; ++page) {
+      const uint16_t entry = page_table[page];
+      if (entry & Y_CPU_PAGED_DATA_RESIDENT) {
+        const uint16_t frame = entry & Y_CPU_PAGED_DATA_FRAME_MASK;
+        memcpy(
+            &flat[kPagedStart + page * kPagedPageSize],
+            &frames[frame * kPagedPageSize], kPagedPageSize);
+      }
+    }
+    return flat;
+  }
+
+  static uint8_t ReadMemoryByte(YCPUState* cpu, uint32_t address) {
+    auto* self = static_cast<PagedLockstepMachine*>(cpu->config.context);
+    ++self->read_callbacks;
+    if (address >= kPagedStart && address < kPagedStart + kPagedSize) {
+      const uint32_t offset = address - kPagedStart;
+      const uint32_t page = offset >> kPagedPageShift;
+      uint8_t* frame = self->FaultPage(page, /*is_write=*/false);
+      return frame[offset & (kPagedPageSize - 1)];
+    }
+    return address < kMemorySize ? self->backing[address] : 0xFF;
+  }
+
+  static void WriteMemoryByte(YCPUState* cpu, uint32_t address, uint8_t value) {
+    auto* self = static_cast<PagedLockstepMachine*>(cpu->config.context);
+    ++self->write_callbacks;
+    if (address >= kPagedStart && address < kPagedStart + kPagedSize) {
+      const uint32_t offset = address - kPagedStart;
+      const uint32_t page = offset >> kPagedPageShift;
+      uint8_t* frame = self->FaultPage(page, /*is_write=*/true);
+      frame[offset & (kPagedPageSize - 1)] = value;
+      return;
+    }
+    if (address < kMemorySize) {
+      self->backing[address] = value;
+    }
+  }
+
+  static void GetFetchWindow(YCPUState* cpu, uint32_t address) {
+    auto* self = static_cast<PagedLockstepMachine*>(cpu->config.context);
+    if (address >= kPagedStart) {
+      cpu->instruction_fetch_window.data = nullptr;
+      return;
+    }
+    cpu->instruction_fetch_window.data = self->backing.data();
+    cpu->instruction_fetch_window.start = 0;
+    cpu->instruction_fetch_window.end = kPagedStart;
+  }
+};
+
+using PagedSetup = std::function<void(PagedLockstepMachine&)>;
+
+void LoadPagedBytesAtCSIP(
+    PagedLockstepMachine& m, const std::vector<uint8_t>& bytes) {
+  for (size_t i = 0; i < bytes.size(); ++i) {
+    const uint32_t addr = (((uint32_t)m.cpu.registers[Y_CPU_CS] << 4) +
+                           (uint16_t)(m.cpu.registers[Y_CPU_IP] + i)) &
+                          0xFFFFFu;
+    ASSERT_LT(addr, kPagedStart);
+    m.backing[addr] = bytes[i];
+  }
+}
+
+void ExpectPagedLockstep(
+    const std::string& label, const std::vector<uint8_t>& bytes,
+    const PagedSetup& setup, uint32_t expected_read_callbacks,
+    uint32_t expected_write_callbacks, uint8_t initial_gen = 1) {
+  PagedLockstepMachine generic_m;
+  PagedLockstepMachine spec_m;
+  generic_m.Init();
+  spec_m.Init();
+  if (setup) {
+    setup(generic_m);
+    setup(spec_m);
+  }
+  LoadPagedBytesAtCSIP(generic_m, bytes);
+  LoadPagedBytesAtCSIP(spec_m, bytes);
+  generic_m.SeedCodePageGenerations(initial_gen);
+  spec_m.SeedCodePageGenerations(initial_gen);
+
+  YCPUInstruction instr = {};
+  ASSERT_EQ(
+      YCPUFetchNextInstruction(&generic_m.cpu, &instr), Y_CPU_FETCH_SUCCESS)
+      << label;
+  ASSERT_NE(instr.form, 0u) << label << ": expected specialised form";
+  generic_m.cpu.pending_cycles = 0;
+  generic_m.cpu.registers[Y_CPU_IP] += instr.size;
+  YCPUAddCycles(&generic_m.cpu, instr.base_cycles);
+  ASSERT_EQ(
+      YCPUExecuteInstruction(&generic_m.cpu, &instr),
+      Y_CPU_INSTRUCTION_EXECUTED)
+      << label;
+
+  // Independent flat-memory reference (no paged window, callbacks only) so
+  // bugs in the shared YCPU*PagedMemory* helpers cannot hide behind both paged
+  // paths failing identically.
+  LockstepMachine flat_m;
+  flat_m.Init(/*with_direct_window=*/false);
+  flat_m.memory = spec_m.LogicalMemory();
+  for (int r = 0; r < Y_CPU_NUM_REGISTERS; ++r) {
+    flat_m.cpu.registers[r] = spec_m.cpu.registers[r];
+  }
+  flat_m.cpu.flags = spec_m.cpu.flags;
+  flat_m.SeedCodePageGenerations(initial_gen);
+  YCPUInstruction flat_instr = {};
+  ASSERT_EQ(
+      YCPUFetchNextInstruction(&flat_m.cpu, &flat_instr), Y_CPU_FETCH_SUCCESS)
+      << label;
+  flat_m.cpu.pending_cycles = 0;
+  flat_m.cpu.registers[Y_CPU_IP] += flat_instr.size;
+  YCPUAddCycles(&flat_m.cpu, flat_instr.base_cycles);
+  ASSERT_EQ(
+      YCPUExecuteInstruction(&flat_m.cpu, &flat_instr),
+      Y_CPU_INSTRUCTION_EXECUTED)
+      << label;
+
+  ASSERT_EQ(YCPUTick(&spec_m.cpu, 0), Y_CPU_TICK_EXECUTED) << label;
+
+  for (int r = 0; r < Y_CPU_NUM_REGISTERS; ++r) {
+    EXPECT_EQ(spec_m.cpu.registers[r], generic_m.cpu.registers[r])
+        << label << ": register " << r;
+    EXPECT_EQ(spec_m.cpu.registers[r], flat_m.cpu.registers[r])
+        << label << ": register " << r << " vs flat";
+  }
+  EXPECT_EQ(spec_m.cpu.flags, generic_m.cpu.flags) << label << ": flags";
+  EXPECT_EQ(spec_m.cpu.flags, flat_m.cpu.flags) << label << ": flags vs flat";
+  EXPECT_EQ(spec_m.cpu.cycles_this_tick, generic_m.cpu.pending_cycles)
+      << label << ": cycles";
+  EXPECT_EQ(spec_m.cpu.cycles_this_tick, flat_m.cpu.pending_cycles)
+      << label << ": cycles vs flat";
+  EXPECT_EQ(spec_m.LogicalMemory(), flat_m.memory)
+      << label << ": logical memory vs flat";
+  EXPECT_EQ(spec_m.read_callbacks, expected_read_callbacks)
+      << label << ": read_callbacks";
+  EXPECT_EQ(spec_m.write_callbacks, expected_write_callbacks)
+      << label << ": write_callbacks";
+  EXPECT_EQ(spec_m.read_callbacks, generic_m.read_callbacks)
+      << label << ": read_callbacks vs generic";
+  EXPECT_EQ(spec_m.write_callbacks, generic_m.write_callbacks)
+      << label << ": write_callbacks vs generic";
+  EXPECT_EQ(spec_m.frames, generic_m.frames) << label << ": frames";
+  EXPECT_EQ(spec_m.backing, generic_m.backing) << label << ": backing";
+  EXPECT_EQ(
+      memcmp(
+          spec_m.page_table, generic_m.page_table, sizeof(spec_m.page_table)),
+      0)
+      << label << ": page_table";
+  EXPECT_EQ(spec_m.cpu.did_write_code_page, generic_m.cpu.did_write_code_page)
+      << label << ": did_write_code_page";
+  EXPECT_EQ(
+      memcmp(
+          spec_m.cpu.code_page_generation, generic_m.cpu.code_page_generation,
+          sizeof(spec_m.cpu.code_page_generation)),
+      0)
+      << label << ": code_page_generation";
+}
+
+TEST_F(SpecialisedHandlerTest, PagedByteReadForms) {
+  // Offsets inside DS=0x0300:
+  //   0x0010 -> page 16 (resident dirty)  -> 0 callbacks
+  //   0x0110 -> page 17 (resident clean)  -> 0 callbacks
+  //   0x0210 -> page 18 (non-resident)    -> 1 read callback
+  struct Case {
+    const char* name;
+    uint16_t ds;
+    uint16_t bx;
+    uint32_t read_cbs;
+  };
+  const Case cases[] = {
+      {"resident_dirty", 0x0300, 0x0010, 0},
+      {"resident_clean", 0x0300, 0x0110, 0},
+      {"non_resident", 0x0300, 0x0210, 1},
+      {"below_window", 0x0050, 0x0004, 1},
+      {"above_window", 0x0700, 0x0004, 1},
+  };
+  for (const auto& c : cases) {
+    const auto setup = [c](PagedLockstepMachine& m) {
+      m.cpu.registers[Y_CPU_DS] = c.ds;
+      m.cpu.registers[Y_CPU_BX] = c.bx;
+      m.cpu.registers[Y_CPU_AX] = 0x55AA;
+    };
+    // MOV AL, [BX] (0x8A), CMP AH, [BX] (0x3A), CMP [BX], AL (0x38),
+    // CMP byte [BX], imm8 (0x80 /7 and 0x82 /7).
+    ExpectPagedLockstep(
+        std::string("mov_r8_m8_") + c.name, {0x8A, 0x07}, setup, c.read_cbs, 0);
+    ExpectPagedLockstep(
+        std::string("cmp_r8_m8_") + c.name, {0x3A, 0x27}, setup, c.read_cbs, 0);
+    ExpectPagedLockstep(
+        std::string("cmp_m8_r8_") + c.name, {0x38, 0x07}, setup, c.read_cbs, 0);
+    ExpectPagedLockstep(
+        std::string("cmp_m8_imm8_80_") + c.name, {0x80, 0x3F, 0x42}, setup,
+        c.read_cbs, 0);
+    ExpectPagedLockstep(
+        std::string("cmp_m8_imm8_82_") + c.name, {0x82, 0x3F, 0x42}, setup,
+        c.read_cbs, 0);
+  }
+}
+
+TEST_F(SpecialisedHandlerTest, PagedByteWriteForms) {
+  // Resident dirty -> 0 write callbacks; resident clean, non-resident, and
+  // outside-window must all fault through write_memory_byte (1 write callback).
+  struct Case {
+    const char* name;
+    uint16_t ds;
+    uint16_t bx;
+    uint32_t write_cbs;
+  };
+  const Case cases[] = {
+      {"resident_dirty", 0x0300, 0x0010, 0},
+      {"resident_clean", 0x0300, 0x0110, 1},
+      {"non_resident", 0x0300, 0x0210, 1},
+      {"below_window", 0x0050, 0x0004, 1},
+      {"above_window", 0x0700, 0x0004, 1},
+  };
+  for (const auto& c : cases) {
+    const auto setup = [c](PagedLockstepMachine& m) {
+      m.cpu.registers[Y_CPU_DS] = c.ds;
+      m.cpu.registers[Y_CPU_BX] = c.bx;
+      m.cpu.registers[Y_CPU_AX] = 0x7733;
+    };
+    // MOV [BX], AL (0x88) and MOV byte [BX], imm8 (0xC6), with
+    // code_page_generation at 0xFF to check wrap invalidation too.
+    ExpectPagedLockstep(
+        std::string("mov_m8_r8_") + c.name, {0x88, 0x07}, setup, 0, c.write_cbs,
+        0xFF);
+    ExpectPagedLockstep(
+        std::string("mov_m8_imm8_") + c.name, {0xC6, 0x07, 0x5A}, setup, 0,
+        c.write_cbs, 0xFF);
+  }
+}
+
+TEST_F(SpecialisedHandlerTest, PagedWordReadAndWriteForms) {
+  // Word reads:
+  //   0x0010: resident dirty (0 read cbs)
+  //   0x0110: resident clean (0 read cbs)
+  //   0x0210: non-resident (2 read cbs on fallback: low byte faults page in,
+  //           high byte hits resident page in YCPUReadRawMemoryByte -> 1 cb)
+  //   0x00FF: straddles page 16 (dirty) -> page 17 (clean) (0 read cbs: both
+  //           single-byte reads hit their resident frames)
+  //   0x01FF: straddles page 17 (clean) -> page 18 (non-resident) (1 read cb)
+  //   0x0700:0x0004: outside paged window (2 read cbs)
+  struct ReadCase {
+    const char* name;
+    uint16_t ds;
+    uint16_t bx;
+    uint32_t read_cbs;
+  };
+  const ReadCase read_cases[] = {
+      {"resident_dirty", 0x0300, 0x0010, 0},
+      {"resident_clean", 0x0300, 0x0110, 0},
+      {"non_resident", 0x0300, 0x0210, 1},
+      {"straddle_resident", 0x0300, 0x00FF, 0},
+      {"straddle_non_resident", 0x0300, 0x01FF, 1},
+      {"outside_window", 0x0700, 0x0004, 2},
+  };
+  for (const auto& c : read_cases) {
+    const auto setup = [c](PagedLockstepMachine& m) {
+      m.cpu.registers[Y_CPU_DS] = c.ds;
+      m.cpu.registers[Y_CPU_BX] = c.bx;
+      m.cpu.registers[Y_CPU_SI] = c.bx;
+      m.cpu.registers[Y_CPU_AX] = 0x1234;
+    };
+    // MOV r16, [BX] (0x8B), SUB AX, [BX] (0x2B), MOV AX, [moffs] (0xA1),
+    // LODSW (0xAD).
+    ExpectPagedLockstep(
+        std::string("mov_r16_m16_") + c.name, {0x8B, 0x07}, setup, c.read_cbs,
+        0);
+    ExpectPagedLockstep(
+        std::string("sub_r16_m16_") + c.name, {0x2B, 0x07}, setup, c.read_cbs,
+        0);
+    ExpectPagedLockstep(
+        std::string("mov_ax_moffs_") + c.name,
+        {0xA1, (uint8_t)(c.bx & 0xFF), (uint8_t)(c.bx >> 8)}, setup, c.read_cbs,
+        0);
+    ExpectPagedLockstep(
+        std::string("lodsw_") + c.name, {0xAD}, setup, c.read_cbs, 0);
+  }
+
+  // Word writes:
+  //   0x0010: resident dirty (0 write cbs)
+  //   0x0110: resident clean -> fallback byte 0 faults & sets DIRTY, byte 1
+  //           hits resident dirty frame (1 write cb)
+  //   0x0210: non-resident -> fallback byte 0 faults & sets RESIDENT|DIRTY,
+  //           byte 1 hits frame (1 write cb)
+  //   0x00FF: straddles page 16 (dirty) -> page 17 (clean): byte 0 hits frame,
+  //           byte 1 faults clean page 17 (1 write cb)
+  //   0x02FF: straddles page 18 (non-resident) -> page 19 (dirty): byte 0
+  //           faults page 18, byte 1 hits frame 7 (1 write cb)
+  //   0x0700:0x0004: outside paged window (2 write cbs)
+  struct WriteCase {
+    const char* name;
+    uint16_t seg;
+    uint16_t off;
+    uint32_t write_cbs;
+  };
+  const WriteCase write_cases[] = {
+      {"resident_dirty", 0x0300, 0x0010, 0},
+      {"resident_clean", 0x0300, 0x0110, 1},
+      {"non_resident", 0x0300, 0x0210, 1},
+      {"straddle_dirty_to_clean", 0x0300, 0x00FF, 1},
+      {"straddle_nonres_to_dirty", 0x0300, 0x02FF, 1},
+      {"outside_window", 0x0700, 0x0004, 2},
+  };
+  for (const auto& c : write_cases) {
+    const auto setup = [c](PagedLockstepMachine& m) {
+      m.cpu.registers[Y_CPU_DS] = c.seg;
+      m.cpu.registers[Y_CPU_ES] = c.seg;
+      m.cpu.registers[Y_CPU_BX] = c.off;
+      m.cpu.registers[Y_CPU_DI] = c.off;
+      m.cpu.registers[Y_CPU_AX] = 0xBEEF;
+    };
+    // MOV [BX], AX (0x89), MOV word [BX], imm16 (0xC7), STOSW (0xAB).
+    ExpectPagedLockstep(
+        std::string("mov_m16_r16_") + c.name, {0x89, 0x07}, setup, 0,
+        c.write_cbs, 0xFE);
+    ExpectPagedLockstep(
+        std::string("mov_m16_imm16_") + c.name, {0xC7, 0x07, 0x34, 0x12}, setup,
+        0, c.write_cbs, 0xFE);
+    ExpectPagedLockstep(
+        std::string("stosw_") + c.name, {0xAB}, setup, 0, c.write_cbs, 0xFE);
+  }
+
+  // Word RMW (INC word [BX], 0xFF /0) on resident clean page: read hits frame
+  // (0 read cbs), write faults clean page (1 write cb).
+  ExpectPagedLockstep(
+      "inc_m16_resident_clean", {0xFF, 0x07},
+      [](PagedLockstepMachine& m) {
+        m.cpu.registers[Y_CPU_DS] = 0x0300;
+        m.cpu.registers[Y_CPU_BX] = 0x0110;
+      },
+      0, 1, 0xFE);
+
+  // Segment wrap (offset 0xFFFF -> 0x0000) in paged memory: DS=0x0201 ->
+  // 0x02010 + 0xFFFF = 0x1200F (outside window, 1 cb) and 0x02010 + 0x0000 =
+  // 0x02010 (page 0, non-resident -> 1 cb).
+  ExpectPagedLockstep(
+      "mov_r16_m16_paged_seg_wrap", {0x8B, 0x07},
+      [](PagedLockstepMachine& m) {
+        m.cpu.registers[Y_CPU_DS] = 0x0201;
+        m.cpu.registers[Y_CPU_BX] = 0xFFFF;
+      },
+      2, 0);
+  ExpectPagedLockstep(
+      "mov_m16_r16_paged_seg_wrap", {0x89, 0x07},
+      [](PagedLockstepMachine& m) {
+        m.cpu.registers[Y_CPU_DS] = 0x0201;
+        m.cpu.registers[Y_CPU_BX] = 0xFFFF;
+        m.cpu.registers[Y_CPU_AX] = 0xCAFE;
+      },
+      0, 2, 0xFE);
+}
+
 }  // namespace
