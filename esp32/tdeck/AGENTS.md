@@ -168,29 +168,37 @@ export IDF_PATH=~/esp/esp-idf-v6.1.1
 
 ## The battery
 
-- **Computed as LilyGO's own firmware computes it**, LilyGoLib's
-  `src/LilyGo_T_Deck.cpp`, the library of its factory firmware
-  (`main/battery.c`): GPIO 4 through the 2:1
-  divider, the median of 7 calibrated readings 200us apart, and LilyGO's
-  curve from 3,300mV, 0%, to 4,200mV, 100%, interpolated. Every ten seconds,
-  on the status row as the PicoCalc shows it: five cells and the percentage.
-- **A full battery shows about 90%** on this reading: the development unit,
-  unplugged after hours of charging, read 4.09V, 89%. Why is not known -
-  a charger stopping short of 4.2V, the cell's sag under the T-Deck's load,
-  ADC error - nor whether LilyGO's firmware shows the same; nothing
-  published says either way.
-- **To address later, #240: calibrate the reading.** Meshtastic's T-Deck
-  variant multiplies by 2.11, "for correction of display undervoltage", and
-  its docs calibrate so a full battery reads 4.2V; LilyGO's code corrects
-  nothing. Settle it by measuring the battery's terminals with a meter while
-  the T-Deck runs unplugged, against the report's `battery` group at the
-  same moment. Open with it: what to show on USB power, where the battery
-  cannot be read - `USB`, or the last charge read on battery, dimmed, with a
-  `+` as the PicoCalc shows charging.
-- **On USB power the pin reads the supply, 4.75 to 4.83V**, not the battery,
-  so above 4.2V - LilyGO's threshold - the row says `USB` and no charge is
-  known. There is no fuel gauge and no charging indication. The report's
-  `battery` group has the reading and the lowest and highest since startup.
+- **GPIO 4 (`BAT_ADC`) through the 2:1 divider**, sampled as in LilyGoLib's
+  `src/LilyGo_T_Deck.cpp` (median of 7 calibrated samples 200us apart, using
+  ESP-IDF's curve-fitting calibration, ×2, in `main/battery.c`), every ten
+  seconds, on the status row as the PicoCalc shows it: five cells and the
+  percentage. No smoothing is applied; wait for a logged battery run to show
+  flicker before adding any.
+- **The curve is LilyGoLib's `src/LilyGo_T_Deck.cpp` curve shifted down 100mV,
+  with 0% kept at 3,300mV** (`4,100mV = 100%` down to `3,300mV = 0%`, #240).
+  Per the T-Deck schematic, `BAT_ADC`'s 100k/100k divider taps the switched
+  `BAT` net downstream of `Q5` (SI2307), `SW1` and `Q4` (SI2301, gated by
+  `PWR_EN`), not the battery connector `P3` directly, so on battery power it
+  sees the cell under load minus the path drop (and reads nothing unless
+  peripheral power is on). The development unit read 4,092mV (99%) unplugged
+  after hours of charging under full backlight at 240MHz.
+- **`kDividerRatio` stays 2, not Meshtastic's 2.11**: the same line, comment
+  and all ("2.0 + 10% for correction of display undervoltage"), appears in
+  seven other Meshtastic variants and was not measured on a T-Deck, and a
+  proportional multiplier distorts `millivolts` and inflates low-battery
+  readings for a roughly fixed load drop.
+- **On USB power the row shows `USB` with no percentage, above 4,400mV.** When
+  `VBUS` is present it drives `Q5`'s gate high, cutting `VBAT` off from the
+  system bus, and `BAT_ADC` reads `VBUS` through `D1` (1N5819): 4.75 to 4.83V
+  on the development unit, or down to about 4.45V on a 4.75V USB port. The
+  TP4065B charger's `CHRG` pin drives only the blue LED, so neither charge
+  level nor charging state can be read on USB. 4,400mV leaves ~200mV above a
+  4.2V cell's termination while staying below a low-end USB supply. The
+  report's `battery` group has the reading and the lowest and highest since
+  startup.
+- **Still unmeasured (#240)**: the board's real shut-off voltage (an
+  unplugged-to-shutdown log would replace the bottom of the curve) and an
+  optional multimeter cross-check across `P3`.
 
 ## The backlights
 
