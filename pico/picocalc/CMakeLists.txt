@@ -186,6 +186,8 @@ add_executable(yax86_picocalc
     src/usb_descriptors.c
     src/usb_storage.c
     "${YAX86_ROOT}/shared/boot/boot_watcher.c"
+    "${YAX86_ROOT}/shared/config/config_file.c"
+    "${YAX86_ROOT}/shared/config/config_file_fatfs.c"
     "${YAX86_ROOT}/shared/debug/debug_protocol.c"
     "${YAX86_ROOT}/shared/fonts/font_4x10.c"
     "${YAX86_ROOT}/shared/fs/fs_path.c"

@@ -40,6 +40,18 @@ add_library(yax86_shared_boot STATIC
 target_include_directories(yax86_shared_boot PUBLIC "${CMAKE_SOURCE_DIR}")
 target_link_libraries(yax86_shared_boot PUBLIC yax86_core)
 
+add_library(yax86_shared_config STATIC
+  config/config_file.c
+)
+target_include_directories(yax86_shared_config PUBLIC "${CMAKE_SOURCE_DIR}")
+target_link_libraries(yax86_shared_config PUBLIC yax86_core yax86_shared_fs_path)
+
+add_library(yax86_shared_config_fatfs STATIC
+  config/config_file_fatfs.c
+)
+target_include_directories(yax86_shared_config_fatfs PUBLIC "${CMAKE_SOURCE_DIR}")
+target_link_libraries(yax86_shared_config_fatfs PUBLIC yax86_shared_config yax86_shared_fatfs)
+
 add_library(yax86_shared_debug STATIC
   debug/debug_protocol.c
 )
@@ -74,6 +86,17 @@ include(GoogleTest)
 add_executable(boot_watcher_tests boot/boot_watcher_test.cpp)
 target_link_libraries(boot_watcher_tests PRIVATE yax86_shared_boot gtest_main)
 gtest_discover_tests(boot_watcher_tests)
+
+add_executable(config_file_tests config/config_file_test.cpp)
+target_link_libraries(config_file_tests PRIVATE yax86_shared_config gtest_main)
+gtest_discover_tests(config_file_tests)
+
+add_executable(config_file_fatfs_tests
+  config/config_file_fatfs_test.cpp
+  fs/fatfs_test_disk.cpp
+)
+target_link_libraries(config_file_fatfs_tests PRIVATE yax86_shared_config_fatfs yax86_shared_fs_fatfs gtest_main)
+gtest_discover_tests(config_file_fatfs_tests)
 
 add_executable(debug_protocol_tests debug/debug_protocol_test.cpp)
 target_link_libraries(debug_protocol_tests PRIVATE yax86_shared_debug gtest_main)
