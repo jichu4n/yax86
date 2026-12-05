@@ -41,9 +41,12 @@ idf_component_register(
         "lcd.c"
         "main.c"
         "sdcard.c"
+        "settings.c"
         "speaker.c"
         ${fatfs_srcs}
         "${YAX86_ROOT}/shared/boot/boot_watcher.c"
+        "${YAX86_ROOT}/shared/config/config_file.c"
+        "${YAX86_ROOT}/shared/config/config_file_fatfs.c"
         "${YAX86_ROOT}/shared/debug/debug_protocol.c"
         "${YAX86_ROOT}/shared/fonts/font_4x9.c"
         "${YAX86_ROOT}/shared/fs/fs_path.c"

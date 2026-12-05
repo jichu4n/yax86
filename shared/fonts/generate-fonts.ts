@@ -74,6 +74,9 @@ function main(): void {
   out.push('// license are. Do not edit; run the generator again.');
   out.push('#include "shared/fonts/font_4x9.h"');
   out.push('');
+  out.push('#include <stddef.h>');
+  out.push('#include <strings.h>');
+  out.push('');
   for (const font of kFonts) {
     const glyphs = tables[font.table];
     if (glyphs === undefined) {
@@ -95,9 +98,26 @@ function main(): void {
   out.push(kFonts.map((font) => `    "${font.name}",`).join('\n'));
   out.push('};');
   out.push('');
-  out.push('const Font4x9Table* Font4x9Glyphs(Font4x9 font) { return kFonts[font]; }');
+  out.push('const Font4x9Table* Font4x9Glyphs(Font4x9 font) {');
+  out.push('  return kFonts[font < kFont4x9NumFonts ? font : kFont4x9Default];');
+  out.push('}');
   out.push('');
-  out.push('const char* Font4x9Name(Font4x9 font) { return kNames[font]; }');
+  out.push('const char* Font4x9Name(Font4x9 font) {');
+  out.push('  return kNames[font < kFont4x9NumFonts ? font : kFont4x9Default];');
+  out.push('}');
+  out.push('');
+  out.push('bool Font4x9FromName(const char* name, Font4x9* font) {');
+  out.push('  if (name == NULL) {');
+  out.push('    return false;');
+  out.push('  }');
+  out.push('  for (uint8_t i = 0; i < kFont4x9NumFonts; ++i) {');
+  out.push('    if (strcasecmp(name, kNames[i]) == 0) {');
+  out.push('      *font = (Font4x9)i;');
+  out.push('      return true;');
+  out.push('    }');
+  out.push('  }');
+  out.push('  return false;');
+  out.push('}');
   fs.writeFileSync(kOutput, out.join('\n') + '\n');
 }
 

@@ -47,6 +47,9 @@ typedef struct DisplayStats {
 // Bring up the panel and start the display task on the first core.
 void DisplayStart(Font4x9 font);
 
+// Switch the 4x9 font used for the status row.
+void DisplaySetFont(Font4x9 font);
+
 // Hand over the guest's screen, if it changed and the last is drawn. Returns
 // false, copying nothing, if the last is still being drawn.
 bool DisplaySendFrame(YVideoState* video);
