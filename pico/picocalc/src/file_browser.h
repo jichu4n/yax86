@@ -11,7 +11,7 @@
 #include "display.h"
 #include "file_list.h"
 #include "floppy.h"
-#include "fs.h"
+#include "shared/fs/fs_fatfs.h"
 
 // The images a browser lists: a floppy drive takes a floppy, a hard disk
 // drive a hard disk, and USB either. Folders are listed whatever it is.

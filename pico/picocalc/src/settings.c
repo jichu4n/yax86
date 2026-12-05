@@ -4,7 +4,7 @@
 #include <string.h>
 
 #include "core/platform.h"
-#include "fs.h"
+#include "shared/fs/fs_fatfs.h"
 #include "hardware/clocks.h"
 #include "pico/platform.h"
 #include "runtime_log.h"
