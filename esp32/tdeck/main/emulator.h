@@ -5,9 +5,9 @@
 #ifndef YAX86_TDECK_EMULATOR_H
 #define YAX86_TDECK_EMULATOR_H
 
-#include "shared/fonts/font_4x9.h"
+#include "settings.h"
 
 // Start the emulator's task. The console, display and keyboard must be up.
-void EmulatorStart(Font4x9 font);
+void EmulatorStart(const Settings* settings);
 
 #endif  // YAX86_TDECK_EMULATOR_H

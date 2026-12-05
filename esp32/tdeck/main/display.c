@@ -157,11 +157,12 @@ static void DrawFrame(void) {
 }
 
 static void DrawStatus(void) {
+  const Font4x9Table* font = __atomic_load_n(&g_font, __ATOMIC_ACQUIRE);
   for (uint8_t column = 0; column < kDisplayColumns; ++column) {
     const uint8_t attr = g_status.attrs[column];
     const uint16_t fg = g_palette[attr & 0x0F];
     const uint16_t bg = g_palette[attr >> 4];
-    const uint8_t* glyph = (*g_font)[g_status.chars[column]];
+    const uint8_t* glyph = (*font)[g_status.chars[column]];
     for (uint8_t y = 0; y < kFont4x9Height; ++y) {
       uint16_t* pixel = &g_frame_buffer[kStatusTop + y][column * kFont4x9Width];
       for (uint8_t x = 0; x < kFont4x9Width; ++x) {
@@ -260,6 +261,10 @@ void DisplayStart(Font4x9 font) {
   g_task = xTaskCreateStaticPinnedToCore(
       DisplayTask, "display", kDisplayTaskStackSize, NULL,
       kDisplayTaskPriority, stack, &task, kDisplayTaskCore);
+}
+
+void DisplaySetFont(Font4x9 font) {
+  __atomic_store_n(&g_font, Font4x9Glyphs(font), __ATOMIC_RELEASE);
 }
 
 bool DisplaySendFrame(YVideoState* video) {

@@ -89,7 +89,24 @@ TEST(FontsTest, Font4x9NamesAndTables) {
   for (const auto& entry : kExpected) {
     EXPECT_NE(Font4x9Glyphs(entry.font), nullptr);
     EXPECT_STREQ(Font4x9Name(entry.font), entry.name);
+
+    Font4x9 parsed = kFont4x9NumFonts;
+    EXPECT_TRUE(Font4x9FromName(entry.name, &parsed));
+    EXPECT_EQ(parsed, entry.font);
   }
+
+  Font4x9 parsed = kFont4x9Default;
+  EXPECT_TRUE(Font4x9FromName("ATARI800", &parsed));
+  EXPECT_EQ(parsed, kFont4x9Atari800);
+  EXPECT_TRUE(Font4x9FromName("MiNiWi", &parsed));
+  EXPECT_EQ(parsed, kFont4x9Miniwi);
+
+  parsed = kFont4x9Miniwi;
+  EXPECT_FALSE(Font4x9FromName("terminal", &parsed));
+  EXPECT_FALSE(Font4x9FromName("unknown", &parsed));
+  EXPECT_FALSE(Font4x9FromName("", &parsed));
+  EXPECT_FALSE(Font4x9FromName(nullptr, &parsed));
+  EXPECT_EQ(parsed, kFont4x9Miniwi);
 }
 
 // Verify that every committed 4x9 glyph matches the derivation rule in

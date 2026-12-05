@@ -16,6 +16,7 @@
 #include "freertos/task.h"
 #include "keyboard.h"
 #include "sdcard.h"
+#include "settings.h"
 #include "speaker.h"
 
 enum {
@@ -40,15 +41,26 @@ void app_main(void) {
   DisplayStart(kFont4x9Default);
   // After the display, which brings up the SPI bus the card shares.
   const SdcardInfo sd = SdcardStart();
+  Settings settings;
+  char settings_problem[kConfigFileProblemLength + 1];
+  SettingsRead(&settings, settings_problem);
+  DisplaySetFont(settings.font);
+  if (settings.has_display_backlight) {
+    DisplaySetBacklight(settings.display_backlight);
+  }
   const bool is_speaker_ok = SpeakerStart();
   const bool is_battery_ok = BatteryInit();
   KeyboardStart();
+  if (settings.has_keyboard_backlight) {
+    KeyboardSetBacklight(settings.keyboard_backlight);
+  }
   STARTUP_INFO(
-      "start", Y_LOG_STRING("font", Font4x9Name(kFont4x9Default)),
+      "start", Y_LOG_STRING("font", Font4x9Name(settings.font)),
+      Y_LOG_UINT("display_timeout", settings.display_timeout),
       Y_LOG_STRING("sdcard", SdcardStateName(sd.state)),
       Y_LOG_BOOL("speaker", is_speaker_ok),
       Y_LOG_BOOL("battery", is_battery_ok));
-  EmulatorStart(kFont4x9Default);
+  EmulatorStart(&settings);
   // Now that the boot is drawing on the bus the card shares.
   SdcardRunReadTest();
 }

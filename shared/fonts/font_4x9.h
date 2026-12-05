@@ -4,6 +4,7 @@
 #ifndef YAX86_SHARED_FONTS_FONT_4X9_H
 #define YAX86_SHARED_FONTS_FONT_4X9_H
 
+#include <stdbool.h>
 #include <stdint.h>
 
 #ifdef __cplusplus
@@ -32,6 +33,9 @@ const Font4x9Table* Font4x9Glyphs(Font4x9 font);
 
 // The font's name, as a setting would name it.
 const char* Font4x9Name(Font4x9 font);
+
+// Find a font by its name in yax86.cfg, in any capitals.
+bool Font4x9FromName(const char* name, Font4x9* font);
 
 #ifdef __cplusplus
 }
