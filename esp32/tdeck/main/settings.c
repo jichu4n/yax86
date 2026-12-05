@@ -7,8 +7,10 @@
 #include "core/util.h"
 #include "sdcard.h"
 #include "shared/config/config_file_fatfs.h"
+#include "shared/fs/fs_fatfs.h"
 
 static const char kSettingsPath[] = "yax86/yax86.cfg";
+static const char kBootDefaultKey[] = "boot_default";
 static const char kFontKey[] = "font";
 static const char kDisplayTimeoutKey[] = "display_timeout";
 static const char kDisplayBrightnessKey[] = "display_brightness";
@@ -28,6 +30,19 @@ static bool TakeSettingsPair(
     const char* key, const char* value, void* context,
     char problem[kConfigFileProblemLength + 1]) {
   Settings* settings = context;
+  if (strcmp(key, kBootDefaultKey) == 0) {
+    VMEntry entry;
+    settings->boot_default[0] = '\0';
+    if (value[0] != '\0' && !VMEntryMake(value, &entry)) {
+      snprintf(
+          problem, kConfigFileProblemLength + 1,
+          "boot_default is not a VM's name");
+      return false;
+    }
+    snprintf(
+        settings->boot_default, sizeof(settings->boot_default), "%s", value);
+    return true;
+  }
   if (strcmp(key, kFontKey) == 0) {
     if (!Font4x9FromName(value, &settings->font)) {
       STARTUP_WARN(
@@ -86,6 +101,7 @@ static bool TakeSettingsPair(
 
 bool SettingsRead(
     Settings* settings, char problem[kConfigFileProblemLength + 1]) {
+  settings->boot_default[0] = '\0';
   settings->font = kFont4x9Default;
   settings->display_timeout = kSettingsDefaultDisplayTimeout;
   settings->display_backlight = kSettingsDefaultDisplayBacklight;
@@ -104,6 +120,16 @@ bool SettingsRead(
     return true;
   }
   if (result == kConfigFileProblem) {
+    STARTUP_WARN("settings_problem", Y_LOG_STRING("problem", problem));
+    return false;
+  }
+  VMEntry entry;
+  if (settings->boot_default[0] != '\0' &&
+      (!VMEntryMake(settings->boot_default, &entry) || !FSExists(entry.path))) {
+    snprintf(
+        problem, kConfigFileProblemLength + 1, "no VM named %s",
+        settings->boot_default);
+    settings->boot_default[0] = '\0';
     STARTUP_WARN("settings_problem", Y_LOG_STRING("problem", problem));
     return false;
   }

@@ -21,6 +21,9 @@
 #include "sdkconfig.h"
 #include "shared/boot/boot_watcher.h"
 #include "shared/debug/debug_protocol.h"
+#include "shared/disk/floppy_fatfs.h"
+#include "shared/disk/harddisk_fatfs.h"
+#include "shared/fs/fs_path.h"
 #include "shared/pacing/pacer.h"
 #include "speaker.h"
 // Generated into the build directory - see main/CMakeLists.txt.
@@ -49,6 +52,10 @@ enum {
   // and each read is a few hundred microseconds on the emulator's core.
   kBatteryReadUs = 10 * 1000 * 1000,
 
+  // Status row columns reserved for the machine summary (1..19), before the
+  // layer keys start at column 21.
+  kStatusMachineEndColumn = 20,
+
   // esp32/bench's run peaks under 2KB; the report gives what is left.
   kTaskStackSize = 8 * 1024,
   kTaskCore = 1,
@@ -65,6 +72,15 @@ enum {
 EXT_RAM_BSS_ATTR static uint8_t g_guest_ram[kGuestRAMSize];
 static uint8_t g_vram[Y_VIDEO_CGA_VRAM_SIZE];
 static YPlatformState g_platform;
+
+static const VMList* g_vms;
+static const VMConfig* g_vm;
+static bool g_has_vm;
+static VMSpeed g_speed_mode;
+static uint32_t g_guest_ram_size = kGuestRAMSize;
+
+static FloppyDrives g_floppies;
+static HardDiskDrives g_harddisks;
 
 static BootWatcher g_boot_watcher;
 static uint64_t g_boot_instructions;
@@ -99,34 +115,124 @@ static int64_t g_next_battery_us;
 // The machine
 // ============================================================================
 
-static uint8_t FloppyReadByte(void* context, uint8_t drive, uint32_t offset) {
-  (void)context;
-  (void)drive;
-  return offset < kDOSFloppyDataSize ? kDOSFloppyData[offset] : 0xFF;
+static uint64_t NowUs(void) { return (uint64_t)esp_timer_get_time(); }
+
+static uint32_t NowMs(void) { return (uint32_t)(esp_timer_get_time() / 1000); }
+
+static YVideoAdapter VideoAdapter(void) {
+  return g_has_vm ? g_vm->video_adapter : Y_VIDEO_ADAPTER_CGA;
 }
 
-// The built-in floppy is in flash, so what the guest writes is dropped.
+static DiskImageStatus CardStatus(void) {
+  const SdcardInfo sd = SdcardGetInfo();
+  if (sd.state == kSdcardNoCard) {
+    return kDiskImageNoCard;
+  }
+  if (sd.state != kSdcardReady) {
+    return kDiskImageCardNotAnswering;
+  }
+  return sd.is_fatfs_mounted ? kDiskImageOpen : kDiskImageNoFilesystem;
+}
+
+static uint8_t FloppyReadByte(void* context, uint8_t drive, uint32_t offset) {
+  (void)context;
+  return FloppyDrivesReadByte(&g_floppies, drive, offset);
+}
+
 static void FloppyWriteByte(
     void* context, uint8_t drive, uint32_t offset, uint8_t value) {
   (void)context;
-  (void)drive;
-  (void)offset;
-  (void)value;
+  FloppyDrivesWriteByte(&g_floppies, drive, offset, value);
 }
 
-static void SetSpeakerFrequency(YPlatformState* platform, uint32_t frequency_hz) {
+static uint8_t HardDiskReadByte(void* context, uint8_t drive, uint32_t offset) {
+  (void)context;
+  return HardDiskDrivesReadByte(&g_harddisks, drive, offset);
+}
+
+static void HardDiskWriteByte(
+    void* context, uint8_t drive, uint32_t offset, uint8_t value) {
+  (void)context;
+  HardDiskDrivesWriteByte(&g_harddisks, drive, offset, value);
+}
+
+static void SetSpeakerFrequency(
+    YPlatformState* platform, uint32_t frequency_hz) {
   (void)platform;
   SpeakerSetFrequency(frequency_hz);
 }
 
+// Open the drives' images on the startup task, before the emulator task takes
+// over FatFs. An image named for two drives goes in the first; any image that
+// fails to open leaves its drive empty and is logged.
+static void OpenDrives(void) {
+  const char* paths[kNumVMDrives] = {"", "", "", ""};
+  if (g_has_vm) {
+    for (uint8_t drive = 0; drive < kNumVMDrives; ++drive) {
+      paths[drive] = g_vm->drives[drive];
+      for (uint8_t earlier = 0; earlier < drive; ++earlier) {
+        if (paths[drive][0] != '\0' &&
+            FSIsSamePath(paths[drive], paths[earlier])) {
+          STARTUP_WARN(
+              "disk_duplicate", Y_LOG_STRING("drive", kVMDriveLabels[drive]),
+              Y_LOG_STRING("earlier", kVMDriveLabels[earlier]),
+              Y_LOG_STRING("path", paths[drive]));
+          paths[drive] = "";
+        }
+      }
+    }
+  }
+  YFDCDriveType floppy_types[kNumFloppyDrives] = {
+      Y_FDC_DRIVE_TYPE_360KB, Y_FDC_DRIVE_TYPE_360KB};
+  if (g_has_vm) {
+    for (uint8_t floppy = 0; floppy < kNumFloppyDrives; ++floppy) {
+      floppy_types[floppy] = g_vm->floppy_types[floppy];
+    }
+  }
+  const FloppyBuiltIn built_in = {
+      .data = kDOSFloppyData,
+      .size = kDOSFloppyDataSize,
+  };
+  const DiskImageStatus card = CardStatus();
+  DiskImageStatus opened[kNumVMDrives];
+  FloppyDrivesOpen(
+      &g_floppies, &paths[kVMDriveFD1], floppy_types, built_in, !g_has_vm, card,
+      NowUs, &opened[kVMDriveFD1]);
+  HardDiskDrivesOpen(&g_harddisks, &paths[kVMDriveHD1], card, NowUs);
+  opened[kVMDriveHD1] =
+      HardDiskDrivesGetImage(&g_harddisks, kHardDisk1)->status;
+  opened[kVMDriveHD2] =
+      HardDiskDrivesGetImage(&g_harddisks, kHardDisk2)->status;
+  if (!g_has_vm) {
+    return;
+  }
+  for (uint8_t drive = 0; drive < kNumVMDrives; ++drive) {
+    if (paths[drive][0] == '\0' || opened[drive] == kDiskImageOpen) {
+      continue;
+    }
+    STARTUP_WARN(
+        "disk_open_failed", Y_LOG_STRING("drive", kVMDriveLabels[drive]),
+        Y_LOG_STRING("path", paths[drive]),
+        Y_LOG_STRING("error", DiskImageDescribeStatus(opened[drive])));
+  }
+}
+
 // Returns false, having logged why, if the machine could not be brought up.
 static bool StartMachine(Font4x9 font) {
+  g_guest_ram_size = g_has_vm ? (uint32_t)g_vm->memory_kb * 1024
+                              : Y_PLATFORM_MAX_CONVENTIONAL_MEMORY_SIZE;
   YPlatformConfig* config = &g_platform.config;
   config->logger_config = &g_machine_log_config;
-  config->direct_memory_size = kGuestRAMSize;
+  config->direct_memory_size = g_guest_ram_size;
   config->direct_memory = g_guest_ram;
   config->vram = g_vram;
-  config->video_adapter = Y_VIDEO_ADAPTER_CGA;
+  config->video_adapter = VideoAdapter();
+  config->num_floppy_drives =
+      g_has_vm && g_vm->is_present[kVMDriveFD2] ? kNumFloppyDrives : 1;
+  for (uint8_t drive = 0; drive < config->num_floppy_drives; ++drive) {
+    config->floppy_drive_types[drive] =
+        g_has_vm ? g_vm->floppy_types[drive] : Y_FDC_DRIVE_TYPE_360KB;
+  }
   config->set_pc_speaker_frequency = SetSpeakerFrequency;
   config->video_text_font = (YVideoTextFont){
       .glyphs = &(*Font4x9Glyphs(font))[0][0],
@@ -139,7 +245,10 @@ static bool StartMachine(Font4x9 font) {
   }
   g_platform.fdc.config.read_image_byte = FloppyReadByte;
   g_platform.fdc.config.write_image_byte = FloppyWriteByte;
-  YFDCInsertDisk(&g_platform.fdc, 0, &YFDCFormat360KB);
+  FloppyDrivesAttachDisks(&g_floppies, &g_platform.fdc);
+  g_platform.hdc.config.read_image_byte = HardDiskReadByte;
+  g_platform.hdc.config.write_image_byte = HardDiskWriteByte;
+  HardDiskDrivesAttachDrives(&g_harddisks, &g_platform.hdc);
   return true;
 }
 
@@ -148,8 +257,6 @@ static void SendScancodes(KeymapOutput out) {
     YKeyboardHandleKeyPress(&g_platform.keyboard, out.scancodes[i]);
   }
 }
-
-static uint32_t NowMs(void) { return (uint32_t)(esp_timer_get_time() / 1000); }
 
 static void SetDisplayOn(bool is_on) {
   g_is_display_on = is_on;
@@ -196,21 +303,30 @@ static void TakeKeys(void) {
   }
 }
 
+static void LogSpeedChange(const PacerSpeedChange* change) {
+  RUNTIME_INFO(
+      "speed_ratio_changed", Y_LOG_UINT("old_x100", change->old_target_x100),
+      Y_LOG_UINT("new_x100", change->new_target_x100),
+      Y_LOG_STRING("reason", change->reason),
+      Y_LOG_UINT("signal", change->signal));
+}
+
 // Sleep until real time catches up with guest time, or drop what is too far
 // behind to make up.
 static void PaceToRealTime(void) {
-  const uint64_t now_us = (uint64_t)esp_timer_get_time();
+  const uint64_t now_us = NowUs();
   PacerStepResult step;
   PacerStep(&g_pacer, &g_platform, now_us, &step);
+  if (step.speed_change.did_change) {
+    LogSpeedChange(&step.speed_change);
+  }
   if (step.ahead_us >= kMinSleepUs) {
     vTaskDelay(pdMS_TO_TICKS(step.ahead_us / 1000));
-    PacerAddWaited(&g_pacer, (uint64_t)esp_timer_get_time() - now_us);
+    PacerAddWaited(&g_pacer, NowUs() - now_us);
   }
 }
 
-static uint64_t BusyUs(void) {
-  return PacerBusyUs(&g_pacer, (uint64_t)esp_timer_get_time());
-}
+static uint64_t BusyUs(void) { return PacerBusyUs(&g_pacer, NowUs()); }
 
 // ============================================================================
 // The boot
@@ -243,13 +359,19 @@ static void PollBoot(void) {
 // The status row
 // ============================================================================
 
-static uint8_t PutText(
-    DisplayTextRow* row, uint8_t column, const char* text, uint8_t attr) {
-  for (; *text != '\0' && column < kDisplayColumns; ++text, ++column) {
+static uint8_t PutTextBounded(
+    DisplayTextRow* row, uint8_t column, uint8_t end_column, const char* text,
+    uint8_t attr) {
+  for (; *text != '\0' && column < end_column; ++text, ++column) {
     row->chars[column] = (uint8_t)*text;
     row->attrs[column] = attr;
   }
   return column;
+}
+
+static uint8_t PutText(
+    DisplayTextRow* row, uint8_t column, const char* text, uint8_t attr) {
+  return PutTextBounded(row, column, kDisplayColumns, text, attr);
 }
 
 // The battery as five cells, a fifth of a charge each and a cell for each
@@ -285,7 +407,7 @@ static void PutBattery(DisplayTextRow* row, uint8_t column) {
   PutText(row, (uint8_t)(column + kNumCells + 1), text, kAttrNormal);
 }
 
-// The status row: the machine, columns 1 to 18; the layer keys and modifiers
+// The status row: the machine, columns 1 to 19; the layer keys and modifiers
 // held, which a T-Deck has no lights for, 21 to 51; the guest's locks while
 // on, or that it is booting, 53 to 69; and the battery, 70 to 79. None runs
 // into another with everything showing.
@@ -298,15 +420,35 @@ static void SendStatus(void) {
     row->chars[i] = ' ';
     row->attrs[i] = kAttrNormal;
   }
-  uint8_t column = PutText(row, 1, "yax86", kAttrBright);
-  PutText(row, (uint8_t)(column + 1), "640K CGA FD1", kAttrNormal);
+  const char* label = g_has_vm ? g_vm->entry.name : "yax86";
+  uint8_t column =
+      PutTextBounded(row, 1, kStatusMachineEndColumn, label, kAttrBright);
+  char summary[20];
+  snprintf(
+      summary, sizeof(summary), "%uK %s%s", (unsigned)(g_guest_ram_size / 1024),
+      VMConfigVideoAdapterLabel(VideoAdapter()), g_has_vm ? "" : " FD1");
+  PutTextBounded(
+      row, (uint8_t)(column + 1), kStatusMachineEndColumn, summary,
+      kAttrNormal);
 
   const KeymapHeld held = KeymapGetHeld();
   column = 21;
-  column = (uint8_t)(PutText(row, column, " Sym ", held.is_sym ? kAttrHeld : kAttrDim) + 1);
-  column = (uint8_t)(PutText(row, column, " Fn ", held.is_fn ? kAttrHeld : kAttrDim) + 1);
-  column = (uint8_t)(PutText(row, column, " Ctrl ", held.is_ctrl ? kAttrHeld : kAttrDim) + 1);
-  column = (uint8_t)(PutText(row, column, " Alt ", held.is_alt ? kAttrHeld : kAttrDim) + 1);
+  column =
+      (uint8_t)(PutText(
+                    row, column, " Sym ", held.is_sym ? kAttrHeld : kAttrDim) +
+                1);
+  column =
+      (uint8_t)(PutText(
+                    row, column, " Fn ", held.is_fn ? kAttrHeld : kAttrDim) +
+                1);
+  column = (uint8_t)(PutText(
+                         row, column, " Ctrl ",
+                         held.is_ctrl ? kAttrHeld : kAttrDim) +
+                     1);
+  column =
+      (uint8_t)(PutText(
+                    row, column, " Alt ", held.is_alt ? kAttrHeld : kAttrDim) +
+                1);
   PutText(row, column, " Shift ", held.is_shift ? kAttrHeld : kAttrDim);
 
   column = 53;
@@ -336,7 +478,22 @@ static void SendStatus(void) {
 // Commands
 // ============================================================================
 
-static Y_NOINLINE void RunReport(const DebugCommand* command) {
+static void ReplyDiskImage(
+    const DebugCommand* command, const char* group, const DiskImage* image) {
+  const DiskImageStats* stats = &image->stats;
+  DEBUG_COMMAND_REPLY_GROUP(
+      &g_runtime_logger, command, group,
+      Y_LOG_STRING("image", DiskImageDescribeStatus(image->status)),
+      Y_LOG_STRING("path", image->path != NULL ? image->path : ""),
+      Y_LOG_BOOL("fast_seek", image->uses_fast_seek),
+      Y_LOG_UINT("reads", stats->num_sector_reads),
+      Y_LOG_UINT("writes", stats->num_sector_writes),
+      Y_LOG_UINT("errors", stats->num_errors),
+      Y_LOG_UINT("read_us", stats->read_us),
+      Y_LOG_UINT("write_us", stats->write_us));
+}
+
+static Y_NOINLINE void ReportSystemAndPeripherals(const DebugCommand* command) {
   DEBUG_COMMAND_REPLY_GROUP(
       &g_runtime_logger, command, "system",
       Y_LOG_STRING("runtime", "yax86 tdeck"),
@@ -354,7 +511,8 @@ static Y_NOINLINE void RunReport(const DebugCommand* command) {
   const DisplayStats display = DisplayGetStats();
   DEBUG_COMMAND_REPLY_GROUP(
       &g_runtime_logger, command, "display",
-      Y_LOG_STRING("video_adapter", "cga"), Y_LOG_BOOL("on", g_is_display_on),
+      Y_LOG_STRING("video_adapter", VMConfigVideoAdapterName(VideoAdapter())),
+      Y_LOG_BOOL("on", g_is_display_on),
       Y_LOG_UINT("timeout_s", g_display_timeout_s),
       Y_LOG_STRING("font", Font4x9Name(g_font)),
       Y_LOG_UINT("blanks", display.num_blanks),
@@ -392,6 +550,9 @@ static Y_NOINLINE void RunReport(const DebugCommand* command) {
       Y_LOG_UINT("min_mv", BatteryGetRange().min_millivolts),
       Y_LOG_UINT("max_mv", BatteryGetRange().max_millivolts),
       Y_LOG_UINT("readings", BatteryGetRange().num_readings));
+}
+
+static Y_NOINLINE void ReportDrivesAndVM(const DebugCommand* command) {
   const SdcardInfo sd = SdcardGetInfo();
   DEBUG_COMMAND_REPLY_GROUP(
       &g_runtime_logger, command, "sdcard",
@@ -405,16 +566,47 @@ static Y_NOINLINE void RunReport(const DebugCommand* command) {
       Y_LOG_UINT("test_bytes", kSdcardTestBytes),
       Y_LOG_UINT("test_read_us", sd.test_read_us),
       Y_LOG_UINT("test_frames_drawn", sd.test_frames_drawn));
+  ReplyDiskImage(
+      command, "fd1", FloppyDrivesGetImage(&g_floppies, kFloppyDriveA));
+  ReplyDiskImage(
+      command, "fd2", FloppyDrivesGetImage(&g_floppies, kFloppyDriveB));
+  ReplyDiskImage(
+      command, "hd1", HardDiskDrivesGetImage(&g_harddisks, kHardDisk1));
+  ReplyDiskImage(
+      command, "hd2", HardDiskDrivesGetImage(&g_harddisks, kHardDisk2));
+  DEBUG_COMMAND_REPLY_GROUP(
+      &g_runtime_logger, command, "vm",
+      Y_LOG_STRING("name", g_has_vm ? g_vm->entry.name : ""),
+      Y_LOG_UINT("vms", g_vms != NULL ? g_vms->num_vms : 0),
+      Y_LOG_UINT("memory_kb", g_guest_ram_size / 1024),
+      Y_LOG_STRING("speed", VMConfigSpeedName(g_speed_mode)));
+}
+
+static Y_NOINLINE void ReportPacing(const DebugCommand* command) {
+  const uint32_t target_x100 =
+      g_speed_mode == kVMSpeedMax ? g_pacer.target_x100 : kPacerMinRatioX100;
+  DEBUG_COMMAND_REPLY_GROUP(
+      &g_runtime_logger, command, "speed",
+      Y_LOG_STRING("mode", VMConfigSpeedName(g_speed_mode)),
+      Y_LOG_UINT("cycles_per_pit_tick", g_platform.cycles_per_pit_tick),
+      Y_LOG_UINT("target_x100", target_x100),
+      Y_LOG_UINT("cpu_hz", PacerEffectiveCPUHz(&g_pacer, &g_platform)),
+      Y_LOG_UINT("cycles", g_pacer.cycles));
   DEBUG_COMMAND_REPLY_GROUP(
       &g_runtime_logger, command, "pacing",
-      Y_LOG_UINT(
-          "real_us", PacerElapsedUs(&g_pacer, (uint64_t)esp_timer_get_time())),
+      Y_LOG_UINT("real_us", PacerElapsedUs(&g_pacer, NowUs())),
       Y_LOG_UINT("busy_us", BusyUs()),
       Y_LOG_UINT("waited_us", g_pacer.waited_us),
       Y_LOG_UINT("dropped_us", g_pacer.dropped_us),
       Y_LOG_UINT("command_us", g_command_us),
       Y_LOG_UINT("cycles", g_pacer.cycles),
       Y_LOG_UINT("instructions", g_pacer.instructions));
+}
+
+static void RunReport(const DebugCommand* command) {
+  ReportSystemAndPeripherals(command);
+  ReportDrivesAndVM(command);
+  ReportPacing(command);
   DebugCommandReplyOk(&g_runtime_logger, command);
 }
 
@@ -517,18 +709,24 @@ static void EmulatorTask(void* argument) {
   }
   BootWatcherInit(&g_boot_watcher);
   const int64_t start_us = esp_timer_get_time();
-  PacerInit(&g_pacer, &g_platform, (uint64_t)start_us, /*is_max_speed=*/false);
+  PacerInit(
+      &g_pacer, &g_platform, (uint64_t)start_us, g_speed_mode == kVMSpeedMax);
   g_last_key_us = start_us;
   uint64_t next_frame = kCyclesPerFrame;
   uint64_t next_status = 0;
   for (;;) {
+    const uint64_t iter_start_us = NowUs();
+    const uint64_t cmd_start_us = g_command_us;
     TakeCommands();
     TakeKeys();
-    PacerRunBatch(&g_pacer, &g_platform, NULL);
+    uint32_t batch_cycles = 0;
+    PacerRunBatch(&g_pacer, &g_platform, &batch_cycles);
     // Nothing is drawn while the panel is off: what changes waits in the
     // live state, and the first frame after it comes on draws it.
     if (g_pacer.guest_cycles >= next_frame) {
-      next_frame += kCyclesPerFrame;
+      do {
+        next_frame += kCyclesPerFrame;
+      } while (next_frame <= g_pacer.guest_cycles);
       if (g_is_display_on) {
         DisplaySendFrame(&g_platform.video);
       }
@@ -538,7 +736,9 @@ static void EmulatorTask(void* argument) {
       g_battery = BatteryRead();
     }
     if (g_pacer.guest_cycles >= next_status) {
-      next_status += kCyclesPerStatus;
+      do {
+        next_status += kCyclesPerStatus;
+      } while (next_status <= g_pacer.guest_cycles);
       if (g_is_display_on) {
         SendStatus();
       }
@@ -546,15 +746,32 @@ static void EmulatorTask(void* argument) {
     if (!BootWatcherIsOver(&g_boot_watcher)) {
       PollBoot();
     }
+    if (g_speed_mode == kVMSpeedMax && batch_cycles > 0) {
+      const uint64_t iter_elapsed_us = NowUs() - iter_start_us;
+      const uint64_t iter_cmd_us = g_command_us - cmd_start_us;
+      const uint64_t iter_busy_us =
+          iter_elapsed_us > iter_cmd_us ? iter_elapsed_us - iter_cmd_us : 0;
+      PacerSpeedChange change;
+      if (PacerUpdateMaxSpeed(
+              &g_pacer, &g_platform, batch_cycles, iter_busy_us, &change)) {
+        LogSpeedChange(&change);
+      }
+    }
     PaceToRealTime();
   }
 }
 
-void EmulatorStart(const Settings* settings) {
+void EmulatorStart(
+    const Settings* settings, const VMList* vms, const VMConfig* vm) {
+  g_vms = vms;
+  g_vm = vm;
+  g_has_vm = vm != NULL;
+  g_speed_mode = g_has_vm ? vm->speed : kVMSpeed1x;
   g_font = settings->font;
   g_display_timeout_s = settings->display_timeout;
   g_display_backlight = settings->display_backlight;
   g_keyboard_backlight = settings->keyboard_backlight;
+  OpenDrives();
   static StaticTask_t task;
   static StackType_t stack[kTaskStackSize];
   xTaskCreateStaticPinnedToCore(

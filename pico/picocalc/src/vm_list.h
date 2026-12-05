@@ -14,31 +14,20 @@
 #include <stdbool.h>
 #include <stdint.h>
 
-#include "shared/fs/fs_fatfs.h"
 #include "settings.h"
+#include "shared/fs/fs_fatfs.h"
+#include "shared/vm/vm_list_fatfs.h"
 #include "vm_config.h"
 
 enum {
-  // The most VMs listed: the first found past this are left out.
-  kVMListMaxVMs = 16,
   // The most files and VMs VMListDescribe() names.
   kVMListNumNamed = 3,
 };
 
-typedef struct VMList {
-  VMEntry vms[kVMListMaxVMs];
-  uint8_t num_vms;
-  // Whether there were more VMs than the list holds.
-  bool is_truncated;
-} VMList;
-
-// List the VMs in `yax86/vm`, sorted by name. An empty list, with
-// no card or no such folder, means there are none to choose from.
+// List the VMs in `yax86/vm`, mounting the card first, sorted by name. An
+// empty list, with no card or no such folder, means there are none to choose
+// from.
 void VMListRead(VMList* list);
-
-// The index in the list of the VM named name, in any capitals, or
-// kVMListMaxVMs if there is none.
-uint8_t VMListFind(const VMList* list, const char* name);
 
 // What deleting a VM would take with it.
 typedef struct VMListContents {

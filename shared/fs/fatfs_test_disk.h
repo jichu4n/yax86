@@ -9,6 +9,10 @@ namespace fatfs_test {
 // ready.
 void FormatFreshFat12Disk();
 
+// Format a fresh 16 MB (32768-sector) FAT16 volume in memory and mark drive 0
+// ready, large enough for full floppy and 10 MB hard disk images.
+void FormatFreshFat16Disk();
+
 // Mark drive 0 as unavailable (simulating no SD card inserted).
 void EjectDisk();
 

@@ -1,48 +1,29 @@
 #include "harddisk.h"
 
-#include "shared/fs/fs_fatfs.h"
+#include "pico/time.h"
 
-static DiskImage g_images[kNumHardDisks];
-static char g_paths[kNumHardDisks][kFSMaxPath + 1];
+static HardDiskDrives g_harddisks;
 
 void HardDiskOpen(const char* const paths[kNumHardDisks]) {
-  for (uint8_t drive = 0; drive < kNumHardDisks; ++drive) {
-    DiskImage* image = &g_images[drive];
-    if (paths[drive] == NULL || paths[drive][0] == '\0') {
-      image->status = kDiskImageEjected;
-      continue;
-    }
-    FSCopyPath(paths[drive], g_paths[drive]);
-    DiskImageOpen(image, g_paths[drive], Y_HDC_GEOMETRY_10MB_IMAGE_SIZE);
-  }
+  HardDiskDrivesOpen(&g_harddisks, paths, DiskImageMountCard(), time_us_64);
 }
 
 const DiskImage* HardDiskGetImage(HardDiskDrive drive) {
-  return &g_images[drive];
+  return HardDiskDrivesGetImage(&g_harddisks, drive);
 }
 
 static uint8_t ReadByte(
     Y_UNUSED void* context, uint8_t drive, uint32_t offset) {
-  if (drive >= kNumHardDisks) {
-    return 0xFF;
-  }
-  return DiskImageReadByte(&g_images[drive], offset);
+  return HardDiskDrivesReadByte(&g_harddisks, drive, offset);
 }
 
 static void WriteByte(
     Y_UNUSED void* context, uint8_t drive, uint32_t offset, uint8_t value) {
-  if (drive >= kNumHardDisks) {
-    return;
-  }
-  DiskImageWriteByte(&g_images[drive], offset, value);
+  HardDiskDrivesWriteByte(&g_harddisks, drive, offset, value);
 }
 
 void HardDiskAttach(YHDCState* hdc) {
   hdc->config.read_image_byte = ReadByte;
   hdc->config.write_image_byte = WriteByte;
-  for (uint8_t drive = 0; drive < kNumHardDisks; ++drive) {
-    if (g_images[drive].status == kDiskImageOpen) {
-      YHDCAttachDrive(hdc, drive, &YHDCGeometry10MB);
-    }
-  }
+  HardDiskDrivesAttachDrives(&g_harddisks, hdc);
 }

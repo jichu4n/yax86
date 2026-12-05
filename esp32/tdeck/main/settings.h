@@ -1,6 +1,7 @@
 // The card's settings, `yax86/yax86.cfg`, in the same logfmt form as on the
 // PicoCalc:
 //
+//   boot_default=DOS330
 //   font=ymini
 //   display_timeout=120
 //   display_brightness=255
@@ -21,6 +22,7 @@
 #include "lcd.h"
 #include "shared/config/config_file.h"
 #include "shared/fonts/font_4x9.h"
+#include "shared/vm/vm_config.h"
 
 enum {
   // How long the display stays on with no key pressed, in seconds, without
@@ -37,6 +39,8 @@ enum {
 };
 
 typedef struct Settings {
+  // The VM to boot automatically, or empty for the first VM listed.
+  char boot_default[kVMNameLength + 1];
   Font4x9 font;
   uint16_t display_timeout;
   // T-Deck display backlight level, 1 to kLcdMaxBacklight.
