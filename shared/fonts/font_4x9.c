@@ -3,6 +3,9 @@
 // license are. Do not edit; run the generator again.
 #include "shared/fonts/font_4x9.h"
 
+#include <stddef.h>
+#include <strings.h>
+
 static const Font4x9Table kFontYmini = {
     {0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0},
     {0x0, 0x0, 0x6, 0xF, 0xF, 0x6, 0x0, 0x0, 0x0},
@@ -795,3 +798,16 @@ static const char* const kNames[kFont4x9NumFonts] = {
 const Font4x9Table* Font4x9Glyphs(Font4x9 font) { return kFonts[font]; }
 
 const char* Font4x9Name(Font4x9 font) { return kNames[font]; }
+
+bool Font4x9FromName(const char* name, Font4x9* font) {
+  if (name == NULL) {
+    return false;
+  }
+  for (uint8_t i = 0; i < kFont4x9NumFonts; ++i) {
+    if (strcasecmp(name, kNames[i]) == 0) {
+      *font = (Font4x9)i;
+      return true;
+    }
+  }
+  return false;
+}

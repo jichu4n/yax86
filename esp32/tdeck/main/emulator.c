@@ -45,10 +45,6 @@ enum {
   kFlagCapsLock = 0x40,
   kFlagInsert = 0x80,
 
-  // How long with no key before the panel turns off, as a PicoCalc's
-  // display_timeout does by default: a static DOS screen can mark the panel.
-  kDisplayTimeoutUs = 120 * 1000 * 1000,
-
   // How often the battery is read, in real time: its voltage moves slowly,
   // and each read is a few hundred microseconds on the emulator's core.
   kBatteryReadUs = 10 * 1000 * 1000,
@@ -84,6 +80,8 @@ static uint64_t g_command_us;
 // swallowed, with its repeats and release, so waking never types into a
 // screen nobody could see; a release of a key held from before the panel went
 // off still reaches the guest.
+static Font4x9 g_font = kFont4x9Default;
+static uint16_t g_display_timeout_s = kSettingsDefaultDisplayTimeout;
 static bool g_is_display_on = true;
 static int64_t g_last_key_us;
 static uint64_t g_waking_keys;
@@ -191,8 +189,9 @@ static void TakeKeys(void) {
     TakeKey(event);
   }
   SendScancodes(KeymapTick(NowMs()));
-  if (g_is_display_on &&
-      esp_timer_get_time() - g_last_key_us > kDisplayTimeoutUs) {
+  if (g_is_display_on && g_display_timeout_s > 0 &&
+      esp_timer_get_time() - g_last_key_us >
+          (int64_t)g_display_timeout_s * 1000000) {
     SetDisplayOn(false);
   }
 }
@@ -356,7 +355,8 @@ static Y_NOINLINE void RunReport(const DebugCommand* command) {
   DEBUG_COMMAND_REPLY_GROUP(
       &g_runtime_logger, command, "display",
       Y_LOG_STRING("video_adapter", "cga"), Y_LOG_BOOL("on", g_is_display_on),
-      Y_LOG_UINT("timeout_s", kDisplayTimeoutUs / 1000000),
+      Y_LOG_UINT("timeout_s", g_display_timeout_s),
+      Y_LOG_STRING("font", Font4x9Name(g_font)),
       Y_LOG_UINT("blanks", display.num_blanks),
       Y_LOG_UINT("frames", display.num_frames_drawn),
       Y_LOG_UINT("late", display.num_frames_late),
@@ -510,7 +510,8 @@ static void TakeCommands(void) {
 // ============================================================================
 
 static void EmulatorTask(void* argument) {
-  if (!StartMachine((Font4x9)(uintptr_t)argument)) {
+  (void)argument;
+  if (!StartMachine(g_font)) {
     // Nothing to run. The display and console carry on, so the log says why.
     vTaskDelete(NULL);
   }
@@ -549,10 +550,14 @@ static void EmulatorTask(void* argument) {
   }
 }
 
-void EmulatorStart(Font4x9 font) {
+void EmulatorStart(const Settings* settings) {
+  g_font = settings->font;
+  g_display_timeout_s = settings->display_timeout;
+  g_display_backlight = settings->display_backlight;
+  g_keyboard_backlight = settings->keyboard_backlight;
   static StaticTask_t task;
   static StackType_t stack[kTaskStackSize];
   xTaskCreateStaticPinnedToCore(
-      EmulatorTask, "emulator", kTaskStackSize, (void*)(uintptr_t)font,
-      configMAX_PRIORITIES - 2, stack, &task, kTaskCore);
+      EmulatorTask, "emulator", kTaskStackSize, NULL, configMAX_PRIORITIES - 2,
+      stack, &task, kTaskCore);
 }
