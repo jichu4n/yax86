@@ -30,6 +30,10 @@ target_include_directories(yax86_shared_fatfs SYSTEM PUBLIC "${fatfs_dir}")
 target_compile_options(yax86_shared_fatfs PRIVATE -w)
 
 # Cross-platform C components built natively for unit tests.
+# Expose POSIX.1-2008 libc functions (such as strcasecmp/strncasecmp in
+# <strings.h>, which both Pico SDK and ESP-IDF newlib provide) under -std=c99.
+add_compile_definitions(_POSIX_C_SOURCE=200809L)
+
 add_library(yax86_shared_boot STATIC
   boot/boot_watcher.c
 )

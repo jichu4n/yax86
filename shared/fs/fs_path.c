@@ -4,6 +4,7 @@
 #include <stddef.h>
 #include <stdio.h>
 #include <string.h>
+#include <strings.h>
 
 // Names DOS gives its devices.
 static const char* const kDeviceNames[] = {
@@ -12,38 +13,17 @@ static const char* const kDeviceNames[] = {
     "LPT4", "LPT5", "LPT6", "LPT7", "LPT8", "LPT9",
 };
 
-// Case-insensitive ASCII prefix comparison using only ISO C99 libc
-// (strncasecmp is POSIX and unavailable under strict -std=c99).
-static bool EqualsIgnoreCaseN(const char* a, const char* b, size_t n) {
-  for (size_t i = 0; i < n; ++i) {
-    const unsigned char ca = (unsigned char)a[i];
-    const unsigned char cb = (unsigned char)b[i];
-    if (tolower(ca) != tolower(cb)) {
-      return false;
-    }
-    if (ca == '\0') {
-      return true;
-    }
-  }
-  return true;
-}
-
 void FSCopyPath(const char* from, char to[kFSMaxPath + 1]) {
   snprintf(to, kFSMaxPath + 1, "%s", from);
 }
 
 bool FSIsSamePath(const char* a, const char* b) {
-  for (; *a != '\0' && *b != '\0'; ++a, ++b) {
-    if (tolower((unsigned char)*a) != tolower((unsigned char)*b)) {
-      return false;
-    }
-  }
-  return *a == *b;
+  return strcasecmp(a, b) == 0;
 }
 
 bool FSIsInFolder(const char* path, const char* folder) {
   const size_t length = strlen(folder);
-  return EqualsIgnoreCaseN(path, folder, length) && path[length] == '/';
+  return strncasecmp(path, folder, length) == 0 && path[length] == '/';
 }
 
 void FSFolderOf(const char* path, char folder[kFSMaxPath + 1]) {

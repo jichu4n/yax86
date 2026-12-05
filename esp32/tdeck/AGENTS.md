@@ -166,8 +166,11 @@ export IDF_PATH=~/esp/esp-idf-v6.1.1
   `main/sdcard.c` with the repository's `resources/FatFs/ff16.zip` and
   `shared/fatfs/ffconf.h` (matching `pico/picocalc`), and `SdcardStart()`
   mounts the volume and counts its root entries through `shared/fs/fs_fatfs.h`.
-  The `sdcard` report group includes `fatfs` and `root_entries`. VMs, disk
-  images and settings are still to come in #215 Phase 4.
+  The `sdcard` report group includes `fatfs` and `root_entries`. FatFs is built
+  with `FF_FS_REENTRANT 0` and is not thread-safe, so all FatFs calls must stay
+  on a single task (currently the startup task; once the emulator task opens
+  disk images, FatFs must be called only after startup hands off or from one
+  owning task). VMs, disk images and settings are still to come in #215 Phase 4.
 
 ## The battery
 
