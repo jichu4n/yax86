@@ -143,27 +143,28 @@ PICO_SDK_PATH=/usr/share/pico-sdk ./pico/picocalc/build.sh pico2
 
 ## Running in real time
 
-- **The VM is paced between batches, and nothing else**: after each
-  batch of `kPITTicksPerBatch * cycles_per_pit_tick` CPU cycles (48,000 cycles
-  at 4.77MHz, about 10ms of guest time at every clock ratio),
-  `PaceToRealTime()` sleeps until real time catches up with guest time
-  (`g_clock.guest_cycles`, tracked in 4.77MHz-equivalent cycles with an exact
-  remainder so ratio changes introduce no rounding drift, and equal to
-  `g_clock.cycles` at 4.77MHz). The batches are the same either way at 4.77MHz,
-  so pacing cannot change what the guest sees.
+- **The VM is paced between batches, and nothing else** (via
+  `shared/pacing/pacer.h`): after each batch of
+  `kPacerPITTicksPerBatch * cycles_per_pit_tick` CPU cycles (48,000 cycles at
+  4.77MHz, about 10ms of guest time at every clock ratio), `PaceToRealTime()`
+  sleeps until real time catches up with guest time (`g_pacer.guest_cycles`,
+  tracked in 4.77MHz-equivalent cycles with an exact remainder so ratio changes
+  introduce no rounding drift, and equal to `g_pacer.cycles` at 4.77MHz). The
+  batches are the same either way at 4.77MHz, so pacing cannot change what the
+  guest sees.
 - **Max mode (`speed=max` in `vm.cfg`) adjusts `cycles_per_pit_tick` between
   batches** from power on, on both RP2040 and RP2350, so the CPU runs close to
   flat out while guest time tracks real time. The controller keeps a fractional
   target `target_x100` in quarter-ratio steps (hundredths, `400` = 4.77MHz,
   step `25` = 0.25 ratio = 6.25% of 4.77MHz) clamped to
-  `[400, Y_PLATFORM_MAX_CYCLES_PER_PIT_TICK * 100]`, and `RunBatch()` alternates
-  adjacent integer ratios (`floor` and `floor + 1`) via a Bresenham phase
-  accumulator so the average matches `target_x100`. Stepping up is driven by
-  250ms windows of active CPU throughput (subtracting `idle_skipped_cycles`
+  `[400, Y_PLATFORM_MAX_CYCLES_PER_PIT_TICK * 100]`, and `PacerRunBatch()`
+  alternates adjacent integer ratios (`floor` and `floor + 1`) via a Bresenham
+  phase accumulator so the average matches `target_x100`. Stepping up is driven
+  by 250ms windows of active CPU throughput (subtracting `idle_skipped_cycles`
   and excluding `HLT`/bulk-`REP` batches with >64 active cycles per retired
   instruction, leaving 0.20 headroom and only when not lagging). Stepping down
-  is driven by pacing lag in `PaceToRealTime()` (stepping down by 0.50 as soon
-  as lag reaches 15ms and is not shrinking, well before `kMaxLagUs = 100ms`
+  is driven by pacing lag in `PacerStep()` (stepping down by 0.50 as soon as
+  lag reaches 15ms and is not shrinking, well before `kPacerMaxLagUs = 100ms`
   drops guest time), so slow stretches of any instruction mix - including
   `REP MOVSW` scrolling and SD I/O - react before dropping time. On the Pico 2
   `workloads/bench.txt` (0.38s dropped at 4.77MHz), 15ms with no cooldown
@@ -174,7 +175,7 @@ PICO_SDK_PATH=/usr/share/pico-sdk ./pico/picocalc/build.sh pico2
   1.00x) and drops what 4.77MHz drops (31.8s vs 31.3s, 0 above ratio 4). Every
   change is logged as `speed_ratio_changed`. Render cadence (60Hz), boot
   polling (20Hz), boot timeout (30s) and `emulated_us` all follow
-  `g_clock.guest_cycles`, while `cycles` and "vs a real PC/XT" stay in CPU
+  `g_pacer.guest_cycles`, while `cycles` and "vs a real PC/XT" stay in CPU
   cycles relative to 4.77MHz so figures compare across `4.77MHz` and `Max`.
 - Due times come from an anchor where the two clocks agreed, moved forward a
   whole emulated second at a time, so nothing overflows or rounds away.
@@ -1323,7 +1324,7 @@ PICO_SDK_PATH=/usr/share/pico-sdk ./pico/picocalc/build.sh pico2
 - 80 columns in 320 pixels is four pixels a character, and a 640-pixel text
   screen shrunk to fit is unreadable. What works is a font drawn for the
   cell - C64 80-column software used 4x8.
-- `src/font_4x10.c` holds four complete code page 437 fonts of that size,
+- `shared/fonts/font_4x10.c` holds four complete code page 437 fonts of that size,
   chosen by `font` in `yax86/yax86.cfg` or from the list at power on (`Font`),
   for both the guest's text modes and the menu and status rows:
   - `ymini` (Ymini, the default): 3+1 glyphs (three columns of ink and a
@@ -1335,7 +1336,7 @@ PICO_SDK_PATH=/usr/share/pico-sdk ./pico/picocalc/build.sh pico2
     picocalc_runCPM and Serg Podtynnyi's rest of code page 437.
 
   Where each font's glyphs come from, and under which license, is at the top
-  of `src/font_4x10.c`.
+  of `shared/fonts/font_4x10.c`.
 - Every glyph outside the box drawing range sits one row lower than the box
   drawing ones, leaving a blank row between lines of text while box drawing
   fills the cell and joins. The shift is in the table, so each is a plain

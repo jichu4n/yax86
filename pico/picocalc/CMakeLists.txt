@@ -149,7 +149,6 @@ add_executable(yax86_picocalc
     src/vm_list.c
     src/floppy.c
     src/harddisk.c
-    src/font_4x10.c
     src/font_screen.c
     src/keymap.c
     src/launcher.c
@@ -189,6 +188,8 @@ add_executable(yax86_picocalc
     src/usb_storage.c
     "${YAX86_ROOT}/shared/boot/boot_watcher.c"
     "${YAX86_ROOT}/shared/debug/debug_protocol.c"
+    "${YAX86_ROOT}/shared/fonts/font_4x10.c"
+    "${YAX86_ROOT}/shared/pacing/pacer.c"
     "${fatfs_dir}/ff.c"
     "${floppy_data_prefix}.c"
     "${YAX86_ROOT}/core/yax86_core.c"

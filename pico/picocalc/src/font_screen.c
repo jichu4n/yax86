@@ -6,10 +6,10 @@
 
 #include "box.h"
 #include "display.h"
-#include "font_4x10.h"
 #include "list_box.h"
 #include "pico/stdlib.h"
 #include "runtime_log.h"
+#include "shared/fonts/font_4x10.h"
 #include "status_bar.h"
 #include "text.h"
 #include "vm_config.h"

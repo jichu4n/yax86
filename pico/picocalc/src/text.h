@@ -7,8 +7,8 @@
 
 #include <stdint.h>
 
-#include "font_4x10.h"
 #include "lcd.h"
+#include "shared/fonts/font_4x10.h"
 
 enum {
   kTextColumns = kLcdWidth / kFont4x10Width,

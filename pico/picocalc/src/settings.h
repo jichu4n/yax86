@@ -27,7 +27,7 @@
 #include <stdint.h>
 
 #include "config_file.h"
-#include "font_4x10.h"
+#include "shared/fonts/font_4x10.h"
 #include "vm_config.h"
 
 enum {

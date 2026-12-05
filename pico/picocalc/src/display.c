@@ -2,7 +2,6 @@
 
 #include <stddef.h>
 
-#include "font_4x10.h"
 #include "hardware/sync.h"
 #include "lcd.h"
 #include "pico/multicore.h"
@@ -10,6 +9,7 @@
 #include "pico/time.h"
 #include "runtime_log.h"
 #include "shared/debug/debug_protocol.h"
+#include "shared/fonts/font_4x10.h"
 
 enum {
   // The guest's screen: 80 by 25 cells of the 4x10 font, at the top of the
