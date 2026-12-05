@@ -7,7 +7,7 @@
 #include <stdbool.h>
 #include <stdint.h>
 
-#include "fs.h"
+#include "shared/fs/fs_fatfs.h"
 
 enum {
   // The most entries a list holds. A folder with more lists the first ones

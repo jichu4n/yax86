@@ -8,7 +8,7 @@
 #include <stdint.h>
 
 #include "core/fdc.h"
-#include "fs.h"
+#include "shared/fs/fs_fatfs.h"
 #include "screen.h"
 
 // What a VM's configuration has chosen for a drive, which can be a new

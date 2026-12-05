@@ -1,6 +1,6 @@
 #include "harddisk.h"
 
-#include "fs.h"
+#include "shared/fs/fs_fatfs.h"
 
 static DiskImage g_images[kNumHardDisks];
 static char g_paths[kNumHardDisks][kFSMaxPath + 1];

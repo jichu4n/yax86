@@ -117,7 +117,7 @@ FetchContent_Declare(
 )
 FetchContent_MakeAvailable(fatfs)
 set(fatfs_dir "${fatfs_SOURCE_DIR}/source")
-configure_file(src/ffconf.h "${fatfs_dir}/ffconf.h" COPYONLY)
+configure_file("${YAX86_ROOT}/shared/fatfs/ffconf.h" "${fatfs_dir}/ffconf.h" COPYONLY)
 
 # =============================================================================
 # Firmware
@@ -141,7 +141,6 @@ add_executable(yax86_picocalc
     src/boot_delay_screen.c
     src/system_clock_screen.c
     src/file_list.c
-    src/fs.c
     src/config_file.c
     src/settings.c
     src/settings_screen.c
@@ -189,6 +188,8 @@ add_executable(yax86_picocalc
     "${YAX86_ROOT}/shared/boot/boot_watcher.c"
     "${YAX86_ROOT}/shared/debug/debug_protocol.c"
     "${YAX86_ROOT}/shared/fonts/font_4x10.c"
+    "${YAX86_ROOT}/shared/fs/fs_path.c"
+    "${YAX86_ROOT}/shared/fs/fs_fatfs.c"
     "${YAX86_ROOT}/shared/pacing/pacer.c"
     "${fatfs_dir}/ff.c"
     "${floppy_data_prefix}.c"

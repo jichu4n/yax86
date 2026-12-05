@@ -6,7 +6,7 @@
 #include "disk_image.h"
 #include "display.h"
 #include "emulator_status_bar.h"
-#include "fs.h"
+#include "shared/fs/fs_fatfs.h"
 #include "runtime_log.h"
 
 // Each floppy drive's name in the logs.

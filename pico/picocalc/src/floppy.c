@@ -1,6 +1,6 @@
 #include "floppy.h"
 
-#include "fs.h"
+#include "shared/fs/fs_fatfs.h"
 // Generated into the build directory - see the floppy image section of
 // CMakeLists.txt.
 #include "generated/dos_floppy_data.h"

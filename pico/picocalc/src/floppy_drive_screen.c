@@ -8,7 +8,7 @@
 #include "browser_screen.h"
 #include "disk_image.h"
 #include "display.h"
-#include "fs.h"
+#include "shared/fs/fs_fatfs.h"
 #include "list_box.h"
 #include "vm_config.h"
 
