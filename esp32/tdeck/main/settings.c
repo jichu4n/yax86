@@ -2,7 +2,6 @@
 
 #include <stdio.h>
 #include <string.h>
-#include <strings.h>
 
 #include "console.h"
 #include "core/util.h"
@@ -14,21 +13,6 @@ static const char kFontKey[] = "font";
 static const char kDisplayTimeoutKey[] = "display_timeout";
 static const char kDisplayBrightnessKey[] = "display_brightness";
 static const char kKeyboardBrightnessKey[] = "keyboard_brightness";
-
-// 4x10-only fonts from PicoCalc that the T-Deck's 4x9 table omits (#215):
-// recognized so a shared SD card keeps reading the rest of yax86.cfg instead
-// of stopping on a font the T-Deck does not carry.
-static const char* const kUnsupportedFonts[] = {"terminal", "dca"};
-
-static bool IsUnsupportedFont(const char* name) {
-  for (size_t i = 0;
-       i < sizeof(kUnsupportedFonts) / sizeof(kUnsupportedFonts[0]); ++i) {
-    if (strcasecmp(name, kUnsupportedFonts[i]) == 0) {
-      return true;
-    }
-  }
-  return false;
-}
 
 // Map yax86.cfg's 1..255 display_brightness onto the T-Deck's 1..16 backlight
 // steps: 1..16 -> 1, 17..32 -> 2, ..., 241..255 -> 16.
@@ -45,17 +29,12 @@ static bool TakeSettingsPair(
     char problem[kConfigFileProblemLength + 1]) {
   Settings* settings = context;
   if (strcmp(key, kFontKey) == 0) {
-    if (Font4x9FromName(value, &settings->font)) {
-      return true;
-    }
-    if (IsUnsupportedFont(value)) {
+    if (!Font4x9FromName(value, &settings->font)) {
       STARTUP_WARN(
           "settings_value_ignored", Y_LOG_STRING("key", kFontKey),
           Y_LOG_STRING("value", value));
-      return true;
     }
-    snprintf(problem, kConfigFileProblemLength + 1, "no font %s", value);
-    return false;
+    return true;
   }
   if (strcmp(key, kDisplayTimeoutKey) == 0) {
     uint64_t seconds = 0;

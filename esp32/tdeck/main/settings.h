@@ -7,8 +7,9 @@
 //   keyboard_brightness=0
 //
 // Settings the file leaves out keep their defaults, as does every setting if
-// there is no card, no FAT volume, or no file. display_brightness uses the
-// shared 1..255 scale so one card works on both boards, mapped onto the
+// there is no card, no FAT volume, or no file. A font name the T-Deck does not
+// have is ignored with a warning, keeping the default. display_brightness uses
+// the shared 1..255 scale so one card works on both boards, mapped onto the
 // T-Deck's 1..kLcdMaxBacklight (16) backlight steps. Keys specific to other
 // boards (such as system_clock_mhz) or unknown keys are logged and skipped.
 #ifndef YAX86_TDECK_SETTINGS_H
