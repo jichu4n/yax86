@@ -1,190 +1,17 @@
-#include "fs.h"
+#include "shared/fs/fs_fatfs.h"
 
-#include <ctype.h>
+#include <stddef.h>
 #include <stdio.h>
 #include <string.h>
-#include <strings.h>
 
 enum {
   // How deep a folder copy or delete goes: folders in folders.
   kMaxDepth = 4,
 };
 
-// Names DOS gives its devices.
-static const char* const kDeviceNames[] = {
-    "CON",  "PRN",  "AUX",  "NUL",  "COM1", "COM2", "COM3", "COM4",
-    "COM5", "COM6", "COM7", "COM8", "COM9", "LPT1", "LPT2", "LPT3",
-    "LPT4", "LPT5", "LPT6", "LPT7", "LPT8", "LPT9",
-};
-
-void FSCopyPath(const char* from, char to[kFSMaxPath + 1]) {
-  snprintf(to, kFSMaxPath + 1, "%s", from);
-}
-
-bool FSIsSamePath(const char* a, const char* b) {
-  return strcasecmp(a, b) == 0;
-}
-
-bool FSIsInFolder(const char* path, const char* folder) {
-  const size_t length = strlen(folder);
-  return strncasecmp(path, folder, length) == 0 && path[length] == '/';
-}
-
-void FSFolderOf(const char* path, char folder[kFSMaxPath + 1]) {
-  FSCopyPath(path, folder);
-  char* last_slash = strrchr(folder, '/');
-  *(last_slash != NULL ? last_slash : folder) = '\0';
-}
-
-bool FSJoin(const char* folder, const char* name, char path[kFSMaxPath + 1]) {
-  const int length =
-      folder[0] == '\0' ? snprintf(path, kFSMaxPath + 1, "%s", name)
-                        : snprintf(path, kFSMaxPath + 1, "%s/%s", folder, name);
-  return length >= 0 && length <= kFSMaxPath;
-}
-
-bool FSResolvePath(
-    const char* folder, const char* path, char resolved[kFSMaxPath + 1]) {
-  uint16_t length = 0;
-  if (path[0] == '/') {
-    ++path;
-  } else {
-    for (const char* c = folder; *c != '\0'; ++c) {
-      if (length == kFSMaxPath) {
-        return false;
-      }
-      resolved[length++] = *c;
-    }
-  }
-  while (*path != '\0') {
-    const char* segment = path;
-    uint16_t segment_length = 0;
-    while (path[segment_length] != '\0' && path[segment_length] != '/') {
-      ++segment_length;
-    }
-    path += segment_length;
-    if (*path == '/') {
-      ++path;
-    }
-    if (segment_length == 0 || (segment_length == 1 && segment[0] == '.')) {
-      continue;
-    }
-    if (segment_length == 2 && segment[0] == '.' && segment[1] == '.') {
-      if (length == 0) {
-        return false;
-      }
-      while (length > 0 && resolved[length - 1] != '/') {
-        --length;
-      }
-      if (length > 0) {
-        // The slash before the segment taken off.
-        --length;
-      }
-      continue;
-    }
-    if (length > 0) {
-      if (length == kFSMaxPath) {
-        return false;
-      }
-      resolved[length++] = '/';
-    }
-    for (uint16_t i = 0; i < segment_length; ++i) {
-      if (length == kFSMaxPath) {
-        return false;
-      }
-      resolved[length++] = segment[i];
-    }
-  }
-  resolved[length] = '\0';
-  return true;
-}
-
-static bool PutChar(char out[kFSMaxPath + 2], uint16_t* length, char c) {
-  if (*length == kFSMaxPath + 1) {
-    return false;
-  }
-  out[(*length)++] = c;
-  return true;
-}
-
-bool FSRelativePath(
-    const char* folder, const char* path, char out[kFSMaxPath + 2]) {
-  // The folders the two have in common, from the root: path's last segment
-  // is its file, never one of them.
-  const char* f = folder;
-  const char* p = path;
-  uint8_t common = 0;
-  while (*f != '\0') {
-    uint16_t folder_length = 0;
-    while (f[folder_length] != '\0' && f[folder_length] != '/') {
-      ++folder_length;
-    }
-    uint16_t path_length = 0;
-    while (p[path_length] != '\0' && p[path_length] != '/') {
-      ++path_length;
-    }
-    if (p[path_length] != '/' || folder_length != path_length) {
-      break;
-    }
-    uint16_t i = 0;
-    while (i < folder_length &&
-           toupper((unsigned char)f[i]) == toupper((unsigned char)p[i])) {
-      ++i;
-    }
-    if (i < folder_length) {
-      break;
-    }
-    ++common;
-    f += folder_length;
-    if (*f == '/') {
-      ++f;
-    }
-    p += path_length + 1;
-  }
-  uint16_t length = 0;
-  if (common == 0) {
-    // Nothing in common: from the root.
-    p = path;
-    PutChar(out, &length, '/');
-  } else if (*f != '\0') {
-    // Up out of each of folder's segments left.
-    for (const char* c = f;; ++c) {
-      if (*c == '/' || *c == '\0') {
-        if (!PutChar(out, &length, '.') || !PutChar(out, &length, '.') ||
-            !PutChar(out, &length, '/')) {
-          return false;
-        }
-      }
-      if (*c == '\0') {
-        break;
-      }
-    }
-  }
-  for (; *p != '\0'; ++p) {
-    if (!PutChar(out, &length, (char)tolower((unsigned char)*p))) {
-      return false;
-    }
-  }
-  out[length] = '\0';
-  return true;
-}
-
 bool FSExists(const char* path) {
   FILINFO info;
   return f_stat(path, &info) == FR_OK;
-}
-
-bool FSIsFolderNameCharacter(char c) {
-  return isalnum((unsigned char)c) || c == '-' || c == '_';
-}
-
-bool FSIsDeviceName(const char* name) {
-  for (size_t i = 0; i < sizeof(kDeviceNames) / sizeof(kDeviceNames[0]); ++i) {
-    if (strcasecmp(name, kDeviceNames[i]) == 0) {
-      return true;
-    }
-  }
-  return false;
 }
 
 const char* FSDescribeResult(FRESULT result) {
@@ -228,17 +55,21 @@ FRESULT FSListFolder(const char* path, FSVisit visit, void* context) {
 // Whole folders
 // ============================================================================
 
-// A walk over a folder, at any depth: one at a time. Its paths are added to
-// as it goes down a folder and put back as it comes up, so a level costs the
+// A walk over a folder, at any depth: one at a time. Its paths are added to as
+// it goes down a folder and put back as it comes up, so a level costs the
 // stack only its lengths - the paths are too long to keep a pair of each.
 typedef struct Walk {
+  // Current source path (or target path for size/delete).
   char from[kFSMaxPath + 1];
+  // Current destination path for folder copies.
   char to[kFSMaxPath + 1];
+  // Transfer buffer and progress state for folder copies.
   FSTransfer* transfer;
   // A file directly in the folder deleted last, or NULL.
   const char* last;
   // The first failure, which stops the walk.
   FRESULT result;
+  // Accumulated byte count for FSFolderSize().
   uint64_t size;
 } Walk;
 
@@ -246,13 +77,16 @@ static Walk g_walk;
 
 // A level of the walk: the folder's paths are g_walk's, this long.
 typedef struct Level {
+  // Length of g_walk.from at this directory level.
   uint16_t from_length;
+  // Length of g_walk.to at this directory level.
   uint16_t to_length;
+  // Current nesting depth (0 at the starting folder).
   uint8_t depth;
 } Level;
 
-// Add a name to the end of a path, after a slash, returning the new length,
-// or 0 if it would not fit.
+// Add a name to the end of a path, after a slash, returning the new length, or
+// 0 if it would not fit.
 static uint16_t Append(char* path, uint16_t length, const char* name) {
   const int written =
       snprintf(&path[length], kFSMaxPath + 1 - length, "/%s", name);
@@ -317,7 +151,9 @@ static FRESULT CopyFile(
       break;
     }
     transfer->done += read;
-    transfer->progress(transfer->done, transfer->total);
+    if (transfer->progress != NULL) {
+      transfer->progress(transfer->done, transfer->total);
+    }
   }
   f_close(&in);
   const FRESULT closed = f_close(&out);
@@ -344,7 +180,9 @@ FRESULT FSWriteZeros(const char* path, uint32_t size, FSTransfer* transfer) {
     }
     done += written;
     transfer->done += written;
-    transfer->progress(transfer->done, transfer->total);
+    if (transfer->progress != NULL) {
+      transfer->progress(transfer->done, transfer->total);
+    }
   }
   const FRESULT closed = f_close(&out);
   return result != FR_OK ? result : closed;
@@ -379,7 +217,7 @@ static bool CopyEntry(const FILINFO* info, void* context) {
 static bool DeleteEntry(const FILINFO* info, void* context) {
   const Level* level = context;
   if (level->depth == 0 && g_walk.last != NULL &&
-      strcasecmp(info->fname, g_walk.last) == 0) {
+      FSIsSamePath(info->fname, g_walk.last)) {
     return true;
   }
   Level below = {

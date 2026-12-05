@@ -6,7 +6,7 @@
 #include "core/platform.h"
 #include "disk_image.h"
 #include "ff.h"
-#include "fs.h"
+#include "shared/fs/fs_fatfs.h"
 
 enum {
   // The most pairs a line may have.

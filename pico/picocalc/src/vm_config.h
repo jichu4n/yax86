@@ -35,7 +35,7 @@
 #include "core/fdc.h"
 #include "core/platform.h"
 #include "core/video.h"
-#include "fs.h"
+#include "shared/fs/fs_fatfs.h"
 
 enum {
   // Floppy disks 1 and 2, the floppy controller's drives 0 and 1, which DOS

@@ -775,7 +775,7 @@ PICO_SDK_PATH=/usr/share/pico-sdk ./pico/picocalc/build.sh pico2
   checked against its SHA-256, which says it is unchanged and keeps the tree
   to our own code. To upgrade, replace the zip and hash and carry our
   settings over.
-- **`src/ffconf.h` is the release's with four changes**: code page 437,
+- **`shared/fatfs/ffconf.h` is the release's with four changes**: code page 437,
   `FF_FS_TINY`, `FF_FS_NORTC` and `FF_USE_FASTSEEK`; long names and exFAT are
   off. `configure_file()` copies it over the stock one - `ff.h` includes it
   from its own directory first - and reconfigures when it changes.

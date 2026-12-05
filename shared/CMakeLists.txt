@@ -3,7 +3,37 @@ enable_testing()
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
+# FatFs R0.16, unpacked as released for native tests of FatFs adapters.
+if(POLICY CMP0135)
+  cmake_policy(SET CMP0135 NEW)
+endif()
+include(FetchContent)
+FetchContent_Declare(
+  fatfs
+  URL "${CMAKE_SOURCE_DIR}/resources/FatFs/ff16.zip"
+  URL_HASH SHA256=99f7dc1f7e095356e4a9e3dbe29959090d8b948afe2bbc5441e52fdf4b85449e
+)
+FetchContent_MakeAvailable(fatfs)
+set(fatfs_dir "${fatfs_SOURCE_DIR}/source")
+configure_file(
+  "${CMAKE_CURRENT_SOURCE_DIR}/fatfs/ffconf.h"
+  "${fatfs_dir}/ffconf.h"
+  COPYONLY
+)
+
+add_library(yax86_shared_fatfs STATIC
+  "${fatfs_dir}/ff.c"
+)
+target_include_directories(yax86_shared_fatfs SYSTEM PUBLIC "${fatfs_dir}")
+# Third-party FatFs code is compiled as released without turning its warnings
+# into errors under Debug's -Werror.
+target_compile_options(yax86_shared_fatfs PRIVATE -w)
+
 # Cross-platform C components built natively for unit tests.
+# Expose POSIX.1-2008 libc functions (such as strcasecmp/strncasecmp in
+# <strings.h>, which both Pico SDK and ESP-IDF newlib provide) under -std=c99.
+add_compile_definitions(_POSIX_C_SOURCE=200809L)
+
 add_library(yax86_shared_boot STATIC
   boot/boot_watcher.c
 )
@@ -21,6 +51,17 @@ add_library(yax86_shared_fonts STATIC
   fonts/font_4x9.c
 )
 target_include_directories(yax86_shared_fonts PUBLIC "${CMAKE_SOURCE_DIR}")
+
+add_library(yax86_shared_fs_path STATIC
+  fs/fs_path.c
+)
+target_include_directories(yax86_shared_fs_path PUBLIC "${CMAKE_SOURCE_DIR}")
+
+add_library(yax86_shared_fs_fatfs STATIC
+  fs/fs_fatfs.c
+)
+target_include_directories(yax86_shared_fs_fatfs PUBLIC "${CMAKE_SOURCE_DIR}")
+target_link_libraries(yax86_shared_fs_fatfs PUBLIC yax86_shared_fs_path yax86_shared_fatfs)
 
 add_library(yax86_shared_pacing STATIC
   pacing/pacer.c
@@ -41,6 +82,17 @@ gtest_discover_tests(debug_protocol_tests)
 add_executable(fonts_tests fonts/fonts_test.cpp)
 target_link_libraries(fonts_tests PRIVATE yax86_shared_fonts gtest_main)
 gtest_discover_tests(fonts_tests)
+
+add_executable(fs_path_tests fs/fs_path_test.cpp)
+target_link_libraries(fs_path_tests PRIVATE yax86_shared_fs_path gtest_main)
+gtest_discover_tests(fs_path_tests)
+
+add_executable(fs_fatfs_tests
+  fs/fs_fatfs_test.cpp
+  fs/fatfs_test_disk.cpp
+)
+target_link_libraries(fs_fatfs_tests PRIVATE yax86_shared_fs_fatfs gtest_main)
+gtest_discover_tests(fs_fatfs_tests)
 
 add_executable(pacer_tests pacing/pacer_test.cpp)
 target_link_libraries(pacer_tests PRIVATE yax86_shared_pacing gtest_main)

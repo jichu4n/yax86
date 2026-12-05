@@ -14,7 +14,7 @@
 #include <stdbool.h>
 #include <stdint.h>
 
-#include "fs.h"
+#include "shared/fs/fs_fatfs.h"
 #include "settings.h"
 #include "vm_config.h"
 

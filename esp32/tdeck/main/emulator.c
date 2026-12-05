@@ -400,6 +400,8 @@ static Y_NOINLINE void RunReport(const DebugCommand* command) {
       Y_LOG_UINT("sectors", sd.num_sectors),
       Y_LOG_UINT("clock_khz", sd.clock_khz),
       Y_LOG_BOOL("boot_signature", sd.has_boot_signature),
+      Y_LOG_BOOL("fatfs", sd.is_fatfs_mounted),
+      Y_LOG_UINT("root_entries", sd.num_root_entries),
       Y_LOG_UINT("test_bytes", kSdcardTestBytes),
       Y_LOG_UINT("test_read_us", sd.test_read_us),
       Y_LOG_UINT("test_frames_drawn", sd.test_frames_drawn));

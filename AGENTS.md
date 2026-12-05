@@ -82,9 +82,11 @@ Rules for C components in `shared/`:
 - **Pass dependencies in**: everything hardware- or OS-dependent is passed in,
   never fetched (file I/O, time, screen geometry, bus access). Keep pure logic
   separate from I/O.
-- **Ordinary `.c`/`.h` files**: C99, warning-free with `-Wall -Wextra
-  -Wpedantic`, static allocation only, libc allowed, and host naming rules
-  (never the core's `Y` prefix). No header bundler.
+- **Ordinary `.c`/`.h` files**: C99 with POSIX.1-2008 libc
+  (`-D_POSIX_C_SOURCE=200809L`, so `<strings.h>` `strcasecmp()` /
+  `strncasecmp()`, which both Pico SDK and ESP-IDF newlib provide, are
+  available), warning-free with `-Wall -Wextra -Wpedantic`, static allocation
+  only, and host naming rules (never the core's `Y` prefix). No header bundler.
 - **Native tests and isolation**: native GoogleTest tests built with the top
   level and run by `tools/run-tests.sh`, plus `tools/check-shared.sh`
   compiling each component alone with only `-I.`.
@@ -172,10 +174,12 @@ build-native/core/tests/cpu/cpu_hardware_tests --gtest_filter='*Opcode8D*'
   this is the only thing that catches it, and missing includes. `-Werror` is
   unconditional, since an implicit declaration is an error by default only
   from GCC 14 and Clang 16. It runs first: it takes a quarter of a second.
-- **`tools/check-shared.sh`** runs `$CC -std=c99 -fsyntax-only -Wall -Wextra
-  -Wpedantic -Werror -I.` over every C file in `shared/`. With only the
-  repository root on the include path, it enforces that `shared/` C components
-  stay C99, warning-free, and free of Pico SDK or ESP-IDF headers.
+- **`tools/check-shared.sh`** runs `$CC -std=c99 -D_POSIX_C_SOURCE=200809L
+  -fsyntax-only -Wall -Wextra -Wpedantic -Werror -I.` over every C file in
+  `shared/` (passing FatFs's unpacked source directory via `-isystem` only to
+  `*_fatfs.c`). With only the repository root on the include path, it enforces
+  that `shared/` C components stay C99/POSIX.1-2008, warning-free, and free of
+  Pico SDK or ESP-IDF headers.
 - **`tools/check-public-symbols.sh`** compares `nm -g` of
   `libyax86_core.a` with `core/public_symbols.txt`, each symbol with its type
   letter (`T YBIOSGetROMData`), so it catches a definition missing its

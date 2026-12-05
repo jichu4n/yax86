@@ -4,7 +4,8 @@ The runtime for the LilyGO T-Deck Plus (#215): an IBM PC/XT booting MS-DOS
 3.30 from the floppy in flash, on the panel in 80 columns, typed on the
 T-Deck's keyboard and trackball, with the PC speaker, the battery on the
 status row and both backlights, and driven over USB by `tools/debug.ts`. The
-SD card is up at the block level; no file system, VMs, menu or settings yet.
+SD card mounts via FatFs R0.16 (`shared/fatfs/ffconf.h`, `shared/fs/`); no VMs,
+menu or settings yet.
 The radio, GPS, touch panel and microphone are out of scope (#215).
 
 Like the other hosts it uses only the core's public interface. Read
@@ -161,9 +162,15 @@ export IDF_PATH=~/esp/esp-idf-v6.1.1
   screen. A 16GB SDHC card read it in 0.81 seconds, about 1.3MB/s, while the
   display drew 21 frames; on an idle bus, 0.63 seconds. The report's `sdcard`
   group has it all.
-- **No file system yet**: FatFs and its configuration are still in
-  `pico/picocalc/`, waiting to move to `shared/` in #215 Phase 4 (see
-  "Sharing code between devices and platforms" in the root `AGENTS.md`).
+- **FatFs R0.16 mounts the card at startup**: `main/diskio.c` wires FatFs onto
+  `main/sdcard.c` with the repository's `resources/FatFs/ff16.zip` and
+  `shared/fatfs/ffconf.h` (matching `pico/picocalc`), and `SdcardStart()`
+  mounts the volume and counts its root entries through `shared/fs/fs_fatfs.h`.
+  The `sdcard` report group includes `fatfs` and `root_entries`. FatFs is built
+  with `FF_FS_REENTRANT 0` and is not thread-safe, so all FatFs calls must stay
+  on a single task (currently the startup task; once the emulator task opens
+  disk images, FatFs must be called only after startup hands off or from one
+  owning task). VMs, disk images and settings are still to come in #215 Phase 4.
 
 ## The battery
 
