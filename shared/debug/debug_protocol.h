@@ -8,7 +8,8 @@
 //   id=7 cmd=screen
 //
 // and the board answers with kind=reply lines carrying the same id, ending
-// with status=ok or status=error and an error code.
+// with status=ok or status=error and an error code. See "util - logging" in
+// core/AGENTS.md for the logfmt reply format.
 #ifndef YAX86_SHARED_DEBUG_PROTOCOL_H
 #define YAX86_SHARED_DEBUG_PROTOCOL_H
 
@@ -50,8 +51,12 @@ typedef struct DebugCommand {
 
 // Incremental line reader for commands arriving a byte at a time.
 typedef struct DebugCommandReader {
+  // Partial command line accumulated so far (NUL-terminated when complete).
   char line[kDebugCommandMaxLineLength];
+  // Number of bytes currently stored in line.
   uint16_t length;
+  // True once incoming bytes exceeded kDebugCommandMaxLineLength - 1; the
+  // whole line is rejected with line_too_long when '\n' arrives.
   bool is_too_long;
 } DebugCommandReader;
 
@@ -63,21 +68,36 @@ typedef enum DebugKeyAction {
 } DebugKeyAction;
 
 typedef enum DebugKeyResult {
+  // Key event(s) were queued and the reply should be status=ok.
   kDebugKeyQueued = 0,
+  // The key name is not recognized by this board; replies error=unknown_key.
   kDebugKeyUnknown,
+  // The board's key queue had no room and nothing was queued; replies
+  // error=queue_full so the host can retry.
   kDebugKeyQueueFull,
 } DebugKeyResult;
 
+// Board callback invoked by DebugCommandRunKey() with its caller-supplied
+// context, the parsed key name, and the requested action (tap, press, or
+// release). Must not block: it only enqueues the key event(s) and returns
+// whether they were queued, unknown, or rejected because the queue was full
+// (leaving nothing queued when returning kDebugKeyQueueFull).
 typedef DebugKeyResult (*DebugKeyHandler)(
     void* context, const char* name, DebugKeyAction action);
 
 // Streaming RGB565 run-length encoder for screenshot replies.
 typedef struct DebugScreenshotEncoder {
+  // Logger used to emit screenshot reply lines.
   YLogger* logger;
+  // Command id echoed on every reply line.
   uint32_t id;
+  // Hex-encoded runs accumulated for the current reply line, plus NUL.
   char runs[kDebugScreenshotRunsPerLine * kDebugScreenshotDigitsPerRun + 1];
+  // Number of runs currently buffered in runs.
   uint8_t num_runs;
+  // RGB565 color of the pixel run currently being accumulated.
   uint16_t current_color;
+  // Number of consecutive pixels of current_color seen so far (0..256).
   uint16_t current_length;
 } DebugScreenshotEncoder;
 

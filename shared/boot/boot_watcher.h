@@ -33,7 +33,9 @@ typedef enum BootStage {
 } BootStage;
 
 typedef struct BootWatcher {
+  // Current stage of the MS-DOS boot sequence.
   BootStage stage;
+  // Next guest_cycles value (4.77MHz-equivalent) at which to scan VRAM.
   uint64_t next_poll_cycles;
 } BootWatcher;
 

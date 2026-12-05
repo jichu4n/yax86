@@ -133,8 +133,7 @@ static void FloppyWriteByte(
   (void)value;
 }
 
-static void SetSpeakerFrequency(
-    YPlatformState* platform, uint32_t frequency_hz) {
+static void SetSpeakerFrequency(YPlatformState* platform, uint32_t frequency_hz) {
   (void)platform;
   SpeakerSetFrequency(frequency_hz);
 }
@@ -239,8 +238,9 @@ static void RunBatch(void) {
 // behind to make up.
 static void PaceToRealTime(void) {
   const int64_t guest_us =
-      g_clock.anchor_us + (int64_t)((g_clock.cycles - g_clock.anchor_cycles) *
-                                    1000000 / kCyclesPerSecond);
+      g_clock.anchor_us +
+      (int64_t)((g_clock.cycles - g_clock.anchor_cycles) * 1000000 /
+                kCyclesPerSecond);
   const int64_t now_us = esp_timer_get_time();
   const int64_t ahead_us = guest_us - now_us;
   if (ahead_us >= kMinSleepUs) {
@@ -348,22 +348,10 @@ static void SendStatus(void) {
 
   const KeymapHeld held = KeymapGetHeld();
   column = 21;
-  column =
-      (uint8_t)(PutText(
-                    row, column, " Sym ", held.is_sym ? kAttrHeld : kAttrDim) +
-                1);
-  column =
-      (uint8_t)(PutText(
-                    row, column, " Fn ", held.is_fn ? kAttrHeld : kAttrDim) +
-                1);
-  column = (uint8_t)(PutText(
-                         row, column, " Ctrl ",
-                         held.is_ctrl ? kAttrHeld : kAttrDim) +
-                     1);
-  column =
-      (uint8_t)(PutText(
-                    row, column, " Alt ", held.is_alt ? kAttrHeld : kAttrDim) +
-                1);
+  column = (uint8_t)(PutText(row, column, " Sym ", held.is_sym ? kAttrHeld : kAttrDim) + 1);
+  column = (uint8_t)(PutText(row, column, " Fn ", held.is_fn ? kAttrHeld : kAttrDim) + 1);
+  column = (uint8_t)(PutText(row, column, " Ctrl ", held.is_ctrl ? kAttrHeld : kAttrDim) + 1);
+  column = (uint8_t)(PutText(row, column, " Alt ", held.is_alt ? kAttrHeld : kAttrDim) + 1);
   PutText(row, column, " Shift ", held.is_shift ? kAttrHeld : kAttrDim);
 
   column = 53;
@@ -404,7 +392,7 @@ static Y_NOINLINE void RunReport(const DebugCommand* command) {
       Y_LOG_UINT("stack_free", uxTaskGetStackHighWaterMark(NULL)));
   DEBUG_COMMAND_REPLY_GROUP(
       &g_runtime_logger, command, "boot",
-      Y_LOG_STRING("state", BootWatcherStageName(g_boot_watcher.stage)),
+      Y_LOG_STRING("stage", BootWatcherStageName(g_boot_watcher.stage)),
       Y_LOG_UINT("instructions", g_boot_instructions),
       Y_LOG_UINT("cycles", g_boot_cycles),
       Y_LOG_UINT("busy_us", g_boot_busy_us));

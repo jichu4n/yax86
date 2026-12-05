@@ -133,8 +133,7 @@ void DebugCommandReportSystem(const DebugCommand* command) {
 }
 
 static DebugKeyResult HandleDebugKey(
-    void* context, const char* name, DebugKeyAction action) {
-  (void)context;
+    Y_UNUSED void* context, const char* name, DebugKeyAction action) {
   uint8_t code = 0;
   if (!TypingFindKey(name, &code)) {
     return kDebugKeyUnknown;

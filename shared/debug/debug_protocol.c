@@ -11,6 +11,8 @@ enum {
 
 static const char kScreenshotCommand[] = "screenshot";
 
+// Answer a line that is not a command. Its id is unknown, so the reply has
+// none (id=0).
 static void ReplyToBadLine(YLogger* logger, const char* error) {
   Y_LOG_REPLY(
       logger, 0, "", Y_LOG_STRING("status", "error"),
@@ -94,6 +96,10 @@ void DebugCommandReplyError(
       Y_LOG_STRING("error", error));
 }
 
+// Press, release or, by default, tap a key by name. The reply comes once the
+// key is queued, not once the guest has seen it. A host sending keys faster
+// than the board drains them gets queue_full with nothing queued, which
+// shared/debug/client.ts relies on to retry the key without duplicating it.
 void DebugCommandRunKey(
     YLogger* logger, const DebugCommand* command, DebugKeyHandler handler,
     void* context) {
@@ -127,6 +133,11 @@ void DebugCommandRunKey(
   }
 }
 
+// The guest's text screen: the mode, the cursor, then a line for each row of
+// the screen with its characters as hex, as the guest's code page has them,
+// and with attrs=true another with their attributes. Hex is used because a row
+// of box-drawing characters escaped as logfmt text would not fit on a 256-byte
+// line.
 void DebugCommandRunScreen(
     YLogger* logger, const DebugCommand* command, const YVideoState* video) {
   const YVideoModeMetadata* mode = YVideoGetModeMetadata(video);
@@ -146,6 +157,7 @@ void DebugCommandRunScreen(
       registers[Y_VIDEO_CRTC_REGISTER_CURSOR_L];
   const uint32_t num_cells = (uint32_t)mode->columns * mode->rows;
   const uint32_t vram_size = YVideoGetAdapterMetadata(video)->vram_size;
+  // Where the cursor is on the screen, if it is on it at all.
   const uint32_t cursor_cell = cursor - start;
   if (cursor >= start && cursor_cell < num_cells) {
     Y_LOG_REPLY(
@@ -160,9 +172,12 @@ void DebugCommandRunScreen(
   }
   const uint8_t* vram = video->config.vram;
   for (uint8_t row = 0; row < mode->rows; ++row) {
+    // Two hex digits a byte, plus room for the null byte snprintf() writes
+    // after the last pair.
     char hex[kMaxTextColumns * 2 + 1];
     for (uint8_t pass = 0; pass < (has_attributes ? 2 : 1); ++pass) {
       for (uint8_t column = 0; column < mode->columns; ++column) {
+        // The screen can start anywhere, and wraps at the end of video memory.
         const uint32_t cell = start + (uint32_t)row * mode->columns + column;
         const uint32_t offset = (cell * kBytesPerTextCell + pass) % vram_size;
         snprintf(&hex[column * 2], 3, "%02X", vram[offset]);
@@ -175,6 +190,11 @@ void DebugCommandRunScreen(
   DebugCommandReplyOk(logger, command);
 }
 
+// A screenshot is sent as runs of one color: RGB565 and how many pixels it
+// covers, less one, as six hex digits. A screen is a few colors in long runs -
+// a 320x320 text screen comes to about 10,000 runs for its 102,400 pixels - so
+// this is about a seventh of the pixels in hex, and what is left of the time on
+// a panel read-back is reading the panel.
 static void FlushScreenshotRuns(DebugScreenshotEncoder* encoder) {
   if (encoder->num_runs == 0) {
     return;
@@ -187,6 +207,7 @@ static void FlushScreenshotRuns(DebugScreenshotEncoder* encoder) {
 
 static void AddScreenshotRun(
     DebugScreenshotEncoder* encoder, uint16_t color, uint16_t length) {
+  // Room for the null byte snprintf() writes after the six digits.
   snprintf(
       &encoder->runs[encoder->num_runs * kDebugScreenshotDigitsPerRun],
       kDebugScreenshotDigitsPerRun + 1, "%04X%02X", color,
