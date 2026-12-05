@@ -3,12 +3,10 @@
 // LCD take turns. The T-Deck has no card detect pin, so a card is looked for
 // once, at startup.
 //
-// This brings the card up and checks it at the block level: its size, its
-// first sector's signature, and how fast it reads with the LCD drawing on the
-// same bus - the read test runs once the emulator has started, while the boot
-// redraws the screen. A file system on it waits on where code shared with the
-// PicoCalc goes - FatFs and its configuration are the PicoCalc's - see
-// "Sharing code between the MCU targets" in the root AGENTS.md.
+// This brings the card up, checks its first sector's signature, mounts the FAT
+// volume through FatFs R0.16 (shared/fatfs/ffconf.h), and times how fast it
+// reads with the LCD drawing on the same bus - the read test runs once the
+// emulator has started, while the boot redraws the screen.
 #ifndef YAX86_TDECK_SDCARD_H
 #define YAX86_TDECK_SDCARD_H
 
@@ -32,6 +30,10 @@ typedef struct SdcardInfo {
   // Whether sector 0 ends in 0x55 0xAA, as a partition table or a FAT boot
   // sector does.
   bool has_boot_signature;
+  // Whether FatFs mounted a FAT volume on the card, and how many entries its
+  // root directory held at startup.
+  bool is_fatfs_mounted;
+  uint16_t num_root_entries;
   // The read test: how long reading kSdcardTestBytes took, 0 until it has
   // run, and how many frames the display drew meanwhile.
   uint32_t test_read_us;
@@ -39,12 +41,20 @@ typedef struct SdcardInfo {
 } SdcardInfo;
 
 enum {
+  kSdcardBlockSize = 512,
   kSdcardTestBytes = 1024 * 1024,
 };
 
-// Look for a card on the LCD's bus, which LcdInit() has brought up, and check
-// its first sector. Returns what it found.
+// Look for a card on the LCD's bus, which LcdInit() has brought up, check its
+// first sector, and mount its FAT volume. Returns what it found.
 SdcardInfo SdcardStart(void);
+
+// Whether SdcardStart() brought a card up at the block level.
+bool SdcardIsReady(void);
+
+// Read or write count 512-byte blocks starting at sector, for FatFs's diskio.
+bool SdcardReadBlocks(uint32_t sector, uint8_t* buffer, uint32_t count);
+bool SdcardWriteBlocks(uint32_t sector, const uint8_t* buffer, uint32_t count);
 
 // Time reading kSdcardTestBytes from a card SdcardStart() found, meant to run
 // while the display draws, and log it. Does nothing without a card.

@@ -7,15 +7,17 @@
 #include "display.h"
 #include "driver/sdspi_host.h"
 #include "esp_timer.h"
+#include "ff.h"
 #include "freertos/FreeRTOS.h"
 #include "sd_protocol_defs.h"
 #include "sdmmc_cmd.h"
+#include "shared/fs/fs_fatfs.h"
 
 enum {
   // The SPI clock once the card is up; it is brought up at 400kHz. SD's
   // default speed limit is 25MHz, and SPI2's clock divides to 20MHz evenly.
   kCardClockKhz = 20000,
-  kSectorSize = 512,
+  kSectorSize = kSdcardBlockSize,
   // Sectors read at a time in the read test.
   kTestChunkSectors = 16,
 };
@@ -24,12 +26,22 @@ static const char* const kStateNames[] = {
     "not_started", "no_card", "error", "ready"};
 
 static sdmmc_card_t g_card;
+static FATFS g_volume;
 // Written on the startup task, while the emulator's reads it for the report.
 static portMUX_TYPE g_info_lock = portMUX_INITIALIZER_UNLOCKED;
 static SdcardInfo g_info;
 // Read into by DMA, so in internal RAM and word aligned.
 static uint8_t g_buffer[kTestChunkSectors * kSectorSize]
     __attribute__((aligned(4)));
+
+static bool CountRootEntry(const FILINFO* info, void* context) {
+  (void)info;
+  uint16_t* count = context;
+  if (*count < UINT16_MAX) {
+    ++(*count);
+  }
+  return true;
+}
 
 SdcardInfo SdcardStart(void) {
   if (sdspi_host_init() != ESP_OK) {
@@ -65,7 +77,36 @@ SdcardInfo SdcardStart(void) {
   g_info.has_boot_signature =
       g_buffer[kSectorSize - 2] == 0x55 && g_buffer[kSectorSize - 1] == 0xAA;
   g_info.state = kSdcardReady;
+
+  const FRESULT mounted = f_mount(&g_volume, "", 1);
+  if (mounted == FR_OK) {
+    g_info.is_fatfs_mounted = true;
+    uint16_t count = 0;
+    if (FSListFolder("", CountRootEntry, &count) == FR_OK) {
+      g_info.num_root_entries = count;
+    }
+  } else {
+    STARTUP_WARN(
+        "sdcard_mount_failed", Y_LOG_UINT("fresult", mounted),
+        Y_LOG_STRING("error", FSDescribeResult(mounted)));
+  }
   return g_info;
+}
+
+bool SdcardIsReady(void) { return g_info.state == kSdcardReady; }
+
+bool SdcardReadBlocks(uint32_t sector, uint8_t* buffer, uint32_t count) {
+  if (g_info.state != kSdcardReady) {
+    return false;
+  }
+  return sdmmc_read_sectors(&g_card, buffer, sector, count) == ESP_OK;
+}
+
+bool SdcardWriteBlocks(uint32_t sector, const uint8_t* buffer, uint32_t count) {
+  if (g_info.state != kSdcardReady) {
+    return false;
+  }
+  return sdmmc_write_sectors(&g_card, buffer, sector, count) == ESP_OK;
 }
 
 void SdcardRunReadTest(void) {

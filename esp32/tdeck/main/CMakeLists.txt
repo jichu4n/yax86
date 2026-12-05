@@ -3,10 +3,37 @@
 set(floppy_image "${YAX86_ROOT}/resources/MS-DOS 3.30/DISK01.IMG")
 set(floppy_data_prefix "${CMAKE_CURRENT_BINARY_DIR}/generated/dos_floppy_data")
 
+# FatFs R0.16, unpacked from the repository's release archive with the shared
+# configuration, matching pico/picocalc. Skipped during ESP-IDF's early
+# requirement-collection pass, where FetchContent is not scriptable.
+set(fatfs_srcs "")
+set(fatfs_includes "")
+if(NOT CMAKE_BUILD_EARLY_EXPANSION)
+    if(POLICY CMP0135)
+        cmake_policy(SET CMP0135 NEW)
+    endif()
+    include(FetchContent)
+    FetchContent_Declare(
+        fatfs
+        URL "${YAX86_ROOT}/resources/FatFs/ff16.zip"
+        URL_HASH SHA256=99f7dc1f7e095356e4a9e3dbe29959090d8b948afe2bbc5441e52fdf4b85449e
+    )
+    FetchContent_MakeAvailable(fatfs)
+    set(fatfs_dir "${fatfs_SOURCE_DIR}/source")
+    configure_file(
+        "${YAX86_ROOT}/shared/fatfs/ffconf.h"
+        "${fatfs_dir}/ffconf.h"
+        COPYONLY
+    )
+    set(fatfs_srcs "${fatfs_dir}/ff.c")
+    set(fatfs_includes "${fatfs_dir}")
+endif()
+
 idf_component_register(
     SRCS
         "battery.c"
         "console.c"
+        "diskio.c"
         "display.c"
         "emulator.c"
         "keyboard.c"
@@ -15,9 +42,12 @@ idf_component_register(
         "main.c"
         "sdcard.c"
         "speaker.c"
+        ${fatfs_srcs}
         "${YAX86_ROOT}/shared/boot/boot_watcher.c"
         "${YAX86_ROOT}/shared/debug/debug_protocol.c"
         "${YAX86_ROOT}/shared/fonts/font_4x9.c"
+        "${YAX86_ROOT}/shared/fs/fs_path.c"
+        "${YAX86_ROOT}/shared/fs/fs_fatfs.c"
         "${YAX86_ROOT}/shared/pacing/pacer.c"
         "${floppy_data_prefix}.c"
         "${YAX86_CORE_ROOT}/core/yax86_core.c"
@@ -25,6 +55,7 @@ idf_component_register(
         "."
         "${YAX86_CORE_ROOT}"
         "${YAX86_ROOT}"
+        ${fatfs_includes}
         "${CMAKE_CURRENT_BINARY_DIR}"
     PRIV_REQUIRES
         esp_adc

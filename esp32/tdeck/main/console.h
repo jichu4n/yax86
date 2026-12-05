@@ -30,6 +30,8 @@ extern const YLogModule kRuntimeLogModule;
 
 #define STARTUP_ERROR(...) \
   Y_LOG(&g_startup_logger, &kRuntimeLogModule, Y_LOG_LEVEL_ERROR, __VA_ARGS__)
+#define STARTUP_WARN(...) \
+  Y_LOG(&g_startup_logger, &kRuntimeLogModule, Y_LOG_LEVEL_WARN, __VA_ARGS__)
 #define STARTUP_INFO(...) \
   Y_LOG(&g_startup_logger, &kRuntimeLogModule, Y_LOG_LEVEL_INFO, __VA_ARGS__)
 
