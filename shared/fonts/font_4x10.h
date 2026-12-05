@@ -1,10 +1,14 @@
-// 4x10 CP437 fonts, which fit 80 columns of text across the PicoCalc's 320
-// pixels. See font_4x10.c for where each comes from.
-#ifndef YAX86_PICOCALC_FONT_4X10_H
-#define YAX86_PICOCALC_FONT_4X10_H
+// 4x10 CP437 fonts, which fit 80 columns of text across a 320-pixel panel. See
+// font_4x10.c for where each comes from.
+#ifndef YAX86_SHARED_FONTS_FONT_4X10_H
+#define YAX86_SHARED_FONTS_FONT_4X10_H
 
 #include <stdbool.h>
 #include <stdint.h>
+
+#ifdef __cplusplus
+extern "C" {
+#endif  // __cplusplus
 
 enum {
   kFont4x10Width = 4,
@@ -37,4 +41,8 @@ const char* Font4x10Label(Font4x10 font);
 // Find a font by its name in yax86.cfg, in any capitals.
 bool Font4x10FromName(const char* name, Font4x10* font);
 
-#endif  // YAX86_PICOCALC_FONT_4X10_H
+#ifdef __cplusplus
+}
+#endif  // __cplusplus
+
+#endif  // YAX86_SHARED_FONTS_FONT_4X10_H

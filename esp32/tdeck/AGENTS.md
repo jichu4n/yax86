@@ -82,10 +82,10 @@ export IDF_PATH=~/esp/esp-idf-v6.1.1
   not show.
 - **Landscape is axes swapped and X mirrored, with color inversion on**,
   checked by eye on the device.
-- **The fonts are 4x9**, `main/font_4x9.c`, generated from
-  `pico/picocalc/src/font_4x10.c` by `generate-fonts.ts`, which says how; run
-  it again after a change there. ymini is the default, the most legible on
-  the panel (#215); atari800 and miniwi worked at 4x8 and 4x9 too.
+- **The fonts are 4x9**, `shared/fonts/font_4x9.c`, generated from
+  `shared/fonts/font_4x10.c` by `shared/fonts/generate-fonts.ts`, which says
+  how; run it again after a change there. ymini is the default, the most
+  legible on the panel (#215); atari800 and miniwi worked at 4x8 and 4x9 too.
 - **The panel turns off after 120 seconds with no key**, against burn-in
   from a static DOS screen, as a PicoCalc's `display_timeout` does by
   default: asleep, its backlight off. Nothing is handed to the display while

@@ -117,8 +117,8 @@ and the ESP32-S3 into `build-esp32`.
 - A separate CI job builds `pico/bench` and `pico/picocalc` for the RP2040 and
   RP2350 - see `pico/bench/AGENTS.md`.
 - Another builds `esp32/bench` and `esp32/tdeck` in Espressif's
-  `espressif/idf` image at the pinned release, and checks the T-Deck's
-  generated fonts are up to date - see `esp32/bench/AGENTS.md`.
+  `espressif/idf` image at the pinned release, and checks the generated 4x9
+  fonts in `shared/fonts/` are up to date - see `esp32/bench/AGENTS.md`.
 - **Builds require Node.js ≥ 22.18.** Core CMake targets run the TypeScript
   generators (`core/tools/generate-header-bundle.ts` and
   `core/tools/generate-rom-data-files.ts`) directly via Node's default native

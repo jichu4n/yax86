@@ -9,7 +9,6 @@ idf_component_register(
         "console.c"
         "display.c"
         "emulator.c"
-        "font_4x9.c"
         "keyboard.c"
         "keymap.c"
         "lcd.c"
@@ -18,6 +17,7 @@ idf_component_register(
         "speaker.c"
         "${YAX86_ROOT}/shared/boot/boot_watcher.c"
         "${YAX86_ROOT}/shared/debug/debug_protocol.c"
+        "${YAX86_ROOT}/shared/fonts/font_4x9.c"
         "${floppy_data_prefix}.c"
         "${YAX86_CORE_ROOT}/core/yax86_core.c"
     INCLUDE_DIRS

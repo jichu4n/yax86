@@ -133,6 +133,7 @@ jobs:
       - run: esp32/bench/build.sh O3
       - run: YAX86_ESP32_GUEST_MEMORY=sram esp32/bench/build.sh O3
       - run: esp32/tdeck/build.sh
-      # The T-Deck's fonts are generated from the PicoCalc's and committed.
-      - run: esp32/tdeck/generate-fonts.ts
+      # The 4x9 fonts in shared/fonts/ are generated from the 4x10 ones and
+      # committed.
+      - run: shared/fonts/generate-fonts.ts
       - run: git diff --exit-code

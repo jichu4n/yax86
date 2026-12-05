@@ -63,9 +63,10 @@
 //   FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 //   DEALINGS IN THE SOFTWARE.
 
-#include "font_4x10.h"
+#include "shared/fonts/font_4x10.h"
 
-#include <strings.h>
+#include <ctype.h>
+#include <stddef.h>
 
 // clang-format off
 static const Font4x10Table kFontYmini = {
@@ -2674,9 +2675,23 @@ const char* Font4x10Label(Font4x10 font) {
   return kFontLabels[font < kFont4x10NumFonts ? font : kFont4x10Default];
 }
 
+// Case-insensitive ASCII comparison using only ISO C99 libc (strcasecmp is
+// POSIX and unavailable under strict -std=c99).
+static bool EqualsIgnoreCase(const char* a, const char* b) {
+  for (; *a != '\0' && *b != '\0'; ++a, ++b) {
+    if (tolower((unsigned char)*a) != tolower((unsigned char)*b)) {
+      return false;
+    }
+  }
+  return *a == *b;
+}
+
 bool Font4x10FromName(const char* name, Font4x10* font) {
+  if (name == NULL) {
+    return false;
+  }
   for (uint8_t i = 0; i < kFont4x10NumFonts; ++i) {
-    if (strcasecmp(name, kFontNames[i]) == 0) {
+    if (EqualsIgnoreCase(name, kFontNames[i])) {
       *font = (Font4x10)i;
       return true;
     }

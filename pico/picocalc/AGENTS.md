@@ -1323,7 +1323,7 @@ PICO_SDK_PATH=/usr/share/pico-sdk ./pico/picocalc/build.sh pico2
 - 80 columns in 320 pixels is four pixels a character, and a 640-pixel text
   screen shrunk to fit is unreadable. What works is a font drawn for the
   cell - C64 80-column software used 4x8.
-- `src/font_4x10.c` holds four complete code page 437 fonts of that size,
+- `shared/fonts/font_4x10.c` holds four complete code page 437 fonts of that size,
   chosen by `font` in `yax86/yax86.cfg` or from the list at power on (`Font`),
   for both the guest's text modes and the menu and status rows:
   - `ymini` (Ymini, the default): 3+1 glyphs (three columns of ink and a
@@ -1335,7 +1335,7 @@ PICO_SDK_PATH=/usr/share/pico-sdk ./pico/picocalc/build.sh pico2
     picocalc_runCPM and Serg Podtynnyi's rest of code page 437.
 
   Where each font's glyphs come from, and under which license, is at the top
-  of `src/font_4x10.c`.
+  of `shared/fonts/font_4x10.c`.
 - Every glyph outside the box drawing range sits one row lower than the box
   drawing ones, leaving a blank row between lines of text while box drawing
   fills the cell and joins. The shift is in the table, so each is a plain

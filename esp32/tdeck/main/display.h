@@ -20,7 +20,7 @@
 #include <stdint.h>
 
 #include "core/video.h"
-#include "font_4x9.h"
+#include "shared/fonts/font_4x9.h"
 
 enum {
   kDisplayColumns = 80,
