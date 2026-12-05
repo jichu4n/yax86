@@ -18,6 +18,7 @@ idf_component_register(
         "${YAX86_ROOT}/shared/boot/boot_watcher.c"
         "${YAX86_ROOT}/shared/debug/debug_protocol.c"
         "${YAX86_ROOT}/shared/fonts/font_4x9.c"
+        "${YAX86_ROOT}/shared/pacing/pacer.c"
         "${floppy_data_prefix}.c"
         "${YAX86_CORE_ROOT}/core/yax86_core.c"
     INCLUDE_DIRS

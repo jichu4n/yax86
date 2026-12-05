@@ -21,6 +21,7 @@
 #include "sdkconfig.h"
 #include "shared/boot/boot_watcher.h"
 #include "shared/debug/debug_protocol.h"
+#include "shared/pacing/pacer.h"
 #include "speaker.h"
 // Generated into the build directory - see main/CMakeLists.txt.
 #include "generated/dos_floppy_data.h"
@@ -28,19 +29,13 @@
 enum {
   kGuestRAMSize = Y_PLATFORM_MAX_CONVENTIONAL_MEMORY_SIZE,
 
-  // Emulated cycles a batch, about ten milliseconds of guest time, as on the
-  // PicoCalc. Keys, commands and pacing happen between batches.
-  kCyclesPerBatch = 48000,
-  kCyclesPerSecond = Y_PLATFORM_CPU_CYCLES_PER_SECOND,
   // A frame is handed to the display 60 times a guest second, and the status
   // row 10.
-  kCyclesPerFrame = kCyclesPerSecond / 60,
-  kCyclesPerStatus = kCyclesPerSecond / 10,
+  kCyclesPerFrame = Y_PLATFORM_CPU_CYCLES_PER_SECOND / 60,
+  kCyclesPerStatus = Y_PLATFORM_CPU_CYCLES_PER_SECOND / 10,
 
-  // Falling further behind real time than this drops the difference, as the
-  // PicoCalc does: a short stall is made up, a long one lost.
-  kMaxLagUs = 100 * 1000,
-  // Ahead of real time by at least this much, the task sleeps.
+  // Ahead of real time by at least this much, the task sleeps (FreeRTOS tick
+  // is 1ms).
   kMinSleepUs = 2000,
 
   // The BIOS data area's keyboard flags.
@@ -82,20 +77,8 @@ static uint64_t g_boot_busy_us;
 
 static DebugCommandReader g_command_reader;
 
-// Guest time against real time.
-typedef struct Clock {
-  uint64_t cycles;
-  uint64_t instructions;
-  int64_t start_us;
-  // Where the two clocks last agreed.
-  int64_t anchor_us;
-  uint64_t anchor_cycles;
-  uint64_t waited_us;
-  uint64_t dropped_us;
-  uint64_t command_us;
-} Clock;
-
-static Clock g_clock;
+static Pacer g_pacer;
+static uint64_t g_command_us;
 
 // The panel's power, and the keys whose press woke it. A waking press is
 // swallowed, with its repeats and release, so waking never types into a
@@ -214,48 +197,20 @@ static void TakeKeys(void) {
   }
 }
 
-// A batch of kCyclesPerBatch. An invalid opcode is not a stop: an 8088 has
-// no invalid opcode exception.
-static void RunBatch(void) {
-  const uint64_t retired_before = YCPUNumInstructionsRetired(&g_platform.cpu);
-  uint32_t consumed = 0;
-  for (uint32_t remaining = kCyclesPerBatch; remaining > 0;) {
-    const uint32_t start = g_platform.ticks;
-    const YPlatformRunStatus status = YPlatformRun(&g_platform, remaining);
-    const uint32_t ran = g_platform.ticks - start;
-    consumed += ran;
-    remaining -= ran < remaining ? ran : remaining;
-    if (status != Y_PLATFORM_INVALID) {
-      break;
-    }
-  }
-  g_clock.cycles += consumed;
-  g_clock.instructions +=
-      YCPUNumInstructionsRetired(&g_platform.cpu) - retired_before;
-}
-
 // Sleep until real time catches up with guest time, or drop what is too far
 // behind to make up.
 static void PaceToRealTime(void) {
-  const int64_t guest_us =
-      g_clock.anchor_us +
-      (int64_t)((g_clock.cycles - g_clock.anchor_cycles) * 1000000 /
-                kCyclesPerSecond);
-  const int64_t now_us = esp_timer_get_time();
-  const int64_t ahead_us = guest_us - now_us;
-  if (ahead_us >= kMinSleepUs) {
-    vTaskDelay(pdMS_TO_TICKS(ahead_us / 1000));
-    g_clock.waited_us += (uint64_t)(esp_timer_get_time() - now_us);
-  } else if (-ahead_us > kMaxLagUs) {
-    g_clock.dropped_us += (uint64_t)(-ahead_us);
-    g_clock.anchor_us = now_us;
-    g_clock.anchor_cycles = g_clock.cycles;
+  const uint64_t now_us = (uint64_t)esp_timer_get_time();
+  PacerStepResult step;
+  PacerStep(&g_pacer, &g_platform, now_us, &step);
+  if (step.ahead_us >= kMinSleepUs) {
+    vTaskDelay(pdMS_TO_TICKS(step.ahead_us / 1000));
+    PacerAddWaited(&g_pacer, (uint64_t)esp_timer_get_time() - now_us);
   }
 }
 
 static uint64_t BusyUs(void) {
-  return (uint64_t)(esp_timer_get_time() - g_clock.start_us) -
-         g_clock.waited_us;
+  return PacerBusyUs(&g_pacer, (uint64_t)esp_timer_get_time());
 }
 
 // ============================================================================
@@ -267,12 +222,13 @@ static uint64_t BusyUs(void) {
 // skip goes on at the prompt, not before, so the boot is dos-boot's.
 static void PollBoot(void) {
   if (!BootWatcherPoll(
-          &g_boot_watcher, g_vram, &g_platform.keyboard, g_clock.cycles)) {
+          &g_boot_watcher, g_vram, &g_platform.keyboard,
+          g_pacer.guest_cycles)) {
     return;
   }
   if (g_boot_watcher.stage == kBootStagePrompt) {
-    g_boot_instructions = g_clock.instructions;
-    g_boot_cycles = g_clock.cycles;
+    g_boot_instructions = g_pacer.instructions;
+    g_boot_cycles = g_pacer.cycles;
     g_boot_busy_us = BusyUs();
     YPlatformSetDOSIdleSkip(&g_platform, true);
     RUNTIME_INFO(
@@ -450,13 +406,13 @@ static Y_NOINLINE void RunReport(const DebugCommand* command) {
   DEBUG_COMMAND_REPLY_GROUP(
       &g_runtime_logger, command, "pacing",
       Y_LOG_UINT(
-          "real_us", (uint64_t)(esp_timer_get_time() - g_clock.start_us)),
+          "real_us", PacerElapsedUs(&g_pacer, (uint64_t)esp_timer_get_time())),
       Y_LOG_UINT("busy_us", BusyUs()),
-      Y_LOG_UINT("waited_us", g_clock.waited_us),
-      Y_LOG_UINT("dropped_us", g_clock.dropped_us),
-      Y_LOG_UINT("command_us", g_clock.command_us),
-      Y_LOG_UINT("cycles", g_clock.cycles),
-      Y_LOG_UINT("instructions", g_clock.instructions));
+      Y_LOG_UINT("waited_us", g_pacer.waited_us),
+      Y_LOG_UINT("dropped_us", g_pacer.dropped_us),
+      Y_LOG_UINT("command_us", g_command_us),
+      Y_LOG_UINT("cycles", g_pacer.cycles),
+      Y_LOG_UINT("instructions", g_pacer.instructions));
   DebugCommandReplyOk(&g_runtime_logger, command);
 }
 
@@ -543,7 +499,7 @@ static void TakeCommands(void) {
     }
   }
   if (did_run) {
-    g_clock.command_us += (uint64_t)(esp_timer_get_time() - start_us);
+    g_command_us += (uint64_t)(esp_timer_get_time() - start_us);
   }
 }
 
@@ -557,18 +513,18 @@ static void EmulatorTask(void* argument) {
     vTaskDelete(NULL);
   }
   BootWatcherInit(&g_boot_watcher);
-  g_clock.start_us = esp_timer_get_time();
-  g_clock.anchor_us = g_clock.start_us;
-  g_last_key_us = g_clock.start_us;
+  const int64_t start_us = esp_timer_get_time();
+  PacerInit(&g_pacer, &g_platform, (uint64_t)start_us, /*is_max_speed=*/false);
+  g_last_key_us = start_us;
   uint64_t next_frame = kCyclesPerFrame;
   uint64_t next_status = 0;
   for (;;) {
     TakeCommands();
     TakeKeys();
-    RunBatch();
+    PacerRunBatch(&g_pacer, &g_platform, NULL);
     // Nothing is drawn while the panel is off: what changes waits in the
     // live state, and the first frame after it comes on draws it.
-    if (g_clock.cycles >= next_frame) {
+    if (g_pacer.guest_cycles >= next_frame) {
       next_frame += kCyclesPerFrame;
       if (g_is_display_on) {
         DisplaySendFrame(&g_platform.video);
@@ -578,7 +534,7 @@ static void EmulatorTask(void* argument) {
       g_next_battery_us = esp_timer_get_time() + kBatteryReadUs;
       g_battery = BatteryRead();
     }
-    if (g_clock.cycles >= next_status) {
+    if (g_pacer.guest_cycles >= next_status) {
       next_status += kCyclesPerStatus;
       if (g_is_display_on) {
         SendStatus();

@@ -29,6 +29,7 @@
 #include "screen.h"
 #include "sdcard.h"
 #include "shared/boot/boot_watcher.h"
+#include "shared/pacing/pacer.h"
 #include "southbridge.h"
 #include "speaker.h"
 #include "stack_usage.h"
@@ -51,39 +52,6 @@ enum {
   // PSRAM, and the frames it is paged through with it - see yax86_pico.h.
   kGuestRAMSize = kPicoGuestSRAMSize,
 
-  // Emulated cycles per pass of the run loop at 4.77MHz, about ten
-  // milliseconds of guest time - the same batch pico/bench runs - and its
-  // length in PIT ticks so higher clock ratios keep the same batch cadence.
-  kCyclesPerBatch = 48000,
-  kPITTicksPerBatch = kCyclesPerBatch / Y_PLATFORM_CYCLES_PER_PIT_TICK,
-
-  // Max-mode speed controller tuning. The target cycles-per-PIT-tick ratio is
-  // kept in hundredths (400 = 4.77MHz) in quarter-ratio steps (25 = 0.25 of a
-  // ratio, 6.25% of 4.77MHz), and RunBatch() alternates adjacent integer
-  // ratios so the average matches the target.
-  kMaxSpeedRatioScale = 100,
-  kMaxSpeedMinRatioX100 = Y_PLATFORM_CYCLES_PER_PIT_TICK * kMaxSpeedRatioScale,
-  kMaxSpeedMaxRatioX100 = Y_PLATFORM_MAX_CYCLES_PER_PIT_TICK *
-      kMaxSpeedRatioScale,
-  // Quantization step for target_x100, in hundredths of a ratio (0.25).
-  kMaxSpeedStepX100 = 25,
-  // Headroom left below measured throughput when stepping up, in hundredths of
-  // a ratio (0.20, ~5% of 4.77MHz).
-  kMaxSpeedHeadroomX100 = 20,
-  // Busy-time window over which UpdateMaxSpeed() measures sustained throughput
-  // before stepping up.
-  kMaxSpeedWindowUs = 250 * 1000,
-  // Pacing lag threshold at which PaceToRealTime() steps target_x100 down
-  // immediately (well before kMaxLagUs = 100ms drops guest time, leaving most
-  // of the 100ms cushion intact for SD I/O stalls), and the step-down amount
-  // in hundredths of a ratio (0.50).
-  kMaxSpeedLagStepDownUs = 15 * 1000,
-  kMaxSpeedLagStepDownX100 = 50,
-  // Batches averaging more than this many active CPU cycles per retired
-  // instruction are dominated by HLT waits or bulk REP runs, so
-  // UpdateMaxSpeed() excludes them from stepping up.
-  kMaxCyclesPerBusyInstruction = 64,
-
   // How often the status rows are composed again. Often enough that a drive's
   // light comes on while it is in use; core 1 is only handed them, and draws
   // only the rows that changed, when something has.
@@ -97,11 +65,6 @@ enum {
   // How often the loop looks for a newly attached host once the VM has
   // stopped.
   kStoppedPollMs = 100,
-
-  // How far behind real time the VM may fall and still make it up by
-  // running flat out. Past this the lag is dropped instead, so that a long
-  // stall is not followed by a burst of emulation at full speed.
-  kMaxLagMs = 100,
 
   // The BIOS's keyboard flags, in the BIOS data area: its lock and insert
   // states.
@@ -122,7 +85,6 @@ enum {
   kMicrosecondsPerMillisecond = 1000,
   kMillisecondsPerSecond = 1000,
   kMicrosecondsPerSecond = 1000 * 1000,
-  kMaxLagUs = kMaxLagMs * kMicrosecondsPerMillisecond,
 };
 
 static const char* const kBootStageNames[] = {
@@ -171,64 +133,10 @@ static bool g_is_host_attached;
 // them is that much slower for.
 static uint64_t g_command_us;
 
-// How far the VM has got in CPU cycles and guest time, and what pacing it
-// against real time has cost.
-typedef struct RunClock {
-  // CPU cycles since power on. The platform's own counter is 32 bits, so this
-  // is accumulated from per-batch deltas, which unsigned subtraction keeps
-  // right across a wrap.
-  uint64_t cycles;
-  // Guest emulated time since power on, in 4.77MHz-equivalent cycles
-  // (Y_PLATFORM_CYCLES_PER_PIT_TICK per PIT tick), with the fractional
-  // remainder (< cycles_per_pit_tick) kept in guest_cycles_rem so ratio
-  // changes introduce no rounding drift. Equal to cycles at 4.77MHz.
-  uint64_t guest_cycles;
-  uint32_t guest_cycles_rem;
-  uint32_t last_ticks;
-  // Host time at power on.
-  uint64_t start_us;
-  // A point at which guest emulated time and real time agreed. Guest time from
-  // there on is due to take as long in real time.
-  uint64_t anchor_us;
-  uint64_t anchor_guest_cycles;
-  // Host time spent waiting for real time to catch up with the VM.
-  uint64_t waited_us;
-  // Real time the VM fell behind by and did not make up.
-  uint64_t dropped_us;
-  // Host time spent with the VM paused for the menu, and when the pause
-  // under way, if any, began.
-  uint64_t paused_us;
-  uint64_t pause_start_us;
-} RunClock;
-
-// State for Max speed mode's adaptive controller.
-typedef struct SpeedController {
-  // Current target cycles per PIT tick, in hundredths (400 = 4.77MHz), always
-  // a multiple of kMaxSpeedStepX100 in [kMaxSpeedMinRatioX100,
-  // kMaxSpeedMaxRatioX100].
-  uint32_t target_x100;
-  // Bresenham phase accumulator in [0, kMaxSpeedRatioScale) used by RunBatch()
-  // to alternate between floor(target) and floor(target) + 1.
-  uint32_t phase;
-  // Active (non-idle-skipped) CPU cycles accumulated in the current throughput
-  // window.
-  uint64_t window_cycles;
-  // Host busy microseconds accumulated in the current throughput window.
-  uint64_t window_busy_us;
-  // Retired instruction count at the end of the last batch, for per-batch
-  // cycles-per-instruction filtering.
-  uint64_t last_instructions;
-  // Cumulative idle_skipped_cycles at the end of the last batch, diffed to
-  // exclude DOS idle-skipped cycles from throughput measurements.
-  uint32_t last_idle_skipped_cycles;
-  // Pacing lag from the previous PaceToRealTime() call (0 when ahead of or on
-  // real time), used to detect growing lag and block step-ups while behind.
-  uint64_t last_lag_us;
-} SpeedController;
-
-static RunClock g_clock;
+static Pacer g_pacer;
+// Authoritative speed mode, shared with the in-VM menu via g_session.speed.
+// PacerInit() and SetSpeedMode() keep g_pacer.is_max_speed in sync with it.
 static VMSpeed g_speed_mode;
-static SpeedController g_speed_controller;
 
 // Whether guest RAM is paged, how much guest RAM the VM has, and whether the VM
 // is up, before which there is no guest RAM to read.
@@ -244,13 +152,10 @@ static bool IsBootOver(void) { return BootWatcherIsOver(&g_status.boot); }
 
 // Host time since power on, and how much of it went to running the VM
 // rather than waiting for real time to catch up with it.
-static uint64_t ElapsedUs(void) { return time_us_64() - g_clock.start_us; }
+static uint64_t ElapsedUs(void) { return PacerElapsedUs(&g_pacer, time_us_64()); }
 
 // Host time the VM has been paused for, while the menu showed.
-static uint64_t PausedUs(void) {
-  return g_clock.paused_us +
-         (ScreenIsOpen() ? time_us_64() - g_clock.pause_start_us : 0);
-}
+static uint64_t PausedUs(void) { return PacerPausedUs(&g_pacer, time_us_64()); }
 
 // How much guest RAM the VM asked for: its memory_kb, or the maximum without a
 // VM.
@@ -281,9 +186,7 @@ static uint8_t GuestRAMByte(uint32_t address) {
   return g_is_vm_up ? YPlatformReadMemoryByte(&g_platform, address) : 0;
 }
 
-static uint64_t BusyUs(void) {
-  return ElapsedUs() - g_clock.waited_us - PausedUs();
-}
+static uint64_t BusyUs(void) { return PacerBusyUs(&g_pacer, time_us_64()); }
 
 // The time of day the guest's BIOS keeps, which is what DOS reports, in
 // milliseconds. It counts from POST, since the date and time questions are
@@ -329,11 +232,7 @@ static void FormatBootLine(char* buffer, size_t size) {
 // Effective CPU clock in Hz: 4.77MHz in 4.77MHz mode, or the fractional
 // target in Max mode.
 static uint32_t EffectiveCPUCyclesPerSecond(void) {
-  if (g_speed_mode == kVMSpeedMax) {
-    return (uint32_t)((uint64_t)Y_PLATFORM_CPU_CYCLES_PER_SECOND *
-                      g_speed_controller.target_x100 / kMaxSpeedMinRatioX100);
-  }
-  return YPlatformGetCPUCyclesPerSecond(&g_platform);
+  return PacerEffectiveCPUHz(&g_pacer, &g_platform);
 }
 
 static void FormatSpeedLine(char* buffer, size_t size) {
@@ -371,7 +270,7 @@ static void FormatClockLine(char* buffer, size_t size) {
   static uint64_t window_start_us;
   static uint64_t window_idle_us;
   const uint64_t now_us = ElapsedUs();
-  const uint64_t idle_now_us = g_clock.waited_us + PausedUs();
+  const uint64_t idle_now_us = g_pacer.waited_us + PausedUs();
   const uint64_t window_us = now_us - window_start_us;
   const uint64_t waited_us = idle_now_us - window_idle_us;
   const uint32_t busy_percent =
@@ -662,23 +561,21 @@ static __noinline void ReportDrives(const DebugCommand* command) {
 // The VM's speed mode and pacing.
 static __noinline void ReportPacing(const DebugCommand* command) {
   const uint32_t target_x100 = g_speed_mode == kVMSpeedMax
-                                   ? g_speed_controller.target_x100
-                                   : kMaxSpeedMinRatioX100;
+                                   ? g_pacer.target_x100
+                                   : kPacerMinRatioX100;
   DEBUG_COMMAND_REPLY_GROUP(
       &g_runtime_logger, command, "speed",
       Y_LOG_STRING("mode", VMConfigSpeedName(g_speed_mode)),
       Y_LOG_UINT("cycles_per_pit_tick", g_platform.cycles_per_pit_tick),
       Y_LOG_UINT("target_x100", target_x100),
       Y_LOG_UINT("cpu_hz", EffectiveCPUCyclesPerSecond()),
-      Y_LOG_UINT("cycles", g_clock.cycles));
+      Y_LOG_UINT("cycles", g_pacer.cycles));
   DEBUG_COMMAND_REPLY_GROUP(
       &g_runtime_logger, command, "pacing", Y_LOG_UINT("real_us", ElapsedUs()),
-      Y_LOG_UINT(
-          "emulated_us", g_clock.guest_cycles * kMicrosecondsPerSecond /
-                             Y_PLATFORM_CPU_CYCLES_PER_SECOND),
+      Y_LOG_UINT("emulated_us", PacerEmulatedUs(&g_pacer)),
       Y_LOG_UINT("guest_clock_ms", GuestClockMs()),
-      Y_LOG_UINT("waited_us", g_clock.waited_us),
-      Y_LOG_UINT("dropped_us", g_clock.dropped_us),
+      Y_LOG_UINT("waited_us", g_pacer.waited_us),
+      Y_LOG_UINT("dropped_us", g_pacer.dropped_us),
       Y_LOG_UINT("command_us", g_command_us),
       Y_LOG_UINT("paused_us", PausedUs()),
       Y_LOG_BOOL("idle_skip", g_platform.is_dos_idle_skip_enabled));
@@ -775,185 +672,35 @@ static bool InitVM(void) {
 }
 
 static void RecordBootStage(void) {
-  g_status.boot_cycles = g_clock.cycles;
-  g_status.boot_guest_cycles = g_clock.guest_cycles;
+  g_status.boot_cycles = g_pacer.cycles;
+  g_status.boot_guest_cycles = g_pacer.guest_cycles;
   g_status.boot_elapsed_us = ElapsedUs();
   g_status.boot_busy_us = BusyUs();
   g_status.num_instructions = YCPUNumInstructionsRetired(&g_platform.cpu);
   BOOT_INFO("boot_stage", BOOT_FIELDS());
 }
 
-static void ResetMaxSpeedWindow(void) {
-  g_speed_controller.window_cycles = 0;
-  g_speed_controller.window_busy_us = 0;
-  g_speed_controller.last_instructions =
-      YCPUNumInstructionsRetired(&g_platform.cpu);
-  g_speed_controller.last_idle_skipped_cycles = g_platform.idle_skipped_cycles;
-}
-
-static void SetMaxSpeedTarget(
-    uint32_t new_target_x100, const char* reason, uint64_t signal_value) {
-  if (new_target_x100 < kMaxSpeedMinRatioX100) {
-    new_target_x100 = kMaxSpeedMinRatioX100;
-  } else if (new_target_x100 > kMaxSpeedMaxRatioX100) {
-    new_target_x100 = kMaxSpeedMaxRatioX100;
-  }
-  const uint32_t old_target_x100 = g_speed_controller.target_x100;
-  if (new_target_x100 == old_target_x100) {
-    return;
-  }
-  g_speed_controller.target_x100 = new_target_x100;
-  g_speed_controller.phase = 0;
+static void LogSpeedChange(const PacerSpeedChange* change) {
   SYSTEM_INFO(
-      "speed_ratio_changed", Y_LOG_UINT("old_x100", old_target_x100),
-      Y_LOG_UINT("new_x100", new_target_x100), Y_LOG_STRING("reason", reason),
-      Y_LOG_UINT("signal", signal_value));
-}
-
-static void StepMaxSpeedDown(const char* reason, uint64_t lag_us) {
-  if (g_speed_mode != kVMSpeedMax ||
-      g_speed_controller.target_x100 <= kMaxSpeedMinRatioX100) {
-    return;
-  }
-  const uint32_t reduced =
-      g_speed_controller.target_x100 >
-              kMaxSpeedMinRatioX100 + kMaxSpeedLagStepDownX100
-          ? g_speed_controller.target_x100 - kMaxSpeedLagStepDownX100
-          : kMaxSpeedMinRatioX100;
-  SetMaxSpeedTarget(reduced, reason, lag_us);
-  ResetMaxSpeedWindow();
-}
-
-// Step target_x100 up in Max mode when sustained non-idle throughput shows
-// headroom and the VM is not lagging real time. Stepping down is driven by
-// pacing lag in PaceToRealTime() so slow stretches of any instruction mix
-// (including REP MOVSW scrolling and SD I/O) react before lag is dropped.
-static void UpdateMaxSpeed(uint32_t batch_cycles, uint64_t batch_busy_us) {
-  const uint64_t instructions = YCPUNumInstructionsRetired(&g_platform.cpu);
-  const uint64_t batch_instructions =
-      instructions - g_speed_controller.last_instructions;
-  g_speed_controller.last_instructions = instructions;
-  const uint32_t skipped_cycles = g_platform.idle_skipped_cycles -
-                                  g_speed_controller.last_idle_skipped_cycles;
-  g_speed_controller.last_idle_skipped_cycles = g_platform.idle_skipped_cycles;
-
-  const uint32_t active_cycles =
-      batch_cycles > skipped_cycles ? batch_cycles - skipped_cycles : 0;
-  // Ignore batches with no active cycles, or batches dominated by HLT waits or
-  // bulk REP runs whose throughput does not reflect sustained CPU execution.
-  if (active_cycles == 0 || batch_busy_us == 0 ||
-      batch_instructions * kMaxCyclesPerBusyInstruction < active_cycles) {
-    return;
-  }
-  g_speed_controller.window_cycles += active_cycles;
-  g_speed_controller.window_busy_us += batch_busy_us;
-  if (g_speed_controller.window_busy_us < kMaxSpeedWindowUs) {
-    return;
-  }
-
-  // Sustainable cycles per PIT tick, in hundredths (400 = 4.77MHz).
-  const uint64_t measured_x100 =
-      g_speed_controller.window_cycles * kMaxSpeedMinRatioX100 *
-      kMicrosecondsPerSecond /
-      (g_speed_controller.window_busy_us * Y_PLATFORM_CPU_CYCLES_PER_SECOND);
-  const uint32_t current = g_speed_controller.target_x100;
-  if (g_speed_controller.last_lag_us == 0 &&
-      measured_x100 >=
-          (uint64_t)current + kMaxSpeedStepX100 + kMaxSpeedHeadroomX100) {
-    const uint64_t quantized =
-        ((measured_x100 - kMaxSpeedHeadroomX100) / kMaxSpeedStepX100) *
-        kMaxSpeedStepX100;
-    const uint32_t target = quantized > kMaxSpeedMaxRatioX100
-                                ? kMaxSpeedMaxRatioX100
-                                : (uint32_t)quantized;
-    SetMaxSpeedTarget(target, "throughput", measured_x100);
-  }
-  g_speed_controller.window_cycles = 0;
-  g_speed_controller.window_busy_us = 0;
-}
-
-// Run a batch of emulated cycles (sized to ~10ms of guest time at the current
-// clock ratio), and return how the VM stands after it.
-static YPlatformRunStatus RunBatch(void) {
-  // An invalid opcode is not a stop: the 8088 has no invalid opcode
-  // exception, so a real one would carry on.
-  YPlatformRunStatus status = Y_PLATFORM_RUNNING;
-  if (g_speed_mode == kVMSpeedMax) {
-    const uint32_t base = g_speed_controller.target_x100 / kMaxSpeedRatioScale;
-    const uint32_t frac = g_speed_controller.target_x100 % kMaxSpeedRatioScale;
-    uint32_t desired_ratio = base;
-    g_speed_controller.phase += frac;
-    if (g_speed_controller.phase >= kMaxSpeedRatioScale) {
-      g_speed_controller.phase -= kMaxSpeedRatioScale;
-      ++desired_ratio;
-    }
-    if (desired_ratio != g_platform.cycles_per_pit_tick) {
-      YPlatformSetCyclesPerPITTick(&g_platform, desired_ratio);
-    }
-  }
-  const uint32_t ratio = g_platform.cycles_per_pit_tick;
-  const uint32_t batch_budget = kPITTicksPerBatch * ratio;
-  for (uint32_t remaining = batch_budget; remaining > 0;) {
-    const uint32_t batch_start = g_platform.ticks;
-    status = YPlatformRun(&g_platform, remaining);
-    const uint32_t consumed = g_platform.ticks - batch_start;
-    remaining -= consumed < remaining ? consumed : remaining;
-    if (status != Y_PLATFORM_INVALID) {
-      break;
-    }
-  }
-  const uint32_t batch_cycles =
-      (uint32_t)(g_platform.ticks - g_clock.last_ticks);
-  g_clock.cycles += batch_cycles;
-  g_clock.last_ticks = g_platform.ticks;
-  const uint64_t scaled =
-      (uint64_t)batch_cycles * Y_PLATFORM_CYCLES_PER_PIT_TICK +
-      g_clock.guest_cycles_rem;
-  g_clock.guest_cycles += scaled / ratio;
-  g_clock.guest_cycles_rem = (uint32_t)(scaled % ratio);
-  return status;
+      "speed_ratio_changed", Y_LOG_UINT("old_x100", change->old_target_x100),
+      Y_LOG_UINT("new_x100", change->new_target_x100),
+      Y_LOG_STRING("reason", change->reason),
+      Y_LOG_UINT("signal", change->signal));
 }
 
 // Wait until real time has caught up with the guest time the VM has reached,
 // which is what keeps guest time locked to real time in both 4.77MHz and Max
 // modes.
-//
-// Only ever waits between batches, never changes them, so pacing cannot move
-// anything the guest sees: the same batches run whether or not there is time
-// to spare.
 static void PaceToRealTime(void) {
-  // The anchor moves a whole emulated second at a time, which keeps the
-  // product below from overflowing however long the VM runs, and loses
-  // nothing to rounding.
-  while (g_clock.guest_cycles - g_clock.anchor_guest_cycles >=
-         Y_PLATFORM_CPU_CYCLES_PER_SECOND) {
-    g_clock.anchor_guest_cycles += Y_PLATFORM_CPU_CYCLES_PER_SECOND;
-    g_clock.anchor_us += kMicrosecondsPerSecond;
-  }
-  const uint64_t due_us =
-      g_clock.anchor_us + (g_clock.guest_cycles - g_clock.anchor_guest_cycles) *
-                              kMicrosecondsPerSecond /
-                              Y_PLATFORM_CPU_CYCLES_PER_SECOND;
   const uint64_t now_us = time_us_64();
-  if (now_us < due_us) {
-    g_speed_controller.last_lag_us = 0;
-    sleep_until(from_us_since_boot(due_us));
-    g_clock.waited_us += time_us_64() - now_us;
-  } else {
-    const uint64_t lag_us = now_us - due_us;
-    if (lag_us > kMaxLagUs) {
-      g_clock.dropped_us += lag_us;
-      g_clock.anchor_us = now_us;
-      g_clock.anchor_guest_cycles = g_clock.guest_cycles;
-      g_speed_controller.last_lag_us = 0;
-      StepMaxSpeedDown("drop", lag_us);
-    } else {
-      if (lag_us >= kMaxSpeedLagStepDownUs &&
-          lag_us >= g_speed_controller.last_lag_us) {
-        StepMaxSpeedDown("lag", lag_us);
-      }
-      g_speed_controller.last_lag_us = lag_us;
-    }
+  PacerStepResult step;
+  PacerStep(&g_pacer, &g_platform, now_us, &step);
+  if (step.speed_change.did_change) {
+    LogSpeedChange(&step.speed_change);
+  }
+  if (step.ahead_us > 0) {
+    sleep_until(from_us_since_boot(step.due_us));
+    PacerAddWaited(&g_pacer, time_us_64() - now_us);
   }
 }
 
@@ -1057,12 +804,7 @@ static void PowerOffVM(void) {
 // so on resuming the two are made to agree again from now, rather than the
 // VM being run flat out to catch up a pause it was meant to take.
 static void ResumeFromMenu(void) {
-  const uint64_t now_us = time_us_64();
-  g_clock.paused_us += now_us - g_clock.pause_start_us;
-  g_clock.anchor_us = now_us;
-  g_clock.anchor_guest_cycles = g_clock.guest_cycles;
-  g_speed_controller.last_lag_us = 0;
-  ResetMaxSpeedWindow();
+  PacerResume(&g_pacer, &g_platform, time_us_64());
   RedrawGuest();
 }
 
@@ -1091,7 +833,7 @@ static void OpenMenu(bool is_running) {
     TypeKey((SouthbridgeKeyEvent){kSouthbridgeKeyReleased, kKeyCodeLeftShift});
     TypeKey((SouthbridgeKeyEvent){kSouthbridgeKeyReleased, kKeyCodeRightShift});
   }
-  g_clock.pause_start_us = time_us_64();
+  PacerPause(&g_pacer, time_us_64());
   // The guest's screen is under the first box in full, so nothing of a box
   // is showing yet.
   g_box_shown.is_drawn = false;
@@ -1198,13 +940,8 @@ static void RunVM(bool is_vm_ready) {
   bool is_running = is_vm_ready;
   absolute_time_t next_status_at = get_absolute_time();
   DisplayPowerDisarm();
-  g_clock.last_ticks = g_platform.ticks;
-  g_clock.start_us = time_us_64();
-  g_clock.anchor_us = g_clock.start_us;
-  g_speed_controller.target_x100 = kMaxSpeedMinRatioX100;
-  g_speed_controller.phase = 0;
-  g_speed_controller.last_lag_us = 0;
-  ResetMaxSpeedWindow();
+  PacerInit(
+      &g_pacer, &g_platform, time_us_64(), g_speed_mode == kVMSpeedMax);
 
   for (;;) {
     InitClockTrialTick();
@@ -1214,13 +951,12 @@ static void RunVM(bool is_vm_ready) {
     const uint64_t cmd_start_us = g_command_us;
     uint32_t batch_cycles = 0;
     if (is_running && !ScreenIsOpen()) {
-      const uint32_t ticks_before = g_platform.ticks;
-      if (RunBatch() == Y_PLATFORM_HUNG) {
+      if (PacerRunBatch(&g_pacer, &g_platform, &batch_cycles) ==
+          Y_PLATFORM_HUNG) {
         // The CPU halted with nothing to wake it.
         SYSTEM_ERROR("vm_stopped");
         is_running = false;
       }
-      batch_cycles = g_platform.ticks - ticks_before;
     }
 
     PollCommand(&g_command_us);
@@ -1242,10 +978,10 @@ static void RunVM(bool is_vm_ready) {
     }
 
     if (DisplayPowerIsOn() && !ScreenIsOpen() &&
-        g_clock.guest_cycles >= next_render_cycles) {
+        g_pacer.guest_cycles >= next_render_cycles) {
       do {
         next_render_cycles += kCyclesPerRender;
-      } while (next_render_cycles <= g_clock.guest_cycles);
+      } while (next_render_cycles <= g_pacer.guest_cycles);
       if (YAX86_PICOCALC_DRAW_SCREEN) {
         DisplaySendFrame(&g_platform.video);
       }
@@ -1256,7 +992,7 @@ static void RunVM(bool is_vm_ready) {
           !is_running ? BootWatcherFail(&g_status.boot)
                       : BootWatcherPoll(
                             &g_status.boot, g_vram, &g_platform.keyboard,
-                            g_clock.guest_cycles);
+                            g_pacer.guest_cycles);
       if (did_change) {
         RecordBootStage();
       }
@@ -1295,7 +1031,11 @@ static void RunVM(bool is_vm_ready) {
         const uint64_t iter_cmd_us = g_command_us - cmd_start_us;
         const uint64_t iter_busy_us =
             iter_elapsed_us > iter_cmd_us ? iter_elapsed_us - iter_cmd_us : 0;
-        UpdateMaxSpeed(batch_cycles, iter_busy_us);
+        PacerSpeedChange change;
+        if (PacerUpdateMaxSpeed(
+                &g_pacer, &g_platform, batch_cycles, iter_busy_us, &change)) {
+          LogSpeedChange(&change);
+        }
       }
       PaceToRealTime();
     } else {
@@ -1383,13 +1123,7 @@ void EmulatorInit(
 
 static void SetSpeedMode(VMSpeed speed) {
   g_speed_mode = speed;
-  if (speed == kVMSpeed1x) {
-    YPlatformSetCyclesPerPITTick(&g_platform, Y_PLATFORM_CYCLES_PER_PIT_TICK);
-    g_speed_controller.target_x100 = kMaxSpeedMinRatioX100;
-    g_speed_controller.phase = 0;
-    g_speed_controller.last_lag_us = 0;
-  }
-  ResetMaxSpeedWindow();
+  PacerSetMaxSpeed(&g_pacer, &g_platform, speed == kVMSpeedMax);
 }
 
 void EmulatorRun(VMConfig* vm) {
