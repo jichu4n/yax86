@@ -494,10 +494,10 @@ round-trips through memory costs more than its instruction count suggests.**
   `YCPUTick()` measured 2.8% slower on RP2040 and 3.0% slower on RP2350 than
   calling the out-of-line `YCPUFormHandlers[]` leaf handlers, consistent with
   the earlier 31% slowdown when `YCPUExecuteDecodedInstruction()` was inlined
-  into `YCPUTick()`). `YCPUExecuteDecodedInstruction()` is now reached only
-  from `YCPUExecuteInstruction()` and keeps its existing `Y_HOT Y_NOINLINE`
-  marks (20 bytes in SRAM) for the same layout reason as the superseded generic
-  handlers above.
+  into `YCPUTick()`). `YCPUExecuteDecodedInstruction()` is reached only from
+  `YCPUExecuteInstruction()` (no longer on the `YCPUTick()` path); its `Y_HOT
+  Y_NOINLINE` marks (20 bytes in SRAM) are left untouched here so its placement
+  does not shift surrounding layout without a dedicated measurement.
 
 ## Operand dispatch
 

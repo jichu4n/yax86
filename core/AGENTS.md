@@ -610,11 +610,11 @@ visibility, and how performance work is measured - are in the root
   by default; a target whose fast memory must be chosen defines it. The Pico
   targets define it to `__not_in_flash()` in `pico/common/yax86_hot.h`,
   putting the function in SRAM instead of flash behind the 16KB XIP cache.
-- **86 functions carry it, chosen from an on-target profile.** It is worth
-  **1.59x at 400MHz** and 1.23x at 125MHz - more overclocked because the
-  flash clock does not scale with the core. Marking all 491 functions gives
-  the last 2.8% for three times the SRAM, 46.5KB against 15KB, and rules out
-  192KB of guest RAM.
+- **149 functions carry it, chosen from on-target profiles.** The original
+  86-function set measured **1.59x at 400MHz** and 1.23x at 125MHz - more
+  overclocked because the flash clock does not scale with the core; marking all
+  491 functions gave the last 2.8% for three times the SRAM, 46.5KB against
+  15KB, and ruled out 192KB of guest RAM.
 - `YCPUTick()` and `YPlatformTickInternal()` carry it though `-O3` inlines
   both into `YPlatformRun()`: at `-O2` they do not inline, and would run from
   flash. The mark costs 1.1KB, because a section attribute overrides
@@ -629,10 +629,10 @@ visibility, and how performance work is measured - are in the root
   silently undone by the next regeneration, at the cost of the whole 1.59x.
   If the count drops, the bundler is wrong:
   ```sh
-  grep -c Y_HOT core/yax86_core.h    # 93
+  grep -c Y_HOT core/yax86_core.h    # 157
   ```
-  That is 86 marks plus the seven lines of the macro block in
-  `util/common.h`.
+  That is 149 marks plus the seven lines of the macro block in
+  `util/common.h` and one comment in `cpu/cpu.c`.
 - **`Y_ALWAYS_INLINE` exists for a small helper with one hot caller**, which
   every level inlines until a second caller appears and `-Os` and `-O2` emit
   it out of line for both - 3.6% at `-O2`. `Y_HOT` on the helper recovers
