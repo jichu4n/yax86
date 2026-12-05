@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 
-// Unit tests for serial.ts board discovery, serial selection and error
-// formatting. Run with `node --test pico/bench/serial.test.ts` or directly.
+// Unit tests for pico/common/serial.ts board discovery, serial selection and
+// error formatting. Run with `node --test pico/common/serial.test.ts` or
+// directly.
 
 import assert from 'node:assert/strict';
 import {test} from 'node:test';

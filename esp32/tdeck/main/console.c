@@ -26,10 +26,6 @@ static YLoggerConfig g_log_config;
 static SemaphoreHandle_t g_write_lock;
 static StaticSemaphore_t g_write_lock_storage;
 
-static char g_line[kConsoleMaxLineLength + 1];
-static size_t g_line_length;
-static bool g_is_line_overlong;
-
 static void ConsoleWriteLine(
     Y_UNUSED void* context, Y_UNUSED YLogKind kind,
     Y_UNUSED const YLogModule* module, Y_UNUSED YLogLevel level,
@@ -62,29 +58,7 @@ void ConsoleInit(void) {
   g_machine_log_config.min_level = Y_LOG_LEVEL_ERROR;
 }
 
-bool ConsolePollLine(char line[kConsoleMaxLineLength + 1]) {
-  for (;;) {
-    char byte;
-    if (usb_serial_jtag_read_bytes(&byte, 1, 0) != 1) {
-      return false;
-    }
-    if (byte == '\r' || byte == '\n') {
-      const bool is_whole = !g_is_line_overlong && g_line_length > 0;
-      g_line[g_line_length] = '\0';
-      if (is_whole) {
-        for (size_t i = 0; i <= g_line_length; ++i) {
-          line[i] = g_line[i];
-        }
-      }
-      g_line_length = 0;
-      g_is_line_overlong = false;
-      if (is_whole) {
-        return true;
-      }
-    } else if (g_line_length < kConsoleMaxLineLength) {
-      g_line[g_line_length++] = byte;
-    } else {
-      g_is_line_overlong = true;
-    }
-  }
+int ConsoleReadByte(void) {
+  uint8_t byte = 0;
+  return usb_serial_jtag_read_bytes(&byte, 1, 0) == 1 ? (int)byte : -1;
 }

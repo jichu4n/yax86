@@ -1,8 +1,8 @@
 // ESP32-S3 boards on USB, for esp32/bench/run.ts, esp32/tdeck/flash.ts and
-// pico/picocalc/debug.ts: finding an S3 by its USB Serial/JTAG, which it has
-// in the ROM's bootloader and in the app alike, and flashing a build with
-// ESP-IDF's esptool. Opening the port is pico/bench/serial.ts's openPort(),
-// which does not reset the chip (esp32/bench/AGENTS.md).
+// tools/debug.ts: finding an S3 by its USB Serial/JTAG, which it has in the
+// ROM's bootloader and in the app alike, and flashing a build with ESP-IDF's
+// esptool. Opening the port is shared/serial.ts's openPort(), which does not
+// reset the chip (esp32/bench/AGENTS.md).
 
 import {execFile, spawnSync} from 'node:child_process';
 import fs from 'node:fs/promises';
@@ -10,7 +10,7 @@ import fsSync from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import {promisify} from 'node:util';
-import {delay} from '../../pico/bench/serial.ts';
+import {delay} from '../../shared/serial.ts';
 
 const execFileAsync = promisify(execFile);
 

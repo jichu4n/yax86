@@ -1,7 +1,7 @@
 // The yax86 runtime for the LilyGO T-Deck Plus (#215): an IBM PC/XT booting
 // MS-DOS 3.30 from the floppy in flash, on the panel in 80 columns of a 4x9
 // font, typed on the T-Deck's keyboard and trackball, and driven over USB by
-// pico/picocalc/debug.ts with the PicoCalc's debug commands.
+// tools/debug.ts with the shared debug protocol.
 //
 // The emulator runs on the second core; the display, the keyboard and the
 // speaker run on the first, with the USB console's interrupt.

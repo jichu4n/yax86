@@ -15,17 +15,17 @@
 // line about a run carries its id, and lines with another id - left from a
 // run an abandoned capture asked for - are shown but not taken as this run's.
 //
-// What the firmware prints is logfmt, shown as pico/bench/run.ts shows it;
+// What the firmware prints is logfmt, shown through shared/bench-output.ts;
 // --out saves the lines as they came, and --json prints each as JSON.
 
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import {parseArgs} from 'node:util';
-import {parseLine, toNumber} from '../../pico/bench/logfmt.ts';
-import type {LogfmtRecord} from '../../pico/bench/logfmt.ts';
-import {delay, openPort} from '../../pico/bench/serial.ts';
-import type {PortConnection} from '../../pico/bench/serial.ts';
-import {render} from '../../pico/bench/run.ts';
+import {parseLine, toNumber} from '../../shared/logfmt.ts';
+import type {LogfmtRecord} from '../../shared/logfmt.ts';
+import {delay, openPort} from '../../shared/serial.ts';
+import type {PortConnection} from '../../shared/serial.ts';
+import {render} from '../../shared/bench-output.ts';
 import {kSerialEnv, waitForPort, flash} from '../common/serial.ts';
 
 // How long to give the app to come up after a flash before asking for a run.

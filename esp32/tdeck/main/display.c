@@ -1,13 +1,12 @@
 #include "display.h"
 
-#include <stdio.h>
-
 #include "console.h"
 #include "esp_attr.h"
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "lcd.h"
+#include "shared/debug/debug_protocol.h"
 
 enum {
   // The status row: the panel's last nine rows, set off from the guest's
@@ -19,13 +18,6 @@ enum {
   kNumCGAColors = 16,
   // A graphics mode's 640 pixels across are drawn as 320.
   kGraphicsColumnsPerPixel = 2,
-
-  // A screenshot is sent as pico/picocalc sends one, which debug.ts reads:
-  // runs of one color, RGB565 then the length less one, six hex digits each,
-  // 26 runs a line to keep within the logger's 256 bytes.
-  kScreenshotMaxRun = 256,
-  kScreenshotDigitsPerRun = 6,
-  kScreenshotRunsPerLine = 26,
 
   kDisplayTaskStackSize = 6 * 1024,
   kDisplayTaskPriority = 5,
@@ -180,47 +172,17 @@ static void DrawStatus(void) {
   MarkDirty(kStatusTop, kLcdHeight);
 }
 
-static char g_runs[kScreenshotRunsPerLine * kScreenshotDigitsPerRun + 1];
-static uint8_t g_num_runs;
-
-static void FlushRuns(uint32_t id) {
-  if (g_num_runs == 0) {
-    return;
-  }
-  Y_LOG_REPLY(&g_display_logger, id, "screenshot", Y_LOG_STRING("runs", g_runs));
-  g_num_runs = 0;
-}
-
-static void AddRun(uint32_t id, uint16_t color, uint16_t length) {
-  snprintf(
-      &g_runs[g_num_runs * kScreenshotDigitsPerRun],
-      kScreenshotDigitsPerRun + 1, "%04X%02X", LcdColorToRGB565(color),
-      (uint8_t)(length - 1));
-  if (++g_num_runs == kScreenshotRunsPerLine) {
-    FlushRuns(id);
-  }
-}
+static DebugScreenshotEncoder g_screenshot_encoder;
 
 static void SendScreenshot(uint32_t id) {
-  Y_LOG_REPLY(
-      &g_display_logger, id, "screenshot", Y_LOG_UINT("width", kLcdWidth),
-      Y_LOG_UINT("height", kLcdHeight), Y_LOG_STRING("format", "rgb565_runs"),
-      Y_LOG_STRING("source", "frame_buffer"));
-  g_num_runs = 0;
+  DebugScreenshotBegin(
+      &g_screenshot_encoder, &g_display_logger, id, kLcdWidth, kLcdHeight,
+      "frame_buffer");
   const uint16_t* pixels = &g_frame_buffer[0][0];
-  uint16_t color = pixels[0];
-  uint16_t length = 0;
   for (uint32_t i = 0; i < (uint32_t)kLcdWidth * kLcdHeight; ++i) {
-    if (length > 0 && (pixels[i] != color || length == kScreenshotMaxRun)) {
-      AddRun(id, color, length);
-      length = 0;
-    }
-    color = pixels[i];
-    ++length;
+    DebugScreenshotAddPixel(&g_screenshot_encoder, LcdColorToRGB565(pixels[i]));
   }
-  AddRun(id, color, length);
-  FlushRuns(id);
-  Y_LOG_REPLY(&g_display_logger, id, "screenshot", Y_LOG_STRING("status", "ok"));
+  DebugScreenshotEnd(&g_screenshot_encoder);
 }
 
 static void DisplayTask(void* argument) {

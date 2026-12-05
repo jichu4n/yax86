@@ -1,18 +1,12 @@
-// The board's USB serial port, for run.ts and debug.ts.
-//
-// The port must be opened exactly once. The firmware waits for DTR before it
-// prints anything and every open asserts it, so configuring the line with a
-// separate stty first starts the run, and the first lines are gone before a
-// reader attaches. That is why the line is configured through a tty.ReadStream
-// wrapped around the descriptor this already holds, rather than by shelling
-// out to something that would open the device again.
+// Raspberry Pi Pico (RP2040 / RP2350) USB board discovery and flashing, for
+// pico/bench/run.ts and tools/debug.ts. Opening the serial port itself lives in
+// shared/serial.ts.
 
 import {execFile, spawnSync} from 'node:child_process';
 import fs from 'node:fs/promises';
-import fsSync from 'node:fs';
 import path from 'node:path';
-import tty from 'node:tty';
 import {promisify} from 'node:util';
+import {delay} from '../../shared/serial.ts';
 
 const execFileAsync = promisify(execFile);
 
@@ -39,11 +33,6 @@ export interface WaitForPortOptions {
   fallbackPorts?: () => Promise<string[]>;
 }
 
-export interface PortConnection {
-  write: (line: string) => Promise<void>;
-  close: () => void;
-}
-
 interface ProductInfo {
   chip: PicoChip;
   bootsel: boolean;
@@ -61,10 +50,8 @@ interface ParsedIoregDevice {
 const kPortWaitMs = 25000;
 const kPortSettleMs = 800;
 const kPortPollMs = 200;
-// How long to keep retrying a write the port has no room for yet, and how
-// long to wait between tries.
-const kWriteTimeoutMs = 2000;
-const kWriteRetryMs = 5;
+// How long to give the board to re-enumerate after rebooting into BOOTSEL.
+const kEnumerateDelayMs = 3000;
 // Environment variable naming the target board's USB serial when --serial is
 // not passed on the command line.
 export const kSerialEnv = 'YAX86_PICO_SERIAL';
@@ -94,9 +81,6 @@ export const kPortPattern = `/dev/${kPortPrefix}*`;
 // Generous output cap for `ioreg` on macOS, whose USB registry dump can exceed
 // Node's default 1MB buffer on a busy hub tree.
 const kIoregMaxBuffer = 16 * 1024 * 1024;
-
-export const delay = (ms: number): Promise<void> =>
-  new Promise((resolve) => setTimeout(resolve, ms));
 
 // Resolve the target board's serial from a --serial flag, falling back to
 // YAX86_PICO_SERIAL. An explicit empty flag clears the environment variable.
@@ -516,69 +500,45 @@ export async function waitForPort({
   return null;
 }
 
-function isErrnoException(e: unknown): e is NodeJS.ErrnoException {
-  return typeof e === 'object' && e !== null && 'code' in e;
+// Check that a single board is unambiguous when no serial was given, and
+// resolve the exact case picotool expects for --ser.
+export async function resolveFlashSerial(
+  serial: string | null,
+): Promise<string | null> {
+  const boards = await listBoards({includeBootsel: true});
+  if (serial === null) {
+    if (boards.length > 1) {
+      throw new Error(
+        formatMultipleBoardsError(populateBootselSerials(boards)),
+      );
+    }
+    return null;
+  }
+  const target = serial.toUpperCase();
+  const match = boards.find(
+    (board) => board.serial !== null && board.serial.toUpperCase() === target,
+  );
+  // picotool --ser matches case-sensitively; Pico serials are uppercase hex.
+  return match !== undefined ? match.serial : target;
 }
 
-// Open the port, in raw mode: no echo, no line discipline, and no translation
-// in either direction. The baud rate is ignored by a CDC port.
-//
-// onLine is called with each line as it arrives, its CRLF made LF - the SDK's
-// stdio ends every line with CRLF - and onClose once the port goes. Returns
-// a function that writes a line to the board, resolving once it is all
-// written, and one that closes the port.
-export function openPort(
-  port: string,
-  onLine: (line: string) => void,
-  onClose: () => void = () => {},
-): PortConnection {
-  const fd = fsSync.openSync(
-    port,
-    fsSync.constants.O_RDWR | fsSync.constants.O_NOCTTY,
-  );
-  let stream: tty.ReadStream;
-  try {
-    stream = new tty.ReadStream(fd);
-  } catch (e) {
-    fsSync.closeSync(fd);
-    throw e;
-  }
-  stream.setRawMode(true);
-  // The part of a line that has arrived without its end yet.
-  let pending = '';
-  stream.on('data', (chunk: Buffer) => {
-    const lines = (pending + chunk.toString('latin1')).split('\n');
-    pending = lines.pop() ?? '';
-    for (const line of lines) {
-      onLine(line.endsWith('\r') ? line.slice(0, -1) : line);
-    }
+// Reboot the board into BOOTSEL and load a UF2 image onto it.
+export async function flash(
+  uf2FilePath: string,
+  serial: string | null = null,
+): Promise<void> {
+  const select = serial !== null ? ['--ser', serial] : [];
+  // A board already in BOOTSEL has no serial connection to reboot through, so
+  // a failure here is not fatal - the load below is what has to work.
+  spawnSync('picotool', ['reboot', '-u', '-f', ...select], {stdio: 'ignore'});
+  await delay(kEnumerateDelayMs);
+  const load = spawnSync('picotool', ['load', '-x', uf2FilePath, ...select], {
+    stdio: ['ignore', 'pipe', 'inherit'],
+    encoding: 'utf8',
   });
-  stream.on('error', () => onClose());
-  stream.on('close', () => onClose());
-  // The stream puts the descriptor in non-blocking mode, so a write the port
-  // has no room for fails with EAGAIN rather than waiting, and is tried again.
-  //
-  // A line is sent with a newline before it as well as after, so that it
-  // starts a line of its own on the board whatever came before it. The port
-  // opens with echo on, as a tty does, until it is made raw: what the board
-  // says while it is open that way - to this, or to anything else that opens
-  // it, such as stty - is echoed back, and lands in the board's command line
-  // without the end of the line. The next command would be read as the rest
-  // of that line and lost. The board ignores an empty line, and answers the
-  // echo with an error under id 0, which nothing waits for.
-  const write = async (line: string): Promise<void> => {
-    let data = Buffer.from('\n' + line + '\n', 'latin1');
-    const end = Date.now() + kWriteTimeoutMs;
-    while (data.length > 0) {
-      try {
-        data = data.subarray(fsSync.writeSync(fd, data));
-      } catch (e: unknown) {
-        if (!isErrnoException(e) || e.code !== 'EAGAIN' || Date.now() > end) {
-          throw e;
-        }
-        await delay(kWriteRetryMs);
-      }
-    }
-  };
-  return {write, close: () => stream.destroy()};
+  if (load.status !== 0) {
+    const detail =
+      load.stdout && load.stdout.trim() ? `\n${load.stdout.trim()}` : '';
+    throw new Error(`picotool load failed with status ${load.status}${detail}`);
+  }
 }
