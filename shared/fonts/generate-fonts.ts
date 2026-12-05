@@ -98,13 +98,9 @@ function main(): void {
   out.push(kFonts.map((font) => `    "${font.name}",`).join('\n'));
   out.push('};');
   out.push('');
-  out.push('const Font4x9Table* Font4x9Glyphs(Font4x9 font) {');
-  out.push('  return kFonts[font < kFont4x9NumFonts ? font : kFont4x9Default];');
-  out.push('}');
+  out.push('const Font4x9Table* Font4x9Glyphs(Font4x9 font) { return kFonts[font]; }');
   out.push('');
-  out.push('const char* Font4x9Name(Font4x9 font) {');
-  out.push('  return kNames[font < kFont4x9NumFonts ? font : kFont4x9Default];');
-  out.push('}');
+  out.push('const char* Font4x9Name(Font4x9 font) { return kNames[font]; }');
   out.push('');
   out.push('bool Font4x9FromName(const char* name, Font4x9* font) {');
   out.push('  if (name == NULL) {');

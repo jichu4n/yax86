@@ -66,11 +66,11 @@ bool ConfigFileParse(
 // new file) and write the resulting file contents into output (up to
 // output_size - 1 bytes, NUL-terminated, at most kConfigFileMaxBytes bytes),
 // storing the byte count in *output_length. Every existing pair matching a key
-// takes the new value where it stands; a key with no pair gains a line at the
-// end; a NULL value removes the pair and drops any line left blank. Comments,
-// untouched pairs, and CRLF vs LF line endings are preserved. Returns false,
-// with problem described, if num_settings > kConfigFileMaxSettings or the
-// result does not fit.
+// takes the new value where it stands - the last read is the one that counts -
+// a key with no pair gains a line at the end, and a NULL value removes the pair
+// and drops any line left blank. Comments, untouched pairs, and CRLF vs LF line
+// endings are preserved. Returns false, with problem described, if
+// num_settings > kConfigFileMaxSettings or the result does not fit.
 bool ConfigFileFormatUpdate(
     const char* input, const ConfigFileSetting* settings, uint8_t num_settings,
     char* output, uint16_t output_size, uint16_t* output_length,

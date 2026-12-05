@@ -795,13 +795,9 @@ static const char* const kNames[kFont4x9NumFonts] = {
     "miniwi",
 };
 
-const Font4x9Table* Font4x9Glyphs(Font4x9 font) {
-  return kFonts[font < kFont4x9NumFonts ? font : kFont4x9Default];
-}
+const Font4x9Table* Font4x9Glyphs(Font4x9 font) { return kFonts[font]; }
 
-const char* Font4x9Name(Font4x9 font) {
-  return kNames[font < kFont4x9NumFonts ? font : kFont4x9Default];
-}
+const char* Font4x9Name(Font4x9 font) { return kNames[font]; }
 
 bool Font4x9FromName(const char* name, Font4x9* font) {
   if (name == NULL) {

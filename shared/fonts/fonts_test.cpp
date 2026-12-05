@@ -107,9 +107,6 @@ TEST(FontsTest, Font4x9NamesAndTables) {
   EXPECT_FALSE(Font4x9FromName("", &parsed));
   EXPECT_FALSE(Font4x9FromName(nullptr, &parsed));
   EXPECT_EQ(parsed, kFont4x9Miniwi);
-
-  EXPECT_EQ(Font4x9Glyphs(kFont4x9NumFonts), Font4x9Glyphs(kFont4x9Default));
-  EXPECT_STREQ(Font4x9Name(kFont4x9NumFonts), Font4x9Name(kFont4x9Default));
 }
 
 // Verify that every committed 4x9 glyph matches the derivation rule in

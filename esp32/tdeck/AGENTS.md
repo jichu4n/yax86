@@ -173,7 +173,9 @@ export IDF_PATH=~/esp/esp-idf-v6.1.1
   owning task).
 - **Settings are read from `yax86/yax86.cfg` at startup** (`main/settings.c`,
   through `shared/config/config_file_fatfs.h`, on the startup task): `font`
-  (`ymini`, `atari800`, `miniwi`), `display_timeout` (0 to 3600 seconds, 120
+  (`ymini`, `atari800`, `miniwi`; PicoCalc-only 4x10 fonts `terminal` and `dca`
+  are warned as `settings_value_ignored` and skipped so the rest of a shared
+  card's config still reads), `display_timeout` (0 to 3600 seconds, 120
   without it, 0 to stay on), `display_brightness` (1 to 255, matching the
   PicoCalc's scale so one card works on both boards, mapped onto the T-Deck's
   16 backlight steps via `(v + 15) / 16`), and `keyboard_brightness` (0 to 255,
