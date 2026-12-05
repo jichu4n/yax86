@@ -27,7 +27,7 @@ Y_FILE_PRIVATE const YCPUGroup1ExecuteInstructionFn
 };
 
 // Group 1 instruction handler.
-Y_MODULE_PRIVATE Y_HOT YCPUInstructionResult
+Y_MODULE_PRIVATE YCPUInstructionResult
 YCPUExecuteGroup1Instruction(const YCPUInstructionContext* ctx) {
   const YCPUGroup1ExecuteInstructionFn fn =
       YCPUGroup1ExecuteInstructionFns[ctx->instruction->mod_rm.reg];
@@ -38,7 +38,7 @@ YCPUExecuteGroup1Instruction(const YCPUInstructionContext* ctx) {
 }
 
 // Group 1 instruction handler, but sign-extends the 8-bit immediate value.
-Y_MODULE_PRIVATE Y_HOT YCPUInstructionResult
+Y_MODULE_PRIVATE YCPUInstructionResult
 YCPUExecuteGroup1InstructionWithSignExtension(
     const YCPUInstructionContext* ctx) {
   const YCPUGroup1ExecuteInstructionFn fn =

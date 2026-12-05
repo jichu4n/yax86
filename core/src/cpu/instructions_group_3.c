@@ -1,5 +1,6 @@
 #ifndef YAX86_IMPLEMENTATION
 #include "../util/common.h"
+#include "cycles.h"
 #include "instructions.h"
 #include "operands.h"
 #include "types.h"
@@ -69,7 +70,7 @@ Y_FILE_PRIVATE const uint16_t YCPUMulDivCycles[Y_CPU_NUM_WIDTHS][2] = {
     // Y_CPU_BYTE: unsigned, signed
     {70, 80},
     // Y_CPU_WORD: unsigned, signed
-    {118, 128},
+    {Y_CPU_MUL_WORD_CYCLES, Y_CPU_IMUL_WORD_CYCLES},
 };
 
 // Common logic for MUL and IMUL instructions.

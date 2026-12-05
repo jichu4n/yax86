@@ -218,6 +218,82 @@ typedef enum YCPUInstructionForm {
   Y_CPU_FORM_LODSW,
   // 0xAB (no REP): STOSW
   Y_CPU_FORM_STOSW,
+  // 0x01, 0x03 mod=3: ADD r16, r16
+  Y_CPU_FORM_ADD_R16_R16,
+  // 0x29, 0x2B mod=3: SUB r16, r16
+  Y_CPU_FORM_SUB_R16_R16,
+  // 0x39, 0x3B mod=3: CMP r16, r16
+  Y_CPU_FORM_CMP_R16_R16,
+  // 0x09, 0x0B mod=3: OR r16, r16
+  Y_CPU_FORM_OR_R16_R16,
+  // 0x31, 0x33 mod=3: XOR r16, r16
+  Y_CPU_FORM_XOR_R16_R16,
+  // 0x00, 0x02 mod=3: ADD r8, r8
+  Y_CPU_FORM_ADD_R8_R8,
+  // 0x30, 0x32 mod=3: XOR r8, r8
+  Y_CPU_FORM_XOR_R8_R8,
+  // 0x88, 0x8A mod=3: MOV r8, r8
+  Y_CPU_FORM_MOV_R8_R8,
+  // 0xB0..0xB7: MOV r8, imm8
+  Y_CPU_FORM_MOV_R8_IMM8,
+  // 0x8E mod=3: MOV Sreg, r16
+  Y_CPU_FORM_MOV_SREG_R16,
+  // 0x8C mod=3: MOV r16, Sreg
+  Y_CPU_FORM_MOV_R16_SREG,
+  // 0x3C: CMP AL, imm8
+  Y_CPU_FORM_CMP_AL_IMM8,
+  // 0x3D: CMP AX, imm16
+  Y_CPU_FORM_CMP_AX_IMM16,
+  // 0x05: ADD AX, imm16
+  Y_CPU_FORM_ADD_AX_IMM16,
+  // 0x83 mod=3 reg=2: ADC r16, simm8
+  Y_CPU_FORM_ADC_R16_SIMM8,
+  // 0x83 mod=3 reg=3: SBB r16, simm8
+  Y_CPU_FORM_SBB_R16_SIMM8,
+  // 0x40..0x47: INC r16
+  Y_CPU_FORM_INC_R16,
+  // 0x48..0x4F: DEC r16
+  Y_CPU_FORM_DEC_R16,
+  // 0x98: CBW
+  Y_CPU_FORM_CBW,
+  // 0xF8..0xFD: CLC, STC, CLI, STI, CLD, STD
+  Y_CPU_FORM_SET_CLEAR_FLAG,
+  // 0xD1 mod=3 reg=4: SHL r16, 1
+  Y_CPU_FORM_SHL_R16_1,
+  // 0xD0 mod=3 reg=5: SHR r8, 1
+  Y_CPU_FORM_SHR_R8_1,
+  // 0x11, 0x13 mod=3: ADC r16, r16
+  Y_CPU_FORM_ADC_R16_R16,
+  // 0x19, 0x1B mod=3: SBB r16, r16
+  Y_CPU_FORM_SBB_R16_R16,
+  // 0xA8: TEST AL, imm8
+  Y_CPU_FORM_TEST_AL_IMM8,
+  // 0x80, 0x82 mod=3 reg=7: CMP r8, imm8
+  Y_CPU_FORM_CMP_R8_IMM8,
+  // 0x90..0x97: XCHG AX, r16 (0x90 is NOP)
+  Y_CPU_FORM_XCHG_AX_R16,
+  // 0x86 mod=3: XCHG r8, r8
+  Y_CPU_FORM_XCHG_R8_R8,
+  // 0x9C: PUSHF
+  Y_CPU_FORM_PUSHF,
+  // 0x9D: POPF
+  Y_CPU_FORM_POPF,
+  // 0x9A: CALL far ptr16:16
+  Y_CPU_FORM_CALL_FAR,
+  // 0xE9: JMP rel16
+  Y_CPU_FORM_JMP_REL16,
+  // 0xD1 mod=3 reg=5: SHR r16, 1
+  Y_CPU_FORM_SHR_R16_1,
+  // 0xD1 mod=3 reg=2: RCL r16, 1
+  Y_CPU_FORM_RCL_R16_1,
+  // 0xD0 mod=3 reg=4: SHL r8, 1
+  Y_CPU_FORM_SHL_R8_1,
+  // 0xF7 mod=3 reg=2: NOT r16
+  Y_CPU_FORM_NOT_R16,
+  // 0xF7 mod=3 reg=4: MUL r16
+  Y_CPU_FORM_MUL_R16,
+  // 0xF7 mod!=3 reg=5: IMUL m16
+  Y_CPU_FORM_IMUL_M16,
   Y_CPU_NUM_FORMS,
 } YCPUInstructionForm;
 

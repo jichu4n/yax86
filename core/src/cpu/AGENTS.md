@@ -358,25 +358,49 @@ round-trips through memory costs more than its instruction count suggests.**
   time by `YCPUClassifyInstructionForm()` in byte 11 of the 12-byte
   `YCPUInstruction`, keeping 16-byte slots). Entry 0
   (`Y_CPU_FORM_GENERIC`) is `YCPUExecuteGenericForm()`, which falls back to
-  `YCPUOpcodeTable[instruction->opcode]`. The other 40 entries cover:
-  - 15 register and immediate forms (`Jcc` unsigned and signed including
-    `0x60`-`0x6F` aliases, `MOV r16,r16` both directions, `MOV r16,imm16`,
-    `PUSH`/`POP r16`, `ADD`/`SUB`/`CMP r16,simm8`, `TEST r8,r8`, `CALL rel16`,
-    `RET` including `0xC1`, `LOOP`, `JMP rel8`).
+  `YCPUOpcodeTable[instruction->opcode]`. The other 78 entries cover:
+  - 15 core register, immediate and branch forms (`Jcc` unsigned and signed
+    including `0x60`-`0x6F` aliases, `MOV r16,r16` both directions,
+    `MOV r16,imm16`, `PUSH`/`POP r16`, `ADD`/`SUB`/`CMP r16,simm8`,
+    `TEST r8,r8`, `CALL rel16`, `RET` including `0xC1`, `LOOP`, `JMP rel8`).
   - 25 memory, stack and non-REP string forms (`MOV AX,moffs`, `MOV` r16/m16
     and r8/m8 both directions, `MOV Sreg,m16`, `MOV m16,imm16`, `MOV m8,imm8`,
     `LES`/`LDS`, `LEA`, `PUSH`/`POP Sreg`, `PUSH m16` including REG 7 alias,
     `RETF` including `0xC9`, `SUB`/`ADD`/`CMP r16,m16`, `CMP m16,r16`,
     `CMP r8,m8`, `CMP m8,r8`, `CMP m16,simm8`, `CMP m8,imm8` including `0x82`,
     `INC m16`, non-REP `LODSW` and `STOSW`).
-- **Keep `YCPUClassifyInstructionForm()` `Y_NOINLINE` in flash**: classification
-  runs only once per decoded instruction on cache miss. Inlining it into
-  `YCPUDecodeInstructionFromFetchState()` cost +544 B of SRAM on RP2040 and
-  +920 B on RP2350; keeping it out of line in flash (combined with `Y_NOIPA` on
-  the effective-address helpers below) matched inlined classification on RP2040
-  (`3.7633s` both ways) and traded 0.10% on RP2350 (`2.3897s` vs `2.3874s` with
-  classification inlined; inlined classification plus `Y_NOIPA` was not
-  measured).
+  - 38 tail register, immediate, shift, flag and multiply forms (bi-directional
+    `ADD`/`SUB`/`CMP`/`OR`/`XOR`/`ADC`/`SBB r16,r16`, `ADD`/`XOR`/`MOV r8,r8`,
+    `MOV r8,imm8`, `MOV Sreg,r16`, `MOV r16,Sreg`, `CMP AL,imm8`,
+    `CMP AX,imm16`, `ADD AX,imm16`, `TEST AL,imm8`, `ADC`/`SBB r16,simm8`,
+    `CMP r8,imm8` including `0x82`, `INC`/`DEC r16`, `XCHG AX,r16` including
+    `NOP`, `XCHG r8,r8`, `CBW`, `CLC`/`STC`/`CLI`/`STI`/`CLD`/`STD`,
+    `PUSHF`/`POPF`, `CALL far`, `JMP rel16`, `SHL`/`SHR`/`RCL r16,1`,
+    `SHL`/`SHR r8,1`, `NOT r16`, `MUL r16`, `IMUL m16`).
+- **Keep `YCPUClassifyInstructionForm()` `Y_NOINLINE` in flash, backed by a
+  separate `YCPUOpcodeFormTable[256][2]` (512 B in flash)**: classification runs
+  only once per decoded instruction on cache miss. `[opcode][0]` holds the form
+  for non-ModR/M opcodes and `mod != 3` memory operands, `[opcode][1]` holds
+  `mod == 3` register operands, and values `>= Y_CPU_NUM_FORMS` dispatch to a
+  small sentinel `switch` for group opcodes and non-REP string ops. Adding more
+  forms adds zero code size to the classifier or decoder. Alternatives measured
+  on 640KB paged `dos-boot` at 250MHz, `-O3` with 40 forms (invariant unchanged
+  at `2,397,746` / `28,674,947`):
+  - Out-of-line flash `switch`: `3.7608s` RP2040, `2.3858s` RP2350
+    (`core .text` 109,442 / 107,110 B).
+  - Adding `uint8_t forms[2]` inside `YCPUOpcodeMetadata` (pads 8 B → 12 B,
+    breaking 8-byte RP2040 XIP cache lines and stride-8 indexing): `3.7670s`
+    RP2040 (-0.17%), `2.4124s` RP2350 (-1.10%), +520 B / +548 B larger than a
+    separate table.
+  - Separate `YCPUOpcodeFormTable[256][2]` inlined into
+    `YCPUDecodeInstructionFromFetchState()`: `3.7489s` RP2040 (+0.32%),
+    `2.4081s` RP2350 (-0.93%), +48 B / +72 B SRAM.
+  - **Separate `YCPUOpcodeFormTable[256][2]` inside `Y_NOINLINE`
+    `YCPUClassifyInstructionForm()`**: **`3.7411s`** RP2040 (+0.52%),
+    `2.4127s` RP2350, -948 B / -440 B `core .text` and -8 B SRAM on RP2040.
+    Inlining a `switch` classifier into `YCPUDecodeInstructionFromFetchState()`
+    earlier cost +544 B SRAM on RP2040 and +920 B on RP2350 for 0.00% on RP2040
+    (`3.7633s` both ways) and 0.10% on RP2350 (`2.3897s` vs `2.3874s`).
 - **Memory form helpers fuse effective-address resolution with the direct and
   resident paged fast paths, marked `Y_HOT Y_NOIPA`**:
   - `YCPUReadEffectiveMemoryByte/Word()` and
@@ -441,12 +465,19 @@ round-trips through memory costs more than its instruction count suggests.**
     on RP2350 (faster on every command, up to +23.1% / +22.8% on `SIEVE`), and
     CheckIt 3.0 (`CHECKMAX`, RP2350) rises from `1,535` to `1,754`-`1,768`
     Dhrystones (**+14.7%**).
-- **Keep `YCPUFormHandlers` and `YCPUFormJccFlagBitmasks` in flash**, and leave
-  the existing `Y_HOT` marks on superseded generic handlers alone: placing the
-  two small tables in SRAM with `Y_HOT_DATA` measured neutral (`4.3498s` vs
-  `4.3491s` RP2040, `2.7563s` vs `2.7580s` RP2350), and stripping `Y_HOT` from
-  the seven superseded generic handlers shifted code layout and slowed both
-  chips by 0.6-0.8% (`4.3731s` RP2040, `2.7756s` RP2350).
+- **Keep `YCPUFormHandlers`, `YCPUFormJccFlagBitmasks`, and
+  `YCPUFormClearSetFlagBitmasks` in flash, and demote superseded generic
+  handlers out of SRAM**: placing the small dispatch tables in SRAM with
+  `Y_HOT_DATA` measured neutral (`4.3498s` vs `4.3491s` RP2040, `2.7563s` vs
+  `2.7580s` RP2350). At 78 forms (>95% of non-port traffic specialised),
+  removing `Y_HOT` from the 27 superseded generic instruction handlers in
+  `instructions_{add,bool,cmp,ctrl_flow,group_1,group_2,mov,stack,sub}.c`
+  reclaimed ~2.8 KB of SRAM so `pico/picocalc` stays at `6,000 B` free on
+  RP2040 and `4,696 B` free on RP2350 (without demoting them, `pico2`
+  `pico/picocalc` overflowed 512 KB RAM by 232 B), while measuring 0.06% faster
+  on RP2040 (`3.5000s` vs `3.5019s`) and 0.49% slower on RP2350 (`2.2228s` vs
+  `2.2119s`). Generic `Y_HOT` marks remain on port I/O (`instructions_io.c`),
+  bulk/REP string handlers (`instructions_string.c`), and `CWD`.
 - **`YCPUExecuteInstruction()` stays the generic reference path**: it looks up
   `YCPUOpcodeTable[instruction->opcode]` and delegates to
   `YCPUExecuteDecodedInstruction()`. `specialised_handler_test.cpp` and
@@ -463,10 +494,10 @@ round-trips through memory costs more than its instruction count suggests.**
   `YCPUTick()` measured 2.8% slower on RP2040 and 3.0% slower on RP2350 than
   calling the out-of-line `YCPUFormHandlers[]` leaf handlers, consistent with
   the earlier 31% slowdown when `YCPUExecuteDecodedInstruction()` was inlined
-  into `YCPUTick()`). `YCPUExecuteDecodedInstruction()` is now reached only
-  from `YCPUExecuteInstruction()` and keeps its existing `Y_HOT Y_NOINLINE`
-  marks (20 bytes in SRAM) for the same layout reason as the superseded generic
-  handlers above.
+  into `YCPUTick()`). `YCPUExecuteDecodedInstruction()` is reached only from
+  `YCPUExecuteInstruction()` (no longer on the `YCPUTick()` path); its `Y_HOT
+  Y_NOINLINE` marks (20 bytes in SRAM) are left untouched here so its placement
+  does not shift surrounding layout without a dedicated measurement.
 
 ## Operand dispatch
 
@@ -683,10 +714,12 @@ round-trips through memory costs more than its instruction count suggests.**
     ticks.
   - Mid-run stop conditions (`has_pending_internal_interrupt`, `is_halted`,
     port instructions, and setting `TF` via `POPF`/`IRET`) cannot happen in
-    specialised forms; they are checked only inside `YCPUExecuteGenericForm()`
-    and reported via `YCPUStepResult` (`Y_CPU_STEP_CONTINUE` /
-    `Y_CPU_STEP_STOP_RUN` / `Y_CPU_STEP_INVALID`), so the loop tests one status
-    code, `--remaining`, and `pending_cycles >= max_run_cycles`.
+    specialised forms other than `YCPUFormPopf()` (which checks `TF` and
+    returns `Y_CPU_STEP_STOP_RUN` when set); all other mid-run checks live in
+    `YCPUExecuteGenericForm()` and report via `YCPUStepResult`
+    (`Y_CPU_STEP_CONTINUE` / `Y_CPU_STEP_STOP_RUN` / `Y_CPU_STEP_INVALID`), so
+    the loop tests one status code, `--remaining`, and
+    `pending_cycles >= max_run_cycles`.
   - `YCPUDecodeBlock()` ends a block before any port instruction (and
     `YCPUInstructionEndsBlock()` ends a block after one), so straight-line
     `++entry` fall-through never lands on a port instruction and skips the port

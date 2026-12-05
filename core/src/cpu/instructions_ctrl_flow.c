@@ -11,7 +11,7 @@
 // ============================================================================
 
 // Jump to a relative signed byte offset.
-Y_FILE_PRIVATE Y_HOT YCPUInstructionResult YCPUExecuteRelativeJumpByte(
+Y_FILE_PRIVATE YCPUInstructionResult YCPUExecuteRelativeJumpByte(
     const YCPUInstructionContext* ctx, YCPUOperandValue offset_value) {
   ctx->cpu->registers[Y_CPU_IP] = YCPUAddSignedOffsetByte(
       ctx->cpu->registers[Y_CPU_IP], YCPUFromOperandValue(offset_value));
@@ -19,7 +19,7 @@ Y_FILE_PRIVATE Y_HOT YCPUInstructionResult YCPUExecuteRelativeJumpByte(
 }
 
 // Jump to a relative signed word offset.
-Y_FILE_PRIVATE Y_HOT YCPUInstructionResult YCPUExecuteRelativeJumpWord(
+Y_FILE_PRIVATE YCPUInstructionResult YCPUExecuteRelativeJumpWord(
     const YCPUInstructionContext* ctx, YCPUOperandValue offset_value) {
   ctx->cpu->registers[Y_CPU_IP] = YCPUAddSignedOffsetWord(
       ctx->cpu->registers[Y_CPU_IP], YCPUFromOperandValue(offset_value));
@@ -95,7 +95,7 @@ Y_FILE_PRIVATE const uint16_t YCPUUnsignedConditionalJumpFlagBitmasks[] = {
 };
 
 // Unsigned conditional jumps.
-Y_MODULE_PRIVATE Y_HOT YCPUInstructionResult
+Y_MODULE_PRIVATE YCPUInstructionResult
 YCPUExecuteUnsignedConditionalJump(const YCPUInstructionContext* ctx) {
   // Masking off the high nibble handles both 0x70-0x7F and their undocumented
   // 0x60-0x6F aliases, which the 8086/8088 decodes identically.
@@ -109,7 +109,7 @@ YCPUExecuteUnsignedConditionalJump(const YCPUInstructionContext* ctx) {
 }
 
 // JL/JGNE and JNL/JGE
-Y_MODULE_PRIVATE Y_HOT YCPUInstructionResult
+Y_MODULE_PRIVATE YCPUInstructionResult
 YCPUExecuteSignedConditionalJumpJLOrJNL(const YCPUInstructionContext* ctx) {
   const bool is_greater_or_equal =
       YCPUGetFlag(ctx->cpu, Y_CPU_SF) == YCPUGetFlag(ctx->cpu, Y_CPU_OF);
@@ -132,7 +132,7 @@ YCPUExecuteSignedConditionalJumpJLEOrJNLE(const YCPUInstructionContext* ctx) {
 // ============================================================================
 
 // LOOP rel8
-Y_MODULE_PRIVATE Y_HOT YCPUInstructionResult
+Y_MODULE_PRIVATE YCPUInstructionResult
 YCPUExecuteLoop(const YCPUInstructionContext* ctx) {
   return YCPUExecuteConditionalJump(
       ctx, --(ctx->cpu->registers[Y_CPU_CX]) != 0, true);
@@ -167,7 +167,7 @@ Y_FILE_PRIVATE YCPUInstructionResult YCPUExecuteNearCall(
 }
 
 // CALL rel16
-Y_MODULE_PRIVATE Y_HOT YCPUInstructionResult
+Y_MODULE_PRIVATE YCPUInstructionResult
 YCPUExecuteDirectNearCall(const YCPUInstructionContext* ctx) {
   YCPUOperandValue offset = YCPUReadImmediate(ctx);
   return YCPUExecuteNearCall(ctx, offset);
@@ -201,7 +201,7 @@ Y_FILE_PRIVATE YCPUInstructionResult YCPUExecuteNearReturnCommon(
 }
 
 // RET
-Y_MODULE_PRIVATE Y_HOT YCPUInstructionResult
+Y_MODULE_PRIVATE YCPUInstructionResult
 YCPUExecuteNearReturn(const YCPUInstructionContext* ctx) {
   return YCPUExecuteNearReturnCommon(ctx, 0);
 }

@@ -34,7 +34,7 @@ YCPUExecuteAddRegisterToRegisterOrMemory(const YCPUInstructionContext* ctx) {
 
 // ADD r8, r/m8
 // ADD r16, r/m16
-Y_MODULE_PRIVATE Y_HOT YCPUInstructionResult
+Y_MODULE_PRIVATE YCPUInstructionResult
 YCPUExecuteAddRegisterOrMemoryToRegister(const YCPUInstructionContext* ctx) {
   YCPUOperand dest;
   YCPUReadRegisterOperand(ctx, &dest);
@@ -54,7 +54,7 @@ YCPUExecuteAddImmediateToALOrAX(const YCPUInstructionContext* ctx) {
 }
 
 // Common logic for ADC instructions
-Y_MODULE_PRIVATE Y_HOT YCPUInstructionResult YCPUExecuteAddWithCarry(
+Y_MODULE_PRIVATE YCPUInstructionResult YCPUExecuteAddWithCarry(
     const YCPUInstructionContext* ctx, YCPUOperand* dest,
     YCPUOperandValue src_value) {
   const uint32_t op1 = YCPUFromOperand(dest);

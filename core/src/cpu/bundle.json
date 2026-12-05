@@ -30,6 +30,8 @@
     "instructions_group_4.c",
     "instructions_group_5.c",
     "opcode_table.c",
+    "forms.h",
+    "forms.c",
     "cpu.c"
   ]
 }

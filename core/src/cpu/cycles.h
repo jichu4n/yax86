@@ -20,6 +20,10 @@ enum {
   // Cycles per byte transferred over the data bus. The 8088's bus is 8 bits
   // wide, so a word costs twice a byte.
   Y_CPU_BUS_CYCLES_PER_BYTE = 4,
+  // Low end of the published MUL/IMUL r16 cycle counts. YCPUMulDivCycles also
+  // charges them for DIV/IDIV r16, which publish higher counts.
+  Y_CPU_MUL_WORD_CYCLES = 118,
+  Y_CPU_IMUL_WORD_CYCLES = 128,
 };
 
 // Cycles to compute the effective address of a ModR/M memory operand.
