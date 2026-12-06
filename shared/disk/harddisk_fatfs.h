@@ -35,10 +35,7 @@ typedef struct HardDiskDrives {
 // copied. Call before HardDiskDrivesAttachDrives().
 void HardDiskDrivesOpen(
     HardDiskDrives* drives, const char* const paths[kNumHardDisks],
-    DiskImageStatus card_status, DiskImageClockFn now_us);
-
-// Close all open hard disk images, flushing any pending sector writes.
-void HardDiskDrivesClose(HardDiskDrives* drives);
+    DiskImageStatus card_status, DiskImageClock now_us);
 
 // Attach the drives whose images opened to hdc. The caller wires
 // hdc->config.read_image_byte / write_image_byte to HardDiskDrivesReadByte() /

@@ -134,7 +134,7 @@ void VMConfigInit(const VMEntry* vm, VMConfig* config) {
 
 void VMConfigParserInit(
     VMConfigParser* parser, const VMEntry* vm, VMConfig* config,
-    VMConfigIgnoredKeyFn on_ignored_key, void* ignored_context) {
+    VMConfigOnIgnoredKey on_ignored_key, void* ignored_context) {
   VMConfigInit(vm, config);
   parser->config = config;
   FSFolderOf(vm->path, parser->folder);
@@ -212,9 +212,72 @@ bool VMConfigTakePair(
 
 bool VMConfigParse(
     const VMEntry* vm, char* text, VMConfig* config,
-    VMConfigIgnoredKeyFn on_ignored_key, void* ignored_context,
+    VMConfigOnIgnoredKey on_ignored_key, void* ignored_context,
     char problem[kVMProblemLength + 1]) {
   VMConfigParser parser;
   VMConfigParserInit(&parser, vm, config, on_ignored_key, ignored_context);
   return ConfigFileParse(text, VMConfigTakePair, &parser, problem);
+}
+
+bool VMConfigFormatDriveSetting(
+    const VMConfig* config, uint8_t drive, const char* path,
+    char value[kFSMaxPath + 2], ConfigFileSetting* setting,
+    char problem[kVMProblemLength + 1]) {
+  value[0] = '\0';
+  if (path != NULL && path[0] != '\0') {
+    char folder[kFSMaxPath + 1];
+    FSFolderOf(config->entry.path, folder);
+    if (!FSRelativePath(folder, path, value)) {
+      snprintf(problem, kVMProblemLength + 1, "path too long");
+      return false;
+    }
+  }
+  setting->key = kDriveKeys[drive];
+  setting->value = value;
+  return true;
+}
+
+bool VMConfigFormatSave(
+    const VMEntry* vm, const char* const drives[kNumVMDrives],
+    const YFDCDriveType floppy_types[kNumVMFloppyDrives],
+    const VMMachine* machine, VMConfigSaveData* out,
+    char problem[kVMProblemLength + 1]) {
+  char folder[kFSMaxPath + 1];
+  FSFolderOf(vm->path, folder);
+  snprintf(
+      out->memory_kb, sizeof(out->memory_kb), "%u",
+      (unsigned)machine->memory_kb);
+  for (uint8_t drive = 0; drive < kNumVMDrives; ++drive) {
+    out->drive_values[drive][0] = '\0';
+    if (drives[drive] != NULL && drives[drive][0] != '\0' &&
+        !FSRelativePath(folder, drives[drive], out->drive_values[drive])) {
+      snprintf(
+          problem, kVMProblemLength + 1, "A disk's path would be too long");
+      return false;
+    }
+    out->settings[drive].key = kDriveKeys[drive];
+    out->settings[drive].value =
+        drives[drive] != NULL ? out->drive_values[drive] : NULL;
+  }
+  for (uint8_t floppy = 0; floppy < kNumVMFloppyDrives; ++floppy) {
+    out->settings[kNumVMDrives + floppy] = (ConfigFileSetting){
+        .key = kFloppyDriveTypeKeys[floppy],
+        .value = drives[floppy] != NULL
+                     ? VMConfigFloppyDriveTypeName(floppy_types[floppy])
+                     : NULL,
+    };
+  }
+  out->settings[kNumVMDrives + kNumVMFloppyDrives] = (ConfigFileSetting){
+      .key = kVideoAdapterKey,
+      .value = VMConfigVideoAdapterName(machine->video_adapter),
+  };
+  out->settings[kNumVMDrives + kNumVMFloppyDrives + 1] = (ConfigFileSetting){
+      .key = kMemoryKBKey,
+      .value = out->memory_kb,
+  };
+  out->settings[kNumVMDrives + kNumVMFloppyDrives + 2] = (ConfigFileSetting){
+      .key = kSpeedKey,
+      .value = VMConfigSpeedName(machine->speed),
+  };
+  return true;
 }

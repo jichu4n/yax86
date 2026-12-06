@@ -17,7 +17,7 @@ extern "C" {
 // read or has a line or value that is not understood; config then holds what
 // was understood before it.
 bool VMConfigFatFsRead(
-    const VMEntry* vm, VMConfig* config, VMConfigIgnoredKeyFn on_ignored_key,
+    const VMEntry* vm, VMConfig* config, VMConfigOnIgnoredKey on_ignored_key,
     void* ignored_context, char problem[kVMProblemLength + 1]);
 
 #ifdef __cplusplus

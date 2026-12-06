@@ -51,6 +51,8 @@ enum {
   kVMNameLength = 12,
   // The longest problem described.
   kVMProblemLength = kConfigFileProblemLength,
+  // Number of ConfigFileSetting entries produced by VMConfigFormatSave().
+  kVMConfigNumSaveSettings = kNumVMDrives + kNumVMFloppyDrives + 3,
 };
 
 // The folder the VMs are in, from the card's root.
@@ -74,6 +76,23 @@ typedef enum VMSpeed {
   kNumVMSpeeds,
 } VMSpeed;
 
+// A VM's machine settings, outside its drives: video adapter, conventional
+// memory in KB, and speed mode.
+typedef struct VMMachine {
+  YVideoAdapter video_adapter;
+  uint16_t memory_kb;
+  VMSpeed speed;
+} VMMachine;
+
+// Scratch storage for the ConfigFileSetting values built by
+// VMConfigFormatSave(), kept in a caller-owned struct so stack-constrained
+// boards can place it in static storage.
+typedef struct VMConfigSaveData {
+  char drive_values[kNumVMDrives][kFSMaxPath + 2];
+  char memory_kb[8];
+  ConfigFileSetting settings[kVMConfigNumSaveSettings];
+} VMConfigSaveData;
+
 typedef struct VMConfig {
   VMEntry entry;
   // Each drive's image, as a path from the card's root, or empty.
@@ -93,14 +112,14 @@ typedef struct VMConfig {
 } VMConfig;
 
 // Optional callback notified when a vm.cfg contains an unrecognized key.
-typedef void (*VMConfigIgnoredKeyFn)(
+typedef void (*VMConfigOnIgnoredKey)(
     const char* path, const char* key, void* context);
 
 // Parser state passed as context to VMConfigTakePair().
 typedef struct VMConfigParser {
   VMConfig* config;
   char folder[kFSMaxPath + 1];
-  VMConfigIgnoredKeyFn on_ignored_key;
+  VMConfigOnIgnoredKey on_ignored_key;
   void* ignored_context;
 } VMConfigParser;
 
@@ -128,7 +147,7 @@ void VMConfigInit(const VMEntry* vm, VMConfig* config);
 // VMConfigInit() first).
 void VMConfigParserInit(
     VMConfigParser* parser, const VMEntry* vm, VMConfig* config,
-    VMConfigIgnoredKeyFn on_ignored_key, void* ignored_context);
+    VMConfigOnIgnoredKey on_ignored_key, void* ignored_context);
 
 // ConfigFileTakePair callback taking a VMConfigParser* as context.
 bool VMConfigTakePair(
@@ -140,7 +159,26 @@ bool VMConfigTakePair(
 // what was understood before it.
 bool VMConfigParse(
     const VMEntry* vm, char* text, VMConfig* config,
-    VMConfigIgnoredKeyFn on_ignored_key, void* ignored_context,
+    VMConfigOnIgnoredKey on_ignored_key, void* ignored_context,
+    char problem[kVMProblemLength + 1]);
+
+// Format a VM's drives, floppy types, and machine settings into
+// out->settings[0..kVMConfigNumSaveSettings) for ConfigFileFormatUpdate() /
+// ConfigFileFatFsUpdate(). Drive paths are converted relative to vm's folder;
+// NULL removes the drive's line (and its floppy type for floppy drives).
+// Returns false, with problem described, if a path would be too long.
+bool VMConfigFormatSave(
+    const VMEntry* vm, const char* const drives[kNumVMDrives],
+    const YFDCDriveType floppy_types[kNumVMFloppyDrives],
+    const VMMachine* machine, VMConfigSaveData* out,
+    char problem[kVMProblemLength + 1]);
+
+// Format a single drive's setting (path from card root, or NULL/empty for
+// none) into value and setting, relative to config->entry's folder. Returns
+// false, with problem described, if the relative path would be too long.
+bool VMConfigFormatDriveSetting(
+    const VMConfig* config, uint8_t drive, const char* path,
+    char value[kFSMaxPath + 2], ConfigFileSetting* setting,
     char problem[kVMProblemLength + 1]);
 
 #ifdef __cplusplus

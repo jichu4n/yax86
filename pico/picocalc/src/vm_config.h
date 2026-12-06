@@ -13,14 +13,6 @@
 // Each drive's full name - Floppy disk 1 ... Hard disk 2 - for the menus.
 extern const char* const kVMDriveNames[kNumVMDrives];
 
-// A VM's machine settings, outside its drives: video adapter, conventional
-// memory in KB, and speed mode.
-typedef struct VMMachine {
-  YVideoAdapter video_adapter;
-  uint16_t memory_kb;
-  VMSpeed speed;
-} VMMachine;
-
 // A floppy drive type's label in the menu and on the status page (360KB,
 // 720KB, 1.2MB, 1.44MB).
 const char* VMConfigFloppyDriveTypeLabel(YFDCDriveType type);

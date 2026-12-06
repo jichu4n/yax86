@@ -170,13 +170,14 @@ export IDF_PATH=~/esp/esp-idf-v6.1.1
   `shared/fatfs/ffconf.h` (matching `pico/picocalc`), and `SdcardStart()`
   mounts the volume and counts its root entries through `shared/fs/fs_fatfs.h`.
   The `sdcard` report group includes `fatfs` and `root_entries`. FatFs is built
-  with `FF_FS_REENTRANT 0` and is not thread-safe, so startup (`app_main`)
-  performs all startup FatFs calls (`SdcardStart`, `SettingsRead`,
-  `VMListFatFsRead`, `VMConfigFatFsRead`, and `OpenDrives` inside
-  `EmulatorStart`) strictly before spawning `EmulatorTask`, after which only
-  `EmulatorTask` touches FatFs. Block I/O on `g_card` is serialized by a static
-  FreeRTOS mutex in `main/sdcard.c`, and `SdcardRunReadTest()` runs only when
-  no VM is booted from the card.
+  with `FF_FS_REENTRANT 0` and neither FatFs nor `sdmmc_card_t` is thread-safe,
+  so card access has a single owner at all times: startup (`app_main`) performs
+  all startup FatFs calls (`SdcardStart`, `SettingsRead`, `VMListFatFsRead`,
+  `VMConfigFatFsRead`, and `OpenDrives` inside `EmulatorStart`) strictly before
+  spawning `EmulatorTask`. When a VM boots from the card, `EmulatorTask` takes
+  sole ownership of the card and `SdcardRunReadTest()` is skipped; when no VM
+  boots, `EmulatorTask` never touches the card and `app_main` runs
+  `SdcardRunReadTest()`.
 - **Settings are read from `yax86/yax86.cfg` at startup** (`main/settings.c`,
   through `shared/config/config_file_fatfs.h`, on the startup task):
   `boot_default` (a VM name in `yax86/vm`; cleared with `settings_problem` if

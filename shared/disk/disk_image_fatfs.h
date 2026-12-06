@@ -42,7 +42,7 @@ typedef struct DiskImageStats {
 
 // Monotonic microsecond clock passed in by the host for read_us and write_us,
 // or NULL when timing is not needed.
-typedef uint64_t (*DiskImageClockFn)(void);
+typedef uint64_t (*DiskImageClock)(void);
 
 enum {
   // Sector size of disk images and FAT media, in bytes.
@@ -78,7 +78,7 @@ typedef struct DiskImage {
   uint8_t sector[kDiskImageSectorSize];
   int32_t sector_index;
   bool is_sector_dirty;
-  DiskImageClockFn now_us;
+  DiskImageClock now_us;
 } DiskImage;
 
 // Open the image at path on a mounted FatFs volume, which must be one of
@@ -86,13 +86,13 @@ typedef struct DiskImage {
 // also kept in image->status, and its byte length in image->size.
 DiskImageStatus DiskImageFatFsOpenSizes(
     DiskImage* image, const char* path, const uint32_t* sizes,
-    uint8_t num_sizes, DiskImageClockFn now_us);
+    uint8_t num_sizes, DiskImageClock now_us);
 
 // Open the image at path on a mounted FatFs volume, which must be exactly size
 // bytes, and return whether it opened. The result is also kept in
 // image->status.
 DiskImageStatus DiskImageFatFsOpen(
-    DiskImage* image, const char* path, uint32_t size, DiskImageClockFn now_us);
+    DiskImage* image, const char* path, uint32_t size, DiskImageClock now_us);
 
 // A few words on why an image did not open, for the status page and reports.
 const char* DiskImageDescribeStatus(DiskImageStatus status);

@@ -67,7 +67,7 @@ static DiskImageStatus Open(
 
 DiskImageStatus DiskImageFatFsOpenSizes(
     DiskImage* image, const char* path, const uint32_t* sizes,
-    uint8_t num_sizes, DiskImageClockFn now_us) {
+    uint8_t num_sizes, DiskImageClock now_us) {
   image->path = path;
   image->now_us = now_us;
   image->uses_fast_seek = false;
@@ -79,8 +79,7 @@ DiskImageStatus DiskImageFatFsOpenSizes(
 }
 
 DiskImageStatus DiskImageFatFsOpen(
-    DiskImage* image, const char* path, uint32_t size,
-    DiskImageClockFn now_us) {
+    DiskImage* image, const char* path, uint32_t size, DiskImageClock now_us) {
   return DiskImageFatFsOpenSizes(image, path, &size, 1, now_us);
 }
 

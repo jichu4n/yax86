@@ -53,8 +53,11 @@ void FormatFreshFat12Disk() {
   bpb[21] = 0xF8;
   // Sectors per FAT = 1 (holds up to 341 FAT12 entries).
   WriteLE16(&bpb[22], 1);
+  // Sectors per track.
   WriteLE16(&bpb[24], 16);
+  // Heads.
   WriteLE16(&bpb[26], 2);
+  // Extended boot signature.
   bpb[38] = 0x29;
   std::memcpy(&bpb[43], "YAX86TEST  ", 11);
   std::memcpy(&bpb[54], "FAT12   ", 8);
@@ -83,22 +86,34 @@ void FormatFreshFat16Disk() {
   bpb[1] = 0x3C;
   bpb[2] = 0x90;
   std::memcpy(&bpb[3], "YAX86TST", 8);
+  // Bytes per sector = 512.
   WriteLE16(&bpb[11], kSectorSize);
+  // Sectors per cluster = 4 (2 KB).
   bpb[13] = kSectorsPerCluster;
+  // Reserved sectors = 1.
   WriteLE16(&bpb[14], 1);
+  // Number of FATs = 2.
   bpb[16] = 2;
+  // Root directory entries = 512 (32 sectors).
   WriteLE16(&bpb[17], 512);
+  // Total 16-bit sectors = kFat16Sectors.
   WriteLE16(&bpb[19], static_cast<uint16_t>(kFat16Sectors));
+  // Media descriptor = fixed disk.
   bpb[21] = 0xF8;
+  // Sectors per FAT = 32 (holds up to 8,192 FAT16 entries).
   WriteLE16(&bpb[22], kSectorsPerFat);
+  // Sectors per track.
   WriteLE16(&bpb[24], 32);
+  // Heads.
   WriteLE16(&bpb[26], 8);
+  // Extended boot signature.
   bpb[38] = 0x29;
   std::memcpy(&bpb[43], "YAX86TEST16", 11);
   std::memcpy(&bpb[54], "FAT16   ", 8);
   bpb[510] = 0x55;
   bpb[511] = 0xAA;
 
+  // Initialize both FAT16 tables with media byte + 16-bit EOC markers.
   for (uint32_t fat = 0; fat < 2; ++fat) {
     uint8_t* f = &g_disk[(1 + fat * kSectorsPerFat) * kSectorSize];
     f[0] = 0xF8;

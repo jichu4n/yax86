@@ -40,7 +40,7 @@ static DiskImageStatus OpenDriveImage(
 void FloppyDrivesOpen(
     FloppyDrives* drives, const char* const paths[kNumFloppyDrives],
     const YFDCDriveType drive_types[kNumFloppyDrives], FloppyBuiltIn built_in,
-    bool is_built_in, DiskImageStatus card_status, DiskImageClockFn now_us,
+    bool is_built_in, DiskImageStatus card_status, DiskImageClock now_us,
     DiskImageStatus opened[kNumFloppyDrives]) {
   drives->built_in = built_in;
   drives->now_us = now_us;
@@ -76,14 +76,6 @@ void FloppyDrivesOpen(
       opened[kFloppyDriveA] = image->status;
     }
   }
-}
-
-void FloppyDrivesClose(FloppyDrives* drives) {
-  for (uint8_t drive = 0; drive < kNumFloppyDrives; ++drive) {
-    DiskImageClose(&drives->images[drive]);
-    drives->formats[drive] = NULL;
-  }
-  drives->is_built_in = false;
 }
 
 void FloppyDrivesAttachDisks(const FloppyDrives* drives, YFDCState* fdc) {

@@ -43,7 +43,7 @@ typedef struct FloppyDrives {
   FloppyBuiltIn built_in;
   // Whether drive A holds built_in.
   bool is_built_in;
-  DiskImageClockFn now_us;
+  DiskImageClock now_us;
 } FloppyDrives;
 
 // Open each drive's image on a mounted FatFs volume: a path from the card's
@@ -57,11 +57,8 @@ typedef struct FloppyDrives {
 void FloppyDrivesOpen(
     FloppyDrives* drives, const char* const paths[kNumFloppyDrives],
     const YFDCDriveType drive_types[kNumFloppyDrives], FloppyBuiltIn built_in,
-    bool is_built_in, DiskImageStatus card_status, DiskImageClockFn now_us,
+    bool is_built_in, DiskImageStatus card_status, DiskImageClock now_us,
     DiskImageStatus opened[kNumFloppyDrives]);
-
-// Close all open floppy images, flushing any pending sector writes.
-void FloppyDrivesClose(FloppyDrives* drives);
 
 // Insert each open floppy disk (and the built-in floppy, if active) into fdc.
 // The caller wires fdc->config.read_image_byte / write_image_byte to

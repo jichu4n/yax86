@@ -9,7 +9,6 @@
 #include "esp_timer.h"
 #include "ff.h"
 #include "freertos/FreeRTOS.h"
-#include "freertos/semphr.h"
 #include "sd_protocol_defs.h"
 #include "sdmmc_cmd.h"
 #include "shared/fs/fs_fatfs.h"
@@ -28,10 +27,6 @@ static const char* const kStateNames[] = {
 
 static sdmmc_card_t g_card;
 static FATFS g_volume;
-// Serializes block I/O on g_card so SdcardRunReadTest() and FatFs never
-// interleave SD commands across tasks.
-static StaticSemaphore_t g_card_mutex_storage;
-static SemaphoreHandle_t g_card_mutex;
 // Written on the startup task, while the emulator's reads it for the report.
 static portMUX_TYPE g_info_lock = portMUX_INITIALIZER_UNLOCKED;
 static SdcardInfo g_info;
@@ -49,7 +44,6 @@ static bool CountRootEntry(const FILINFO* info, void* context) {
 }
 
 SdcardInfo SdcardStart(void) {
-  g_card_mutex = xSemaphoreCreateMutexStatic(&g_card_mutex_storage);
   if (sdspi_host_init() != ESP_OK) {
     g_info.state = kSdcardError;
     return g_info;
@@ -105,20 +99,14 @@ bool SdcardReadBlocks(uint32_t sector, uint8_t* buffer, uint32_t count) {
   if (g_info.state != kSdcardReady) {
     return false;
   }
-  xSemaphoreTake(g_card_mutex, portMAX_DELAY);
-  const esp_err_t error = sdmmc_read_sectors(&g_card, buffer, sector, count);
-  xSemaphoreGive(g_card_mutex);
-  return error == ESP_OK;
+  return sdmmc_read_sectors(&g_card, buffer, sector, count) == ESP_OK;
 }
 
 bool SdcardWriteBlocks(uint32_t sector, const uint8_t* buffer, uint32_t count) {
   if (g_info.state != kSdcardReady) {
     return false;
   }
-  xSemaphoreTake(g_card_mutex, portMAX_DELAY);
-  const esp_err_t error = sdmmc_write_sectors(&g_card, buffer, sector, count);
-  xSemaphoreGive(g_card_mutex);
-  return error == ESP_OK;
+  return sdmmc_write_sectors(&g_card, buffer, sector, count) == ESP_OK;
 }
 
 void SdcardRunReadTest(void) {
@@ -129,11 +117,8 @@ void SdcardRunReadTest(void) {
   const int64_t start_us = esp_timer_get_time();
   for (uint32_t sector = 0; sector < kSdcardTestBytes / kSectorSize;
        sector += kTestChunkSectors) {
-    xSemaphoreTake(g_card_mutex, portMAX_DELAY);
-    const esp_err_t error =
-        sdmmc_read_sectors(&g_card, g_buffer, sector, kTestChunkSectors);
-    xSemaphoreGive(g_card_mutex);
-    if (error != ESP_OK) {
+    if (sdmmc_read_sectors(&g_card, g_buffer, sector, kTestChunkSectors) !=
+        ESP_OK) {
       taskENTER_CRITICAL(&g_info_lock);
       g_info.state = kSdcardError;
       taskEXIT_CRITICAL(&g_info_lock);

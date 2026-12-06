@@ -123,4 +123,91 @@ TEST(VMConfigTest, NameAndLabelHelpers) {
   EXPECT_STREQ(VMConfigSpeedName(kVMSpeedMax), "max");
 }
 
+TEST(VMConfigTest, FormatSaveAndDriveSettingRoundTripThroughParser) {
+  VMEntry entry = {};
+  ASSERT_TRUE(VMEntryMake("work", &entry));
+
+  const char* drives[kNumVMDrives] = {
+      "yax86/images/dos/disk01.img",
+      "",
+      "yax86/vm/WORK/hd1.img",
+      "shared/tools.img",
+  };
+  const YFDCDriveType floppy_types[kNumVMFloppyDrives] = {
+      Y_FDC_DRIVE_TYPE_720KB,
+      Y_FDC_DRIVE_TYPE_1440KB,
+  };
+  const VMMachine machine = {
+      .video_adapter = Y_VIDEO_ADAPTER_MDA,
+      .memory_kb = 512,
+      .speed = kVMSpeedMax,
+  };
+
+  VMConfigSaveData save_data = {};
+  char problem[kVMProblemLength + 1] = {};
+  ASSERT_TRUE(VMConfigFormatSave(
+      &entry, drives, floppy_types, &machine, &save_data, problem))
+      << problem;
+
+  char text[kConfigFileMaxBytes + 1] = {};
+  uint16_t length = 0;
+  ASSERT_TRUE(ConfigFileFormatUpdate(
+      "", save_data.settings, kVMConfigNumSaveSettings, text, sizeof(text),
+      &length, problem))
+      << problem;
+
+  // Keep a copy of the formatted text before in-place parsing.
+  char saved_text[kConfigFileMaxBytes + 1] = {};
+  std::memcpy(saved_text, text, length + 1);
+
+  VMConfig parsed = {};
+  ASSERT_TRUE(VMConfigParse(&entry, text, &parsed, nullptr, nullptr, problem))
+      << problem;
+  EXPECT_STREQ(parsed.drives[kVMDriveFD1], "yax86/images/dos/disk01.img");
+  EXPECT_STREQ(parsed.drives[kVMDriveFD2], "");
+  EXPECT_STREQ(parsed.drives[kVMDriveHD1], "yax86/vm/WORK/hd1.img");
+  EXPECT_STREQ(parsed.drives[kVMDriveHD2], "shared/tools.img");
+  EXPECT_TRUE(parsed.is_present[kVMDriveFD2]);
+  EXPECT_EQ(parsed.floppy_types[0], Y_FDC_DRIVE_TYPE_720KB);
+  EXPECT_EQ(parsed.floppy_types[1], Y_FDC_DRIVE_TYPE_1440KB);
+  EXPECT_EQ(parsed.video_adapter, Y_VIDEO_ADAPTER_MDA);
+  EXPECT_EQ(parsed.memory_kb, 512u);
+  EXPECT_EQ(parsed.speed, kVMSpeedMax);
+
+  // Update FD2 via VMConfigFormatDriveSetting and confirm round-trip.
+  char drive_value[kFSMaxPath + 2] = {};
+  ConfigFileSetting drive_setting = {};
+  ASSERT_TRUE(VMConfigFormatDriveSetting(
+      &parsed, kVMDriveFD2, "yax86/images/dos/disk02.img", drive_value,
+      &drive_setting, problem))
+      << problem;
+  ASSERT_TRUE(ConfigFileFormatUpdate(
+      saved_text, &drive_setting, 1, text, sizeof(text), &length, problem))
+      << problem;
+
+  VMConfig updated = {};
+  ASSERT_TRUE(VMConfigParse(&entry, text, &updated, nullptr, nullptr, problem))
+      << problem;
+  EXPECT_STREQ(updated.drives[kVMDriveFD2], "yax86/images/dos/disk02.img");
+  EXPECT_EQ(updated.memory_kb, 512u);
+  EXPECT_EQ(updated.speed, kVMSpeedMax);
+
+  // Omitting FD2 (NULL) removes both fd2 and fd2_type.
+  const char* single_floppy_drives[kNumVMDrives] = {
+      "yax86/images/dos/disk01.img", nullptr, nullptr, nullptr};
+  ASSERT_TRUE(VMConfigFormatSave(
+      &entry, single_floppy_drives, floppy_types, &machine, &save_data,
+      problem))
+      << problem;
+  ASSERT_TRUE(ConfigFileFormatUpdate(
+      saved_text, save_data.settings, kVMConfigNumSaveSettings, text,
+      sizeof(text), &length, problem))
+      << problem;
+  VMConfig stripped = {};
+  ASSERT_TRUE(VMConfigParse(&entry, text, &stripped, nullptr, nullptr, problem))
+      << problem;
+  EXPECT_FALSE(stripped.is_present[kVMDriveFD2]);
+  EXPECT_EQ(stripped.floppy_types[1], Y_FDC_DRIVE_TYPE_360KB);
+}
+
 }  // namespace

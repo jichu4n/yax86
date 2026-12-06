@@ -10,7 +10,7 @@ enum {
 
 void HardDiskDrivesOpen(
     HardDiskDrives* drives, const char* const paths[kNumHardDisks],
-    DiskImageStatus card_status, DiskImageClockFn now_us) {
+    DiskImageStatus card_status, DiskImageClock now_us) {
   for (uint8_t drive = 0; drive < kNumHardDisks; ++drive) {
     DiskImage* image = &drives->images[drive];
     image->path = NULL;
@@ -26,12 +26,6 @@ void HardDiskDrivesOpen(
     }
     DiskImageFatFsOpen(
         image, drives->paths[drive], Y_HDC_GEOMETRY_10MB_IMAGE_SIZE, now_us);
-  }
-}
-
-void HardDiskDrivesClose(HardDiskDrives* drives) {
-  for (uint8_t drive = 0; drive < kNumHardDisks; ++drive) {
-    DiskImageClose(&drives->images[drive]);
   }
 }
 

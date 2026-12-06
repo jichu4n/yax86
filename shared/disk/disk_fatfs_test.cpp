@@ -176,7 +176,8 @@ TEST_F(DiskFatFsTest, FloppyDrivesOpenBuiltInAndSdImages) {
   // Writes to built-in are dropped.
   FloppyDrivesWriteByte(&drives, kFloppyDriveA, 0, 0x00);
   EXPECT_EQ(FloppyDrivesReadByte(&drives, kFloppyDriveA, 0), 0xEB);
-  FloppyDrivesClose(&drives);
+  DiskImageClose(&drives.images[kFloppyDriveA]);
+  DiskImageClose(&drives.images[kFloppyDriveB]);
 
   // SD-backed 360KB and 1.44MB images plus drive compatibility check.
   CreateSizedFile("fd360.img", Y_FDC_FORMAT_360KB_IMAGE_SIZE, 0x36);
@@ -209,7 +210,8 @@ TEST_F(DiskFatFsTest, FloppyDrivesOpenBuiltInAndSdImages) {
       FloppyDrivesInsertImage(
           &drives, &fdc, kFloppyDriveA, "fd360.img", kDiskImageOpen),
       kDiskImageOpen);
-  FloppyDrivesClose(&drives);
+  FloppyDrivesEject(&drives, &fdc, kFloppyDriveA);
+  FloppyDrivesEject(&drives, &fdc, kFloppyDriveB);
 }
 
 TEST_F(DiskFatFsTest, HardDiskDrivesOpenAndReadWrite) {
@@ -226,13 +228,24 @@ TEST_F(DiskFatFsTest, HardDiskDrivesOpenAndReadWrite) {
 
   HardDiskDrivesWriteByte(&drives, kHardDisk1, 511, 0x99);
   EXPECT_EQ(HardDiskDrivesReadByte(&drives, kHardDisk1, 511), 0x99);
+  EXPECT_EQ(
+      HardDiskDrivesGetImage(&drives, kHardDisk1)->stats.num_sector_writes, 1u);
 
   YHDCState hdc = {};
   YHDCInit(&hdc);
   HardDiskDrivesAttachDrives(&drives, &hdc);
   EXPECT_TRUE(hdc.drives[0].is_present);
   EXPECT_FALSE(hdc.drives[1].is_present);
-  HardDiskDrivesClose(&drives);
+  DiskImageClose(&drives.images[kHardDisk1]);
+
+  // Reopen in a fresh instance to confirm the sector write reached the volume.
+  HardDiskDrives reopened = {};
+  HardDiskDrivesOpen(&reopened, paths, kDiskImageOpen, nullptr);
+  ASSERT_EQ(
+      HardDiskDrivesGetImage(&reopened, kHardDisk1)->status, kDiskImageOpen);
+  EXPECT_EQ(HardDiskDrivesReadByte(&reopened, kHardDisk1, 0), 0xCC);
+  EXPECT_EQ(HardDiskDrivesReadByte(&reopened, kHardDisk1, 511), 0x99);
+  DiskImageClose(&reopened.images[kHardDisk1]);
 }
 
 }  // namespace
