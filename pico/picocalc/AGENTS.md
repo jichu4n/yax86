@@ -526,9 +526,9 @@ PICO_SDK_PATH=/usr/share/pico-sdk ./pico/picocalc/build.sh pico2
   nothing to core 0's. Calls go one way, from the loop to the screen and
   from the screen down.
 - **A screen draws into the box the loop hands it, and the loop sends it**:
-  the loop takes a box from `DisplayBeginBox()`, `ScreenStackDraw(&g_screen_stack, box)` says
-  whether the screen drew into it, and the loop then sends it to core 1
-  with `DisplayEndBox()`. A screen draws only when its dirty flag, the
+  the loop takes a box from `DisplayBeginBox()`,
+  `ScreenStackDraw(&g_screen_stack, box)` says whether the screen drew into it,
+  and the loop then sends it to core 1 with `DisplayEndBox()`. A screen draws only when its dirty flag, the
   `bool` its `Screen.is_dirty` points at, is set. The router sets it when the
   screen opens and when it shows again, and clears it once `on_draw` has
   drawn, so `on_draw` only draws, and an `on_resume` with nothing to do is
@@ -1048,7 +1048,6 @@ PICO_SDK_PATH=/usr/share/pico-sdk ./pico/picocalc/build.sh pico2
   disks the same way, then the time all the drives have spent on the card
   (`HD1: 812r 34w  card 0.412s`). Words in place of `r` and `w`, or the
   drives on one line, run past the box's right edge with two drives busy.
-  Filling them in costs nothing that matters while the VM is paused.
 - **A list box is a box that lists items, one of them selected**: most
   screens, and the menu's pages. `shared/ui/list_box.c` has what they share:
   moving the selection, scrolling a long list, and drawing the items. A

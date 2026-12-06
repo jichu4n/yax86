@@ -52,16 +52,21 @@ static ScreenResult OnKey(UIKeyEvent event) {
         case kMainSpeed:
           g_speed_choice = *g_config->speed;
           g_is_choosing_speed = true;
-          return VMSpeedScreenOpen(
-              &g_speed_choice, false, kEmulatorMenuSubmenuHint, "speed");
+          return VMSpeedScreenOpen(&(VMSpeedScreenConfig){
+              .chosen = &g_speed_choice,
+              .hint = kEmulatorMenuSubmenuHint,
+          });
         case kMainStatus:
           return StatusScreenOpen(g_config->status);
         case kMainCtrlAltDel:
           *g_config->exit = kEmulatorMenuExitCtrlAltDel;
           return ScreenClose();
         case kMainReset:
-          return QuestionScreenOpen(
-              &kResetQuestion, kEmulatorMenuSubmenuHint, &g_is_reset_confirmed);
+          return QuestionScreenOpen(&(QuestionScreenConfig){
+              .question = &kResetQuestion,
+              .hint = kEmulatorMenuSubmenuHint,
+              .is_confirmed = &g_is_reset_confirmed,
+          });
         default:
           return ScreenStays();
       }

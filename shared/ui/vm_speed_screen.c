@@ -20,18 +20,14 @@ static ListBox g_list_box;
 static VMSpeed* g_chosen;
 static bool g_is_list_sized;
 static const char* g_hint;
-static const char* g_page_name;
 
-ScreenResult VMSpeedScreenOpen(
-    VMSpeed* chosen, bool is_list_sized, const char* hint,
-    const char* page_name) {
-  g_chosen = chosen;
-  g_is_list_sized = is_list_sized;
-  g_hint = hint != NULL ? hint : kListBoxHint;
-  g_page_name = page_name != NULL ? page_name : "vm_speed";
+ScreenResult VMSpeedScreenOpen(const VMSpeedScreenConfig* config) {
+  g_chosen = config->chosen;
+  g_is_list_sized = config->is_list_sized;
+  g_hint = config->hint != NULL ? config->hint : kListBoxHint;
   g_list_box.selected = 0;
   for (uint8_t i = 0; i < kNumVMSpeeds; ++i) {
-    if (kSpeeds[i] == *chosen) {
+    if (kSpeeds[i] == *g_chosen) {
       g_list_box.selected = i;
       break;
     }
@@ -63,7 +59,7 @@ static void OnDraw(Box* box) {
 
 static const char* Hint(void) { return g_hint; }
 
-static const char* PageName(void) { return g_page_name; }
+static const char* PageName(void) { return "vm_speed"; }
 
 const Screen kVMSpeedScreen = {
     .on_key = OnKey,

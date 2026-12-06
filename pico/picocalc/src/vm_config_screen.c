@@ -239,7 +239,10 @@ static ScreenResult OnSelect(void) {
     return VMVideoAdapterScreenOpen(&g_machine.video_adapter);
   }
   if (item == kFormSpeed) {
-    return VMSpeedScreenOpen(&g_machine.speed, true, NULL, NULL);
+    return VMSpeedScreenOpen(&(VMSpeedScreenConfig){
+        .chosen = &g_machine.speed,
+        .is_list_sized = true,
+    });
   }
   const uint8_t drive = (uint8_t)(item - kFormDriveA);
   return VMDriveConfigScreenOpen(drive, &g_drives[drive]);

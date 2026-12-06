@@ -383,7 +383,12 @@ static void OpenMenu(void) {
       .status = &g_status_config,
       .exit = &g_menu_exit,
   };
-  ScreenStackShow(&g_screen_stack, EmulatorMenuScreenOpen(&g_menu_config));
+  if (!ScreenStackShow(
+          &g_screen_stack, EmulatorMenuScreenOpen(&g_menu_config))) {
+    RUNTIME_ERROR("menu_open_failed");
+    PacerResume(&g_pacer, &g_platform, NowUs());
+    return;
+  }
   g_next_paused_status_us = 0;
   RUNTIME_INFO("menu_opened");
 }
@@ -447,9 +452,10 @@ static void TakeKey(KeyboardEvent event) {
   }
   if (is_hotkey) {
     ScreenStackHide(&g_screen_stack);
-  } else {
-    ScreenStackHandleKey(
-        &g_screen_stack, KeymapToUIKey(event, g_is_dollar_held));
+  } else if (!ScreenStackHandleKey(
+                 &g_screen_stack, KeymapToUIKey(event, g_is_dollar_held))) {
+    RUNTIME_ERROR("menu_stack_overflow");
+    ScreenStackHide(&g_screen_stack);
   }
   if (!ScreenStackIsOpen(&g_screen_stack)) {
     CloseMenu();
@@ -779,7 +785,10 @@ static bool IsBoxResized(const DisplayBox* box) {
 }
 
 static Y_NOINLINE void TickMenu(void) {
-  ScreenStackTick(&g_screen_stack);
+  if (!ScreenStackTick(&g_screen_stack)) {
+    RUNTIME_ERROR("menu_stack_overflow");
+    ScreenStackHide(&g_screen_stack);
+  }
   if (!ScreenStackIsOpen(&g_screen_stack)) {
     CloseMenu();
   }

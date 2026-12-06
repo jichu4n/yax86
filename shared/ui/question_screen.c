@@ -20,11 +20,10 @@ static bool* g_is_confirmed;
 // The list box: the item selected, and whether it is out of date.
 static ListBox g_list_box;
 
-ScreenResult QuestionScreenOpen(
-    const Question* question, const char* hint, bool* is_confirmed) {
-  g_question = question;
-  g_hint = hint != NULL ? hint : kListBoxHint;
-  g_is_confirmed = is_confirmed;
+ScreenResult QuestionScreenOpen(const QuestionScreenConfig* config) {
+  g_question = config->question;
+  g_hint = config->hint != NULL ? config->hint : kListBoxHint;
+  g_is_confirmed = config->is_confirmed;
   *g_is_confirmed = false;
   g_list_box.selected = kQuestionCancel;
   return ScreenOpen(&kQuestionScreen);

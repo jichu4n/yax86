@@ -115,14 +115,22 @@ static ScreenResult OnSelect(void) {
     case kMainSpeed:
       g_speed_choice = EmulatorSessionSpeed(g_session);
       g_is_choosing_speed = true;
-      return VMSpeedScreenOpen(&g_speed_choice, true, NULL, NULL);
+      return VMSpeedScreenOpen(&(VMSpeedScreenConfig){
+          .chosen = &g_speed_choice,
+          .is_list_sized = true,
+      });
     case kMainStatus:
       return StatusScreenOpen(g_status_config);
     case kMainReset:
-      return QuestionScreenOpen(&kResetQuestion, NULL, &g_is_reset_confirmed);
+      return QuestionScreenOpen(&(QuestionScreenConfig){
+          .question = &kResetQuestion,
+          .is_confirmed = &g_is_reset_confirmed,
+      });
     case kMainPowerOff:
-      return QuestionScreenOpen(
-          &kPowerOffQuestion, NULL, &g_is_power_off_confirmed);
+      return QuestionScreenOpen(&(QuestionScreenConfig){
+          .question = &kPowerOffQuestion,
+          .is_confirmed = &g_is_power_off_confirmed,
+      });
     case kNumMainItems:
       break;
   }

@@ -259,8 +259,12 @@ TEST(UIQuestionScreenTest, DefaultsToCancelAndConfirmsOnAction) {
   };
   bool is_confirmed = true;
   ScreenStack stack = {};
-  ASSERT_TRUE(ScreenStackShow(
-      &stack, QuestionScreenOpen(&q, "CustomHint", &is_confirmed)));
+  const QuestionScreenConfig custom_config = {
+      .question = &q,
+      .hint = "CustomHint",
+      .is_confirmed = &is_confirmed,
+  };
+  ASSERT_TRUE(ScreenStackShow(&stack, QuestionScreenOpen(&custom_config)));
   EXPECT_FALSE(is_confirmed);
   EXPECT_STREQ(ScreenStackPageName(&stack), "reset");
   EXPECT_STREQ(ScreenStackHint(&stack), "CustomHint");
@@ -277,8 +281,12 @@ TEST(UIQuestionScreenTest, DefaultsToCancelAndConfirmsOnAction) {
   EXPECT_FALSE(is_confirmed);
 
   // Move down to Reset and select -> is_confirmed == true.
-  ASSERT_TRUE(
-      ScreenStackShow(&stack, QuestionScreenOpen(&q, nullptr, &is_confirmed)));
+  const QuestionScreenConfig default_config = {
+      .question = &q,
+      .hint = nullptr,
+      .is_confirmed = &is_confirmed,
+  };
+  ASSERT_TRUE(ScreenStackShow(&stack, QuestionScreenOpen(&default_config)));
   EXPECT_STREQ(ScreenStackHint(&stack), kListBoxHint);
   Box box = {};
   EXPECT_TRUE(ScreenStackDraw(&stack, &box));
@@ -296,9 +304,13 @@ TEST(UIQuestionScreenTest, DefaultsToCancelAndConfirmsOnAction) {
 TEST(UIVMSpeedScreenTest, SelectsInitialSpeedAndWritesChoice) {
   VMSpeed speed = kVMSpeedMax;
   ScreenStack stack = {};
-  ASSERT_TRUE(ScreenStackShow(
-      &stack, VMSpeedScreenOpen(&speed, false, nullptr, "speed")));
-  EXPECT_STREQ(ScreenStackPageName(&stack), "speed");
+  const VMSpeedScreenConfig config = {
+      .chosen = &speed,
+      .is_list_sized = false,
+      .hint = nullptr,
+  };
+  ASSERT_TRUE(ScreenStackShow(&stack, VMSpeedScreenOpen(&config)));
+  EXPECT_STREQ(ScreenStackPageName(&stack), "vm_speed");
   Box box = {};
   EXPECT_TRUE(ScreenStackDraw(&stack, &box));
   EXPECT_NE(

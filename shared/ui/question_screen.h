@@ -28,12 +28,20 @@ typedef struct Question {
   const char* page_name;
 } Question;
 
-// Ask question. *is_confirmed is set to false, and to true if the action is
-// selected, before the screen goes back. hint is the status-row key legend, or
-// NULL for kListBoxHint. question, its strings, hint and is_confirmed must
-// outlive the screen.
-ScreenResult QuestionScreenOpen(
-    const Question* question, const char* hint, bool* is_confirmed);
+typedef struct QuestionScreenConfig {
+  // The question to ask. Must outlive the screen, along with its strings.
+  const Question* question;
+  // Status-row key legend, or NULL for kListBoxHint. Must outlive the screen
+  // if non-NULL.
+  const char* hint;
+  // Cleared on open, and set to true if the action is selected before going
+  // back. Must outlive the screen.
+  bool* is_confirmed;
+} QuestionScreenConfig;
+
+// Ask config->question (config itself may live on the stack; its pointed-to
+// objects must outlive the screen).
+ScreenResult QuestionScreenOpen(const QuestionScreenConfig* config);
 
 #ifdef __cplusplus
 }
