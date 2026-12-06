@@ -33,7 +33,7 @@ ScreenResult StatusScreenOpen(
   return ScreenOpen(&kStatusScreen);
 }
 
-static ScreenResult OnKey(SouthbridgeKeyEvent event) {
+static ScreenResult OnKey(UIKeyEvent event) {
   switch (ListBoxHandleKeyEvent(&g_list_box, event, 0)) {
     case kListBoxActionSelect:
     case kListBoxActionBack:

@@ -201,19 +201,19 @@ static __noinline ScreenResult Save(void) {
 
 // A key while the name is selected: a character a name can have to add, and
 // Backspace to take the last off. Returns whether the key was the name's.
-static bool TypeName(uint8_t key) {
-  if (key == kKeyCodeBackspace) {
+static bool TypeName(UIKeyEvent event) {
+  if (event.key == kUIKeyBackspace) {
     if (g_name_length > 0) {
       g_name[--g_name_length] = '\0';
       g_list_box.is_dirty = true;
     }
     return true;
   }
-  if (key >= 0x80 || !FSIsFolderNameCharacter((char)key)) {
+  if (event.key != kUIKeyChar || !FSIsFolderNameCharacter(event.character)) {
     return false;
   }
   if (g_name_length < kFSMaxFolderName) {
-    g_name[g_name_length++] = (char)toupper(key);
+    g_name[g_name_length++] = (char)toupper((unsigned char)event.character);
     g_name[g_name_length] = '\0';
     g_list_box.is_dirty = true;
   }
@@ -245,18 +245,18 @@ static ScreenResult OnSelect(void) {
   return VMDriveConfigScreenOpen(drive, &g_drives[drive]);
 }
 
-static ScreenResult OnKey(SouthbridgeKeyEvent event) {
+static ScreenResult OnKey(UIKeyEvent event) {
   if (!ListBoxIsKeyPress(event)) {
     return ScreenStays();
   }
   // Backspace erases the name rather than leaving the form, wherever it is:
   // Esc leaves it.
-  if ((SelectedItem() == kFormName && TypeName(event.key)) ||
-      event.key == kKeyCodeBackspace) {
+  if ((SelectedItem() == kFormName && TypeName(event)) ||
+      event.key == kUIKeyBackspace) {
     return ScreenStays();
   }
   const uint8_t num_items = (uint8_t)(kNumFormItems - FirstItem());
-  switch (ListBoxHandleKeyCode(&g_list_box, event.key, num_items)) {
+  switch (ListBoxHandleKey(&g_list_box, event.key, num_items)) {
     case kListBoxActionSelect:
       return OnSelect();
     case kListBoxActionBack:

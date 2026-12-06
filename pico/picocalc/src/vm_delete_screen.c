@@ -51,7 +51,7 @@ static __noinline ScreenResult Delete(void) {
   return ScreenBack();
 }
 
-static ScreenResult OnKey(SouthbridgeKeyEvent event) {
+static ScreenResult OnKey(UIKeyEvent event) {
   switch (ListBoxHandleKeyEvent(&g_list_box, event, kNumDeleteItems)) {
     case kListBoxActionSelect:
       if (g_list_box.selected == kDeleteConfirm) {

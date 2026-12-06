@@ -82,7 +82,7 @@ static ScreenResult Disconnect(void) {
   return StopSharing();
 }
 
-static ScreenResult OnKey(SouthbridgeKeyEvent event) {
+static ScreenResult OnKey(UIKeyEvent event) {
   switch (ListBoxHandleKeyEvent(&g_list_box, event, 1)) {
     case kListBoxActionSelect:
     case kListBoxActionBack:

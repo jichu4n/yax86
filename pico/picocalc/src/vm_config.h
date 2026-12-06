@@ -17,9 +17,6 @@ extern const char* const kVMDriveNames[kNumVMDrives];
 // 720KB, 1.2MB, 1.44MB).
 const char* VMConfigFloppyDriveTypeLabel(YFDCDriveType type);
 
-// The speed mode's label in the menu and on the status page (4.77MHz, Max).
-const char* VMConfigSpeedLabel(VMSpeed speed);
-
 // Read a VM's file, mounting the card first. Keys this firmware does not know
 // are logged and skipped. Returns false, with the problem described in
 // problem, if the file could not be read or has a line or value that is not

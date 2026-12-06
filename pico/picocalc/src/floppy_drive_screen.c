@@ -8,8 +8,8 @@
 #include "browser_screen.h"
 #include "disk_image.h"
 #include "display.h"
-#include "shared/fs/fs_fatfs.h"
 #include "list_box.h"
+#include "shared/fs/fs_fatfs.h"
 #include "vm_config.h"
 
 typedef enum DriveItem {
@@ -86,7 +86,7 @@ static ScreenResult OnSelect(void) {
   return ScreenStays();
 }
 
-static ScreenResult OnKey(SouthbridgeKeyEvent event) {
+static ScreenResult OnKey(UIKeyEvent event) {
   switch (ListBoxHandleKeyEvent(&g_list_box, event, NumItems())) {
     case kListBoxActionSelect:
       return OnSelect();

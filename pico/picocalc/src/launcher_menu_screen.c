@@ -143,22 +143,22 @@ static ScreenResult OnSelect(void) {
 
 // Any key stops the countdown. Up and Down move the selection, and Enter or
 // Space acts on it.
-static ScreenResult OnKey(SouthbridgeKeyEvent event) {
+static ScreenResult OnKey(UIKeyEvent event) {
   g_is_counting = false;
   SetCountdown(0);
   // Esc and Backspace do nothing: the menu is the first screen, with nothing
   // under it to go back to.
-  if (event.key == kKeyCodeEsc || event.key == kKeyCodeBackspace) {
+  if (event.key == kUIKeyEsc || event.key == kUIKeyBackspace) {
     return ScreenStays();
   }
-  if (event.state != kSouthbridgeKeyReleased && StatusBarClearProblem()) {
+  if (event.is_pressed && StatusBarClearProblem()) {
     g_list_box.is_dirty = true;
   }
   // A key held down repeats, which moves through the items as a press does.
-  if (event.state == kSouthbridgeKeyReleased) {
+  if (!event.is_pressed) {
     return ScreenStays();
   }
-  switch (ListBoxHandleKeyCode(&g_list_box, event.key, NumItems())) {
+  switch (ListBoxHandleKey(&g_list_box, event.key, NumItems())) {
     case kListBoxActionMoved:
       ScrollToSelected();
       return ScreenStays();

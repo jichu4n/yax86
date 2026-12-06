@@ -30,7 +30,7 @@ ScreenResult USBStorageDisconnectScreenOpen(bool* is_confirmed) {
   return ScreenOpen(&kUSBStorageDisconnectScreen);
 }
 
-static ScreenResult OnKey(SouthbridgeKeyEvent event) {
+static ScreenResult OnKey(UIKeyEvent event) {
   switch (ListBoxHandleKeyEvent(&g_list_box, event, kNumStopItems)) {
     case kListBoxActionSelect:
       if (g_list_box.selected == kStopConfirm) {

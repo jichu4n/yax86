@@ -11,7 +11,7 @@ static Font4x10 g_font = kFont4x10Default;
 void TextSetFont(Font4x10 font) { g_font = font; }
 
 void TextDrawCells(
-    uint8_t column, uint8_t row, const char* chars, const uint8_t* attrs,
+    uint8_t column, uint8_t row, const uint8_t* chars, const uint8_t* attrs,
     uint8_t length, const uint16_t palette[16]) {
   if (column >= kTextColumns || row >= kTextRows) {
     return;
@@ -31,7 +31,7 @@ void TextDrawCells(
   for (uint8_t y = 0; y < kFont4x10Height; ++y) {
     uint16_t* pixel = g_text_line;
     for (uint8_t i = 0; i < length; ++i) {
-      const uint8_t bits = (*font)[(uint8_t)chars[i]][y];
+      const uint8_t bits = (*font)[chars[i]][y];
       const uint16_t foreground = palette[attrs[i] & 0x0F];
       const uint16_t background = palette[attrs[i] >> 4];
       for (uint8_t x = 0; x < kFont4x10Width; ++x) {

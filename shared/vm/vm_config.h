@@ -132,8 +132,10 @@ const char* VMConfigFloppyDriveTypeName(YFDCDriveType type);
 const char* VMConfigVideoAdapterName(YVideoAdapter adapter);
 const char* VMConfigVideoAdapterLabel(YVideoAdapter adapter);
 
-// The speed mode's name in vm.cfg and the report (1x, max).
+// The speed mode's name in vm.cfg and the report (1x, max), and its label in
+// menus and status pages (4.77MHz, Max).
 const char* VMConfigSpeedName(VMSpeed speed);
+const char* VMConfigSpeedLabel(VMSpeed speed);
 
 // The entry of the VM named name, whether or not it is on the card. Returns
 // false if the name is too long for one.

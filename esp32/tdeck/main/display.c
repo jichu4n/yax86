@@ -34,6 +34,8 @@ EXT_RAM_BSS_ATTR static uint8_t g_frame_vram[Y_VIDEO_CGA_VRAM_SIZE];
 static volatile bool g_is_frame_busy;
 static DisplayTextRow g_status;
 static volatile bool g_is_status_busy;
+static DisplayBox g_box;
+static volatile bool g_is_box_busy;
 // The panel's power, as asked for and as it is: the display task brings the
 // one in line with the other.
 static volatile bool g_should_be_on = true;
@@ -173,6 +175,50 @@ static void DrawStatus(void) {
   MarkDirty(kStatusTop, kLcdHeight);
 }
 
+static void DrawBox(void) {
+  const Font4x9Table* font = __atomic_load_n(&g_font, __ATOMIC_ACQUIRE);
+  const uint8_t rows =
+      g_box.rows <= kDisplayBoxMaxRows ? g_box.rows : kDisplayBoxMaxRows;
+  const uint8_t columns =
+      g_box.columns <= kDisplayColumns ? g_box.columns : kDisplayColumns;
+  const uint16_t first_y = (uint16_t)(g_box.row * kFont4x9Height);
+  uint16_t end_y = first_y;
+  for (uint8_t row = 0; row < rows; ++row) {
+    const uint16_t base_y = (uint16_t)((g_box.row + row) * kFont4x9Height);
+    if (base_y >= kStatusSeparatorY) {
+      break;
+    }
+    const DisplayTextRow* text = &g_box.text[row];
+    for (uint8_t col = 0; col < columns; ++col) {
+      const uint16_t base_x = (uint16_t)((g_box.column + col) * kFont4x9Width);
+      if (base_x + kFont4x9Width > kLcdWidth) {
+        break;
+      }
+      const uint8_t attr = text->attrs[col];
+      const uint16_t fg = g_palette[attr & 0x0F];
+      const uint16_t bg = g_palette[attr >> 4];
+      const uint8_t* glyph = (*font)[text->chars[col]];
+      for (uint8_t y = 0; y < kFont4x9Height && base_y + y < kStatusSeparatorY;
+           ++y) {
+        uint16_t* pixel = &g_frame_buffer[base_y + y][base_x];
+        for (uint8_t x = 0; x < kFont4x9Width; ++x) {
+          pixel[x] = (glyph[y] & (0x8 >> x)) ? fg : bg;
+        }
+      }
+    }
+    const uint16_t row_end_y = (uint16_t)(base_y + kFont4x9Height);
+    end_y = row_end_y < kStatusSeparatorY ? row_end_y : kStatusSeparatorY;
+  }
+  if (end_y > first_y) {
+    MarkDirty(first_y, end_y);
+    // Track any rows painted past a shorter graphics frame so ClearBelowFrame()
+    // erases them once the menu closes.
+    if (end_y > g_frame_height) {
+      g_frame_height = end_y;
+    }
+  }
+}
+
 static DebugScreenshotEncoder g_screenshot_encoder;
 
 static void SendScreenshot(uint32_t id) {
@@ -209,10 +255,14 @@ static void DisplayTask(void* argument) {
     // flag set meanwhile is left for the next pass, which its notification
     // brings.
     const bool has_frame = __atomic_load_n(&g_is_frame_busy, __ATOMIC_ACQUIRE);
+    const bool has_box = __atomic_load_n(&g_is_box_busy, __ATOMIC_ACQUIRE);
     const bool has_status =
         __atomic_load_n(&g_is_status_busy, __ATOMIC_ACQUIRE);
     if (has_frame) {
       DrawFrame();
+    }
+    if (has_box) {
+      DrawBox();
     }
     if (has_status) {
       DrawStatus();
@@ -222,6 +272,9 @@ static void DisplayTask(void* argument) {
     // rows half drawn.
     if (has_frame) {
       __atomic_store_n(&g_is_frame_busy, false, __ATOMIC_RELEASE);
+    }
+    if (has_box) {
+      __atomic_store_n(&g_is_box_busy, false, __ATOMIC_RELEASE);
     }
     if (has_status) {
       __atomic_store_n(&g_is_status_busy, false, __ATOMIC_RELEASE);
@@ -304,6 +357,12 @@ DisplayTextRow* DisplayBeginStatus(void) {
 }
 
 void DisplayEndStatus(void) { HandOver(&g_is_status_busy); }
+
+DisplayBox* DisplayBeginBox(void) {
+  return __atomic_load_n(&g_is_box_busy, __ATOMIC_ACQUIRE) ? NULL : &g_box;
+}
+
+void DisplayEndBox(void) { HandOver(&g_is_box_busy); }
 
 bool DisplaySendScreenshot(uint32_t id) {
   if (__atomic_load_n(&g_is_screenshot_busy, __ATOMIC_ACQUIRE)) {

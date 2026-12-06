@@ -183,7 +183,7 @@ static ScreenResult OnSelect(void) {
   return ScreenBack();
 }
 
-static ScreenResult OnKey(SouthbridgeKeyEvent event) {
+static ScreenResult OnKey(UIKeyEvent event) {
   switch (
       ListBoxHandleKeyEvent(&g_list_box, event, ChoiceRow(kNumDriveItems))) {
     case kListBoxActionSelect:

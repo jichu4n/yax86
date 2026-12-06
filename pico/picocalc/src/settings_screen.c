@@ -38,7 +38,7 @@ ScreenResult SettingsScreenOpen(Settings* settings) {
   return ScreenOpen(&kSettingsScreen);
 }
 
-static ScreenResult OnKey(SouthbridgeKeyEvent event) {
+static ScreenResult OnKey(UIKeyEvent event) {
   switch (ListBoxHandleKeyEvent(&g_list_box, event, kNumSettingsItems)) {
     case kListBoxActionSelect:
       switch ((SettingsItem)g_list_box.selected) {
