@@ -203,7 +203,8 @@ export IDF_PATH=~/esp/esp-idf-v6.1.1
   open and drawing centered 4x9 text boxes over the guest screen via
   `DisplayBeginBox()`/`DisplayEndBox()` (with the menu's key hint on the status
   row). Navigate with the trackball (or `$` + trackball for Page Up/Down),
-  select with Enter/Space, and go back with trackball click (Esc) or Backspace.
+  select with trackball click, Enter or Space, and go back or close with
+  Backspace (or `$` + trackball click for Esc).
   Pages: `Speed` (4.77MHz / Max), live `Status` (refreshing every second),
   `Send Ctrl+Alt+Del` (for the ghosting matrix), and `Reset` confirmation
   (flushes open disk images before rebooting). Startup launcher and floppy

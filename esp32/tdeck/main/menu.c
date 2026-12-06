@@ -27,6 +27,8 @@ typedef enum ConfirmItem {
 } ConfirmItem;
 
 static const MenuConfig* g_config;
+static const char kSubmenuHint[] =
+    "\x18\x19=Move  Click/Enter=Select  Bksp=Back";
 
 // ============================================================================
 // Speed chooser screen
@@ -77,7 +79,7 @@ static void SpeedOnDraw(Box* box) {
       box, "Speed", NULL, 0, items, kNumVMSpeeds, g_speed_list.selected, false);
 }
 
-static const char* SpeedHint(void) { return kListBoxHint; }
+static const char* SpeedHint(void) { return kSubmenuHint; }
 static const char* SpeedPageName(void) { return "speed"; }
 
 const Screen kSpeedScreen = {
@@ -145,7 +147,7 @@ static void StatusOnDraw(Box* box) {
   BoxEdgeRow(&box->text[row], box->columns, false, NULL);
 }
 
-static const char* StatusHint(void) { return "Esc=Back"; }
+static const char* StatusHint(void) { return "Click/Bksp=Back"; }
 static const char* StatusPageName(void) { return "status"; }
 
 const Screen kStatusScreen = {
@@ -198,7 +200,7 @@ static void ResetOnDraw(Box* box) {
       g_reset_list.selected, false);
 }
 
-static const char* ResetHint(void) { return kListBoxHint; }
+static const char* ResetHint(void) { return kSubmenuHint; }
 static const char* ResetPageName(void) { return "reset"; }
 
 const Screen kResetScreen = {
@@ -281,7 +283,7 @@ static void MainOnDraw(Box* box) {
 }
 
 static const char* MainHint(void) {
-  return "\x18\x19=Move  Enter=Select  Esc=Close";
+  return "\x18\x19=Move  Click/Enter=Select  Bksp=Close";
 }
 
 static const char* MainPageName(void) { return "main"; }

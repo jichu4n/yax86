@@ -379,7 +379,7 @@ static UIKeyEvent TranslateMenuKey(KeyboardEvent event) {
       ui.key = kUIKeyRight;
       break;
     case kKeyTrackballClick:
-      ui.key = kUIKeyEsc;
+      ui.key = g_is_dollar_held ? kUIKeyEsc : kUIKeyEnter;
       break;
     case kKeyEnter:
       ui.key = kUIKeyEnter;
@@ -469,6 +469,11 @@ static void TakeKey(KeyboardEvent event) {
       OpenMenu();
     }
     return;
+  }
+  if (event.is_pressed) {
+    g_swallowed_releases |= bit;
+  } else {
+    g_swallowed_releases &= ~bit;
   }
   if (is_hotkey) {
     ScreenStackHide(&g_screen_stack);
