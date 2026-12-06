@@ -7,6 +7,7 @@
 #include "core/platform.h"
 #include "core/video.h"
 #include "display.h"
+#include "emulator_menu_screen.h"
 #include "esp_attr.h"
 #include "esp_heap_caps.h"
 #include "esp_idf_version.h"
@@ -18,7 +19,6 @@
 #include "keyboard.h"
 #include "keymap.h"
 #include "lcd.h"
-#include "menu.h"
 #include "sdcard.h"
 #include "sdkconfig.h"
 #include "shared/boot/boot_watcher.h"
@@ -137,8 +137,10 @@ typedef struct BoxShown {
 } BoxShown;
 
 static ScreenStack g_screen_stack;
-static MenuExit g_menu_exit;
-static MenuConfig g_menu_config;
+static EmulatorMenuExit g_menu_exit;
+static EmulatorMenuConfig g_menu_config;
+EXT_RAM_BSS_ATTR static StatusScreenLine g_status_lines[kStatusScreenNumLines];
+static StatusScreenConfig g_status_config;
 static BoxShown g_box_shown;
 static bool g_is_box_pending;
 static bool g_is_left_shift_held;
@@ -150,7 +152,7 @@ static uint64_t g_swallowed_releases;
 static int64_t g_next_paused_status_us;
 
 static Y_NOINLINE void DescribeStatus(
-    MenuStatusLine lines[kMenuNumStatusLines]);
+    StatusScreenLine lines[kStatusScreenNumLines]);
 
 // ============================================================================
 // The machine
@@ -359,43 +361,6 @@ static bool TrackMenuHotkey(KeyboardEvent event) {
   return *is_held && !was_held && g_is_left_shift_held && g_is_right_shift_held;
 }
 
-static UIKeyEvent TranslateMenuKey(KeyboardEvent event) {
-  UIKeyEvent ui = {
-      .key = kUIKeyNone,
-      .is_pressed = event.is_pressed,
-      .character = '\0',
-  };
-  switch (event.key) {
-    case kKeyTrackballUp:
-      ui.key = g_is_dollar_held ? kUIKeyPageUp : kUIKeyUp;
-      break;
-    case kKeyTrackballDown:
-      ui.key = g_is_dollar_held ? kUIKeyPageDown : kUIKeyDown;
-      break;
-    case kKeyTrackballLeft:
-      ui.key = kUIKeyLeft;
-      break;
-    case kKeyTrackballRight:
-      ui.key = kUIKeyRight;
-      break;
-    case kKeyTrackballClick:
-      ui.key = g_is_dollar_held ? kUIKeyEsc : kUIKeyEnter;
-      break;
-    case kKeyEnter:
-      ui.key = kUIKeyEnter;
-      break;
-    case kKeySpace:
-      ui.key = kUIKeySpace;
-      break;
-    case kKeyBackspace:
-      ui.key = kUIKeyBackspace;
-      break;
-    default:
-      break;
-  }
-  return ui;
-}
-
 static void OpenMenu(void) {
   // Release both Shifts in the guest before pausing so neither stays stuck.
   const uint32_t now_ms = NowMs();
@@ -406,20 +371,25 @@ static void OpenMenu(void) {
   PacerPause(&g_pacer, NowUs());
   g_box_shown.is_drawn = false;
   g_is_box_pending = false;
-  g_menu_config = (MenuConfig){
+  g_status_config = (StatusScreenConfig){
+      .lines = g_status_lines,
+      .describe = DescribeStatus,
+      .now_us = NowUs,
+      .hint = "Click/Bksp=Back",
+  };
+  g_menu_config = (EmulatorMenuConfig){
       .speed = &g_speed_mode,
       .set_speed = SetSpeedMode,
-      .describe_status = DescribeStatus,
-      .now_us = NowUs,
+      .status = &g_status_config,
       .exit = &g_menu_exit,
   };
-  ScreenStackShow(&g_screen_stack, MenuOpen(&g_menu_config));
+  ScreenStackShow(&g_screen_stack, EmulatorMenuScreenOpen(&g_menu_config));
   g_next_paused_status_us = 0;
   RUNTIME_INFO("menu_opened");
 }
 
 static void CloseMenu(void) {
-  if (g_menu_exit == kMenuExitReset) {
+  if (g_menu_exit == kEmulatorMenuExitReset) {
     FlushDisksAndRestart();
   }
   if (g_is_left_shift_held) {
@@ -430,7 +400,7 @@ static void CloseMenu(void) {
   }
   PacerResume(&g_pacer, &g_platform, NowUs());
   RedrawGuest();
-  if (g_menu_exit == kMenuExitCtrlAltDel) {
+  if (g_menu_exit == kEmulatorMenuExitCtrlAltDel) {
     RUNTIME_INFO("ctrl_alt_del");
     SendCtrlAltDel();
   }
@@ -478,7 +448,8 @@ static void TakeKey(KeyboardEvent event) {
   if (is_hotkey) {
     ScreenStackHide(&g_screen_stack);
   } else {
-    ScreenStackHandleKey(&g_screen_stack, TranslateMenuKey(event));
+    ScreenStackHandleKey(
+        &g_screen_stack, KeymapToUIKey(event, g_is_dollar_held));
   }
   if (!ScreenStackIsOpen(&g_screen_stack)) {
     CloseMenu();
@@ -724,11 +695,11 @@ static size_t FormatDriveSummary(
 }
 
 static Y_NOINLINE void DescribeStatus(
-    MenuStatusLine lines[kMenuNumStatusLines]) {
-  static const char* const kLabels[kMenuNumStatusLines] = {
+    StatusScreenLine lines[kStatusScreenNumLines]) {
+  static const char* const kLabels[kStatusScreenNumLines] = {
       "System", "Boot", "Speed", "Clock", "Display", "Floppy", "Hard disk",
   };
-  for (uint8_t i = 0; i < kMenuNumStatusLines; ++i) {
+  for (uint8_t i = 0; i < kStatusScreenNumLines; ++i) {
     lines[i].label = kLabels[i];
   }
   const size_t size = sizeof(lines[0].value);

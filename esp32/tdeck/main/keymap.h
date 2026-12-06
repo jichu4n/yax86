@@ -27,6 +27,7 @@
 #include <stdint.h>
 
 #include "keyboard.h"
+#include "shared/ui/list_box.h"
 
 enum {
   // The most scancodes one event or repeat turns into: a symbol with both
@@ -82,5 +83,10 @@ KeymapTypingResult KeymapQueueTyping(
 
 // Take the next queued typing event.
 bool KeymapNextTyping(KeyboardEvent* event);
+
+// Translate a T-Deck physical key event into a portable UIKeyEvent for menus.
+// is_fn_held is whether $ is currently held (turning trackball up/down into
+// Page Up/Down and trackball click into Esc).
+UIKeyEvent KeymapToUIKey(KeyboardEvent event, bool is_fn_held);
 
 #endif  // YAX86_TDECK_KEYMAP_H

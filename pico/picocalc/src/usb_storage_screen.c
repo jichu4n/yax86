@@ -4,13 +4,13 @@
 #include <stdint.h>
 #include <stdio.h>
 
-#include "box.h"
 #include "browser_screen.h"
 #include "disk_image.h"
 #include "display.h"
-#include "list_box.h"
 #include "runtime_log.h"
 #include "shared/fs/fs_fatfs.h"
+#include "shared/ui/box.h"
+#include "shared/ui/list_box.h"
 #include "status_bar.h"
 #include "text.h"
 #include "usb_storage.h"

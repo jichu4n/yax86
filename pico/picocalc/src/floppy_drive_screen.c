@@ -4,12 +4,12 @@
 #include <stddef.h>
 #include <stdio.h>
 
-#include "box.h"
 #include "browser_screen.h"
 #include "disk_image.h"
 #include "display.h"
-#include "list_box.h"
 #include "shared/fs/fs_fatfs.h"
+#include "shared/ui/box.h"
+#include "shared/ui/list_box.h"
 #include "vm_config.h"
 
 typedef enum DriveItem {

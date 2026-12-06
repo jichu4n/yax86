@@ -3,7 +3,6 @@
 #include <stddef.h>
 #include <stdio.h>
 
-#include "box.h"
 #include "browser_screen.h"
 #include "core/fdc.h"
 #include "core/hdc.h"
@@ -11,7 +10,8 @@
 #include "display.h"
 #include "ff.h"
 #include "file_browser.h"
-#include "list_box.h"
+#include "shared/ui/box.h"
+#include "shared/ui/list_box.h"
 #include "status_bar.h"
 #include "text.h"
 #include "vm_config.h"

@@ -5,7 +5,7 @@
 
 #include <stdint.h>
 
-#include "screen.h"
+#include "shared/ui/screen.h"
 #include "vm_manager.h"
 
 // Ask whether to delete the VM at index in vm_manager's list. Delete deletes

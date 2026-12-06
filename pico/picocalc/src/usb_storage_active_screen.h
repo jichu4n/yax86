@@ -7,7 +7,7 @@
 #include <stdbool.h>
 
 #include "disk_image.h"
-#include "screen.h"
+#include "shared/ui/screen.h"
 
 // Show what is exported, once the caller has exported it: image, or NULL for
 // the entire card. On Disconnect it is taken back from the host, an image

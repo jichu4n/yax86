@@ -5,7 +5,7 @@
 
 #include "display.h"
 #include "floppy.h"
-#include "list_box.h"
+#include "shared/ui/list_box.h"
 
 extern const Screen kBrowserScreen;
 

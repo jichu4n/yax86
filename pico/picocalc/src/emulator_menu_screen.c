@@ -4,12 +4,12 @@
 #include <stddef.h>
 #include <stdio.h>
 
-#include "box.h"
 #include "display.h"
 #include "floppy_drive_screen.h"
-#include "list_box.h"
-#include "question_screen.h"
-#include "vm_speed_screen.h"
+#include "shared/ui/box.h"
+#include "shared/ui/list_box.h"
+#include "shared/ui/question_screen.h"
+#include "shared/ui/vm_speed_screen.h"
 
 typedef enum MainItem {
   // The drives' items, in the order of FloppyDrive.
@@ -48,10 +48,10 @@ static const Question kPowerOffQuestion = {
 
 extern const Screen kEmulatorMenuScreen;
 
-// The caller's: the emulator session, the status page's lines, and where to
+// The caller's: the emulator session, the status page's config, and where to
 // write what the emulator is to do once the menu closes.
 static EmulatorSession* g_session;
-static const StatusScreenLine* g_status_lines;
+static const StatusScreenConfig* g_status_config;
 static EmulatorMenuExit* g_exit;
 // The list box: the item selected, and whether it is out of date.
 static ListBox g_list_box;
@@ -62,11 +62,10 @@ static VMSpeed g_speed_choice;
 static bool g_is_choosing_speed;
 
 ScreenResult EmulatorMenuScreenOpen(
-    EmulatorSession* session,
-    const StatusScreenLine status_lines[kStatusScreenNumLines],
+    EmulatorSession* session, const StatusScreenConfig* status_config,
     EmulatorMenuExit* exit) {
   g_session = session;
-  g_status_lines = status_lines;
+  g_status_config = status_config;
   g_exit = exit;
   *g_exit = kEmulatorMenuExitResume;
   g_is_reset_confirmed = false;
@@ -116,13 +115,14 @@ static ScreenResult OnSelect(void) {
     case kMainSpeed:
       g_speed_choice = EmulatorSessionSpeed(g_session);
       g_is_choosing_speed = true;
-      return VMSpeedScreenOpen(&g_speed_choice);
+      return VMSpeedScreenOpen(&g_speed_choice, true, NULL, NULL);
     case kMainStatus:
-      return StatusScreenOpen(g_status_lines);
+      return StatusScreenOpen(g_status_config);
     case kMainReset:
-      return QuestionScreenOpen(&kResetQuestion, &g_is_reset_confirmed);
+      return QuestionScreenOpen(&kResetQuestion, NULL, &g_is_reset_confirmed);
     case kMainPowerOff:
-      return QuestionScreenOpen(&kPowerOffQuestion, &g_is_power_off_confirmed);
+      return QuestionScreenOpen(
+          &kPowerOffQuestion, NULL, &g_is_power_off_confirmed);
     case kNumMainItems:
       break;
   }

@@ -100,6 +100,11 @@ bool ListBoxMove(UIKey key, uint8_t num_items, uint8_t* selected);
 // do.
 ListBoxAction ListBoxHandleKey(ListBox* list_box, UIKey key, uint8_t num_items);
 
+// Handle a UIKeyEvent in a list box with num_items items. A release does
+// nothing; a press or repeat is handled as ListBoxHandleKey() handles its key.
+ListBoxAction ListBoxHandleKeyEvent(
+    ListBox* list_box, UIKeyEvent event, uint8_t num_items);
+
 // Keep row among a list's rows, with *top the row at the top of them.
 void ListBoxScrollTo(uint8_t row, uint8_t* top);
 

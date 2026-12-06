@@ -4,11 +4,11 @@
 #include <stddef.h>
 #include <stdio.h>
 
-#include "box.h"
 #include "display.h"
-#include "list_box.h"
 #include "pico/stdlib.h"
 #include "runtime_log.h"
+#include "shared/ui/box.h"
+#include "shared/ui/list_box.h"
 #include "status_bar.h"
 
 enum {
@@ -103,7 +103,7 @@ static __noinline ScreenResult Clone(void) {
 }
 
 static ScreenResult OnKey(UIKeyEvent event) {
-  if (!ListBoxIsKeyPress(event)) {
+  if (!event.is_pressed) {
     return ScreenStays();
   }
   switch (event.key) {

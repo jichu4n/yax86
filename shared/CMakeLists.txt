@@ -92,9 +92,13 @@ target_link_libraries(yax86_shared_pacing PUBLIC yax86_core)
 add_library(yax86_shared_ui STATIC
   ui/box.c
   ui/list_box.c
+  ui/question_screen.c
   ui/screen.c
+  ui/status_screen.c
+  ui/vm_speed_screen.c
 )
 target_include_directories(yax86_shared_ui PUBLIC "${CMAKE_SOURCE_DIR}")
+target_link_libraries(yax86_shared_ui PUBLIC yax86_shared_vm)
 
 add_library(yax86_shared_vm STATIC
   vm/vm_config.c

@@ -12,7 +12,7 @@
 
 #include "emulator_session.h"
 #include "floppy.h"
-#include "screen.h"
+#include "shared/ui/screen.h"
 
 // Show drive's page, changing its disk through session, which must outlive
 // the screen.

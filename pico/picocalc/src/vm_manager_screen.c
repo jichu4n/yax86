@@ -3,9 +3,9 @@
 #include <stdbool.h>
 #include <stddef.h>
 
-#include "box.h"
 #include "display.h"
-#include "list_box.h"
+#include "shared/ui/box.h"
+#include "shared/ui/list_box.h"
 #include "vm_config_screen.h"
 #include "vm_manager.h"
 #include "vm_screen.h"

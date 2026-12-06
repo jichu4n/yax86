@@ -9,7 +9,7 @@
 
 #include "core/fdc.h"
 #include "shared/fs/fs_fatfs.h"
-#include "screen.h"
+#include "shared/ui/screen.h"
 
 // What a VM's configuration has chosen for a drive, which can be a new
 // blank image that vm.cfg could not yet name.

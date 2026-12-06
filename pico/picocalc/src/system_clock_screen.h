@@ -3,8 +3,8 @@
 #ifndef YAX86_PICOCALC_SYSTEM_CLOCK_SCREEN_H
 #define YAX86_PICOCALC_SYSTEM_CLOCK_SCREEN_H
 
-#include "screen.h"
 #include "settings.h"
+#include "shared/ui/screen.h"
 
 // Show the system clock presets, with the one matching settings selected.
 // settings must outlive the screen: choosing a preset saves it to the card and

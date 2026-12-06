@@ -55,6 +55,14 @@ ListBoxAction ListBoxHandleKey(
   }
 }
 
+ListBoxAction ListBoxHandleKeyEvent(
+    ListBox* list_box, UIKeyEvent event, uint8_t num_items) {
+  if (!event.is_pressed) {
+    return kListBoxActionNone;
+  }
+  return ListBoxHandleKey(list_box, event.key, num_items);
+}
+
 void ListBoxScrollTo(uint8_t row, uint8_t* top) {
   if (row < *top) {
     *top = row;

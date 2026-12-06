@@ -26,15 +26,15 @@
 #include "pico/stdlib.h"
 #include "psram.h"
 #include "runtime_log.h"
-#include "screen.h"
 #include "sdcard.h"
 #include "shared/boot/boot_watcher.h"
 #include "shared/pacing/pacer.h"
+#include "shared/ui/screen.h"
+#include "shared/ui/status_screen.h"
 #include "southbridge.h"
 #include "speaker.h"
 #include "stack_usage.h"
 #include "status_bar.h"
-#include "status_screen.h"
 #include "typing.h"
 #include "usb_storage.h"
 #include "vm_config.h"
@@ -143,6 +143,7 @@ static VMSpeed g_speed_mode;
 static bool g_is_paging;
 static uint32_t g_guest_ram_size;
 static bool g_is_vm_up;
+static ScreenStack g_screen_stack;
 
 // ============================================================================
 // Reporting
@@ -152,7 +153,9 @@ static bool IsBootOver(void) { return BootWatcherIsOver(&g_status.boot); }
 
 // Host time since power on, and how much of it went to running the VM
 // rather than waiting for real time to catch up with it.
-static uint64_t ElapsedUs(void) { return PacerElapsedUs(&g_pacer, time_us_64()); }
+static uint64_t ElapsedUs(void) {
+  return PacerElapsedUs(&g_pacer, time_us_64());
+}
 
 // Host time the VM has been paused for, while the menu showed.
 static uint64_t PausedUs(void) { return PacerPausedUs(&g_pacer, time_us_64()); }
@@ -470,7 +473,9 @@ static void UpdateStatusRows(void) {
   inputs.vm = g_has_vm ? g_vm->entry.name : NULL;
   inputs.keyboard_flags = GuestRAMByte(kBIOSKeyboardFlagsAddress);
   inputs.battery = SouthbridgeGetBattery();
-  inputs.hint = ScreenIsOpen() ? ScreenHint() : NULL;
+  inputs.hint = ScreenStackIsOpen(&g_screen_stack)
+                    ? ScreenStackHint(&g_screen_stack)
+                    : NULL;
   WarnOfLowBattery(inputs.battery);
   EmulatorStatusBarUpdate(&inputs);
 }
@@ -554,15 +559,15 @@ static __noinline void ReportDrives(const DebugCommand* command) {
       Y_LOG_UINT("vms", g_vms->num_vms),
       Y_LOG_STRING("speed", VMConfigSpeedName(g_speed_mode)));
   DEBUG_COMMAND_REPLY_GROUP(
-      &g_runtime_logger, command, "menu", Y_LOG_BOOL("open", ScreenIsOpen()),
-      Y_LOG_STRING("page", ScreenIsOpen() ? ScreenPageName() : ""));
+      &g_runtime_logger, command, "menu",
+      Y_LOG_BOOL("open", ScreenStackIsOpen(&g_screen_stack)),
+      Y_LOG_STRING("page", ScreenStackPageName(&g_screen_stack)));
 }
 
 // The VM's speed mode and pacing.
 static __noinline void ReportPacing(const DebugCommand* command) {
-  const uint32_t target_x100 = g_speed_mode == kVMSpeedMax
-                                   ? g_pacer.target_x100
-                                   : kPacerMinRatioX100;
+  const uint32_t target_x100 =
+      g_speed_mode == kVMSpeedMax ? g_pacer.target_x100 : kPacerMinRatioX100;
   DEBUG_COMMAND_REPLY_GROUP(
       &g_runtime_logger, command, "speed",
       Y_LOG_STRING("mode", VMConfigSpeedName(g_speed_mode)),
@@ -761,9 +766,10 @@ typedef struct BoxShown {
 // Which Shift keys are held, from the keyboard controller's events.
 static bool g_is_left_shift_held;
 static bool g_is_right_shift_held;
-// The status page's lines, which the menu's status screen draws, and what
-// the menu decided, which it writes as it closes.
+// The status page's config and lines, and what the menu decided, which it
+// writes as it closes.
 static StatusScreenLine g_status_lines[kStatusScreenNumLines];
+static StatusScreenConfig g_status_config;
 static EmulatorMenuExit g_exit;
 // The box last sent to core 1, and whether one drawn has still to be sent.
 static BoxShown g_box_shown;
@@ -838,7 +844,17 @@ static void OpenMenu(bool is_running) {
   // is showing yet.
   g_box_shown.is_drawn = false;
   g_is_box_pending = false;
-  ScreenShow(EmulatorMenuScreenOpen(&g_session, g_status_lines, &g_exit));
+  g_status_config = (StatusScreenConfig){
+      .lines = g_status_lines,
+      .describe = DescribeStatus,
+      .now_us = time_us_64,
+      .hint = NULL,
+  };
+  if (!ScreenStackShow(
+          &g_screen_stack,
+          EmulatorMenuScreenOpen(&g_session, &g_status_config, &g_exit))) {
+    panic("no screen to show");
+  }
   SYSTEM_INFO("menu_opened");
 }
 
@@ -864,7 +880,7 @@ static void CloseMenu(void) {
 // it does not. Kept out of line, so that the menu's locals are on core 0's
 // stack only while a key is handled, not under the whole run loop.
 static __noinline void HandleKey(SouthbridgeKeyEvent key, bool is_running) {
-  const bool menu_was_open = ScreenIsOpen();
+  const bool menu_was_open = ScreenStackIsOpen(&g_screen_stack);
   const bool is_hotkey = TrackHotkey(key);
   if (!menu_was_open && is_running) {
     TypeKey(key);
@@ -874,11 +890,17 @@ static __noinline void HandleKey(SouthbridgeKeyEvent key, bool is_running) {
     return;
   }
   if (is_hotkey) {
-    ScreenHide();
+    ScreenStackHide(&g_screen_stack);
   } else if (menu_was_open) {
-    ScreenHandleKey(key);
+    const UIKeyEvent ui = KeymapToUIKey(key);
+    if (ui.is_pressed) {
+      StatusBarClearProblem();
+    }
+    if (!ScreenStackHandleKey(&g_screen_stack, ui)) {
+      panic("screens nested past %d", kScreenStackMax);
+    }
   }
-  if (menu_was_open && !ScreenIsOpen()) {
+  if (menu_was_open && !ScreenStackIsOpen(&g_screen_stack)) {
     CloseMenu();
   }
 }
@@ -887,8 +909,10 @@ static __noinline void HandleKey(SouthbridgeKeyEvent key, bool is_running) {
 // drawing its figures again, and close the menu if that closed every screen.
 // Kept out of line, as HandleKey() is.
 static __noinline void TickMenu(void) {
-  ScreenTick();
-  if (!ScreenIsOpen()) {
+  if (!ScreenStackTick(&g_screen_stack)) {
+    panic("screens nested past %d", kScreenStackMax);
+  }
+  if (!ScreenStackIsOpen(&g_screen_stack)) {
     CloseMenu();
   }
 }
@@ -910,10 +934,7 @@ static __noinline void DrawMenu(void) {
   if (box == NULL) {
     return;
   }
-  // The status page draws its lines every second while it shows. Filling them
-  // in costs nothing that matters while the VM is paused.
-  DescribeStatus(g_status_lines);
-  if (ScreenDraw(box)) {
+  if (ScreenStackDraw(&g_screen_stack, box)) {
     g_is_box_pending = true;
   }
   if (!g_is_box_pending || (IsBoxResized(box) && !RedrawGuest())) {
@@ -940,8 +961,7 @@ static void RunVM(bool is_vm_ready) {
   bool is_running = is_vm_ready;
   absolute_time_t next_status_at = get_absolute_time();
   DisplayPowerDisarm();
-  PacerInit(
-      &g_pacer, &g_platform, time_us_64(), g_speed_mode == kVMSpeedMax);
+  PacerInit(&g_pacer, &g_platform, time_us_64(), g_speed_mode == kVMSpeedMax);
 
   for (;;) {
     InitClockTrialTick();
@@ -950,7 +970,7 @@ static void RunVM(bool is_vm_ready) {
     const uint64_t iter_start_us = time_us_64();
     const uint64_t cmd_start_us = g_command_us;
     uint32_t batch_cycles = 0;
-    if (is_running && !ScreenIsOpen()) {
+    if (is_running && !ScreenStackIsOpen(&g_screen_stack)) {
       if (PacerRunBatch(&g_pacer, &g_platform, &batch_cycles) ==
           Y_PLATFORM_HUNG) {
         // The CPU halted with nothing to wake it.
@@ -968,16 +988,17 @@ static void RunVM(bool is_vm_ready) {
     const bool was_display_on = DisplayPowerIsOn();
     SouthbridgeKeyEvent key;
     if ((SouthbridgePollKey(&key) || TypingNext(&key)) &&
-        !DisplayPowerConsumeWakeKey(key, IsBootOver() || ScreenIsOpen())) {
+        !DisplayPowerConsumeWakeKey(
+            key, IsBootOver() || ScreenStackIsOpen(&g_screen_stack))) {
       HandleKey(key, is_running);
-      if (IsBootOver() || ScreenIsOpen()) {
+      if (IsBootOver() || ScreenStackIsOpen(&g_screen_stack)) {
         DisplayPowerResetTimer();
       } else {
         DisplayPowerDisarm();
       }
     }
 
-    if (DisplayPowerIsOn() && !ScreenIsOpen() &&
+    if (DisplayPowerIsOn() && !ScreenStackIsOpen(&g_screen_stack) &&
         g_pacer.guest_cycles >= next_render_cycles) {
       do {
         next_render_cycles += kCyclesPerRender;
@@ -987,7 +1008,7 @@ static void RunVM(bool is_vm_ready) {
       }
     }
 
-    if (!IsBootOver() && !ScreenIsOpen()) {
+    if (!IsBootOver() && !ScreenStackIsOpen(&g_screen_stack)) {
       const bool did_change =
           !is_running ? BootWatcherFail(&g_status.boot)
                       : BootWatcherPoll(
@@ -1012,18 +1033,18 @@ static void RunVM(bool is_vm_ready) {
       next_status_at = make_timeout_time_ms(kStatusUpdateMs);
       UpdateStatusRows();
     }
-    if (ScreenIsOpen()) {
+    if (ScreenStackIsOpen(&g_screen_stack)) {
       TickMenu();
-      if (!ScreenIsOpen() && !IsBootOver()) {
+      if (!ScreenStackIsOpen(&g_screen_stack) && !IsBootOver()) {
         DisplayPowerDisarm();
       }
     }
-    if (DisplayPowerIsOn() && ScreenIsOpen()) {
+    if (DisplayPowerIsOn() && ScreenStackIsOpen(&g_screen_stack)) {
       DrawMenu();
     }
-    DisplayPowerTick(IsBootOver() || ScreenIsOpen());
+    DisplayPowerTick(IsBootOver() || ScreenStackIsOpen(&g_screen_stack));
 
-    if (ScreenIsOpen()) {
+    if (ScreenStackIsOpen(&g_screen_stack)) {
       sleep_ms(kPausedPollMs);
     } else if (is_running) {
       if (g_speed_mode == kVMSpeedMax && batch_cycles > 0) {

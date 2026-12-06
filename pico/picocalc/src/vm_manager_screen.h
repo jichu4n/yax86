@@ -6,8 +6,8 @@
 
 #include <stdint.h>
 
-#include "screen.h"
 #include "settings.h"
+#include "shared/ui/screen.h"
 #include "vm_list.h"
 
 // Show the VM manager for vms and settings, which must outlive it, and which

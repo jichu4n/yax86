@@ -4,11 +4,11 @@
 #include <stdint.h>
 
 #include "boot_delay_screen.h"
-#include "box.h"
 #include "display.h"
 #include "display_timeout_screen.h"
 #include "font_screen.h"
-#include "list_box.h"
+#include "shared/ui/box.h"
+#include "shared/ui/list_box.h"
 #include "system_clock_screen.h"
 
 typedef enum SettingsItem {

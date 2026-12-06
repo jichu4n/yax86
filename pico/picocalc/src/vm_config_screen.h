@@ -7,7 +7,7 @@
 
 #include <stdint.h>
 
-#include "screen.h"
+#include "shared/ui/screen.h"
 #include "vm_manager.h"
 
 // Configure a new VM: no name, 640K, CGA, floppy disk 1 empty, floppy disk 2

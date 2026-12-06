@@ -6,7 +6,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
-#include "screen.h"
+#include "shared/ui/screen.h"
 
 enum {
   // Longest label VMMemoryFormat() produces ("640K (paged)", 12 characters),

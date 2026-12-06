@@ -5,18 +5,18 @@
 #include <stddef.h>
 #include <stdio.h>
 
-#include "box.h"
 #include "core/fdc.h"
 #include "core/hdc.h"
 #include "disk_image.h"
 #include "display.h"
-#include "list_box.h"
 #include "pico/stdlib.h"
 #include "runtime_log.h"
+#include "shared/ui/box.h"
+#include "shared/ui/list_box.h"
+#include "shared/ui/vm_speed_screen.h"
 #include "status_bar.h"
 #include "vm_drive_config_screen.h"
 #include "vm_memory_screen.h"
-#include "vm_speed_screen.h"
 #include "vm_video_adapter_screen.h"
 
 enum {
@@ -239,14 +239,14 @@ static ScreenResult OnSelect(void) {
     return VMVideoAdapterScreenOpen(&g_machine.video_adapter);
   }
   if (item == kFormSpeed) {
-    return VMSpeedScreenOpen(&g_machine.speed);
+    return VMSpeedScreenOpen(&g_machine.speed, true, NULL, NULL);
   }
   const uint8_t drive = (uint8_t)(item - kFormDriveA);
   return VMDriveConfigScreenOpen(drive, &g_drives[drive]);
 }
 
 static ScreenResult OnKey(UIKeyEvent event) {
-  if (!ListBoxIsKeyPress(event)) {
+  if (!event.is_pressed) {
     return ScreenStays();
   }
   // Backspace erases the name rather than leaving the form, wherever it is:

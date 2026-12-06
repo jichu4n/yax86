@@ -1,11 +1,15 @@
 #include <gtest/gtest.h>
 
+#include <cstdio>
 #include <cstring>
 #include <string>
 
 #include "shared/ui/box.h"
 #include "shared/ui/list_box.h"
+#include "shared/ui/question_screen.h"
 #include "shared/ui/screen.h"
+#include "shared/ui/status_screen.h"
+#include "shared/ui/vm_speed_screen.h"
 
 namespace {
 
@@ -243,6 +247,127 @@ TEST(UIScreenStackTest, PushPopResumeCloseAndOverflow) {
   EXPECT_FALSE(ScreenStackHandleKey(
       &stack, UIKeyEvent{.key = kUIKeySpace, .is_pressed = true}));
   ScreenStackHide(&stack);
+  EXPECT_FALSE(ScreenStackIsOpen(&stack));
+}
+
+TEST(UIQuestionScreenTest, DefaultsToCancelAndConfirmsOnAction) {
+  const Question q = {
+      .title = "Reset",
+      .question = "Reset the VM?",
+      .action = "Reset",
+      .page_name = "reset",
+  };
+  bool is_confirmed = true;
+  ScreenStack stack = {};
+  ASSERT_TRUE(ScreenStackShow(
+      &stack, QuestionScreenOpen(&q, "CustomHint", &is_confirmed)));
+  EXPECT_FALSE(is_confirmed);
+  EXPECT_STREQ(ScreenStackPageName(&stack), "reset");
+  EXPECT_STREQ(ScreenStackHint(&stack), "CustomHint");
+
+  // Release event is ignored.
+  EXPECT_TRUE(ScreenStackHandleKey(
+      &stack, UIKeyEvent{.key = kUIKeyEnter, .is_pressed = false}));
+  EXPECT_TRUE(ScreenStackIsOpen(&stack));
+
+  // Selecting default (Cancel) closes with is_confirmed == false.
+  EXPECT_TRUE(ScreenStackHandleKey(
+      &stack, UIKeyEvent{.key = kUIKeyEnter, .is_pressed = true}));
+  EXPECT_FALSE(ScreenStackIsOpen(&stack));
+  EXPECT_FALSE(is_confirmed);
+
+  // Move down to Reset and select -> is_confirmed == true.
+  ASSERT_TRUE(
+      ScreenStackShow(&stack, QuestionScreenOpen(&q, nullptr, &is_confirmed)));
+  EXPECT_STREQ(ScreenStackHint(&stack), kListBoxHint);
+  Box box = {};
+  EXPECT_TRUE(ScreenStackDraw(&stack, &box));
+  EXPECT_NE(
+      RowChars(box.text[2], box.columns).find("Reset the VM?"),
+      std::string::npos);
+  EXPECT_TRUE(ScreenStackHandleKey(
+      &stack, UIKeyEvent{.key = kUIKeyDown, .is_pressed = true}));
+  EXPECT_TRUE(ScreenStackHandleKey(
+      &stack, UIKeyEvent{.key = kUIKeyEnter, .is_pressed = true}));
+  EXPECT_FALSE(ScreenStackIsOpen(&stack));
+  EXPECT_TRUE(is_confirmed);
+}
+
+TEST(UIVMSpeedScreenTest, SelectsInitialSpeedAndWritesChoice) {
+  VMSpeed speed = kVMSpeedMax;
+  ScreenStack stack = {};
+  ASSERT_TRUE(ScreenStackShow(
+      &stack, VMSpeedScreenOpen(&speed, false, nullptr, "speed")));
+  EXPECT_STREQ(ScreenStackPageName(&stack), "speed");
+  Box box = {};
+  EXPECT_TRUE(ScreenStackDraw(&stack, &box));
+  EXPECT_NE(
+      RowChars(box.text[2], box.columns).find("4.77MHz"), std::string::npos);
+  EXPECT_NE(RowChars(box.text[3], box.columns).find("Max"), std::string::npos);
+  EXPECT_EQ(box.text[3].attrs[2], kBoxAttrSelected);
+
+  // Move up to 4.77MHz and select.
+  EXPECT_TRUE(ScreenStackHandleKey(
+      &stack, UIKeyEvent{.key = kUIKeyUp, .is_pressed = true}));
+  EXPECT_TRUE(ScreenStackHandleKey(
+      &stack, UIKeyEvent{.key = kUIKeyEnter, .is_pressed = true}));
+  EXPECT_FALSE(ScreenStackIsOpen(&stack));
+  EXPECT_EQ(speed, kVMSpeed1x);
+}
+
+uint64_t g_fake_now_us = 0;
+int g_describe_calls = 0;
+
+uint64_t FakeNowUs() { return g_fake_now_us; }
+
+void FakeDescribeStatus(StatusScreenLine lines[kStatusScreenNumLines]) {
+  ++g_describe_calls;
+  for (uint8_t i = 0; i < kStatusScreenNumLines; ++i) {
+    lines[i].label = i == 0 ? "System" : "Line";
+    std::snprintf(
+        lines[i].value, sizeof(lines[i].value), "call %d", g_describe_calls);
+  }
+}
+
+TEST(UIStatusScreenTest, DrawsLazilyRefreshesEverySecondAndClosesOnKey) {
+  g_fake_now_us = 1000000;
+  g_describe_calls = 0;
+  StatusScreenLine lines[kStatusScreenNumLines] = {};
+  const StatusScreenConfig cfg = {
+      .lines = lines,
+      .describe = FakeDescribeStatus,
+      .now_us = FakeNowUs,
+      .hint = "Click/Bksp=Back",
+  };
+  ScreenStack stack = {};
+  ASSERT_TRUE(ScreenStackShow(&stack, StatusScreenOpen(&cfg)));
+  EXPECT_STREQ(ScreenStackPageName(&stack), "status");
+  EXPECT_STREQ(ScreenStackHint(&stack), "Click/Bksp=Back");
+  EXPECT_EQ(g_describe_calls, 0);
+
+  Box box = {};
+  EXPECT_TRUE(ScreenStackDraw(&stack, &box));
+  EXPECT_EQ(g_describe_calls, 1);
+  EXPECT_NE(
+      RowChars(box.text[2], box.columns).find("call 1"), std::string::npos);
+
+  // Before 1s has elapsed, tick does not dirty the screen.
+  g_fake_now_us = 1999999;
+  EXPECT_TRUE(ScreenStackTick(&stack));
+  EXPECT_FALSE(ScreenStackDraw(&stack, &box));
+  EXPECT_EQ(g_describe_calls, 1);
+
+  // At 1s, tick marks dirty and redraw calls describe again.
+  g_fake_now_us = 2000000;
+  EXPECT_TRUE(ScreenStackTick(&stack));
+  EXPECT_TRUE(ScreenStackDraw(&stack, &box));
+  EXPECT_EQ(g_describe_calls, 2);
+  EXPECT_NE(
+      RowChars(box.text[2], box.columns).find("call 2"), std::string::npos);
+
+  // Enter or Backspace closes.
+  EXPECT_TRUE(ScreenStackHandleKey(
+      &stack, UIKeyEvent{.key = kUIKeyBackspace, .is_pressed = true}));
   EXPECT_FALSE(ScreenStackIsOpen(&stack));
 }
 

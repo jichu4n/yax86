@@ -198,17 +198,18 @@ export IDF_PATH=~/esp/esp-idf-v6.1.1
   back to the built-in 360KB floppy with 640KB RAM, CGA, and 1x speed. The
   report includes `fd1`, `fd2`, `hd1`, `hd2`, `vm`, `menu`, and `speed` groups
   matching `pico/picocalc`.
-- **In-VM menu** (`main/menu.c`, `shared/ui/`): opened and closed with **Left
-  Shift + Right Shift** (matching the PicoCalc), pausing the emulator while
-  open and drawing centered 4x9 text boxes over the guest screen via
-  `DisplayBeginBox()`/`DisplayEndBox()` (with the menu's key hint on the status
-  row). Navigate with the trackball (or `$` + trackball for Page Up/Down),
-  select with trackball click, Enter or Space, and go back or close with
-  Backspace (or `$` + trackball click for Esc).
-  Pages: `Speed` (4.77MHz / Max), live `Status` (refreshing every second),
-  `Send Ctrl+Alt+Del` (for the ghosting matrix), and `Reset` confirmation
-  (flushes open disk images before rebooting). Startup launcher and floppy
-  browser UI are still to come in #215 Phase 4.
+- **In-VM menu** (`main/emulator_menu_screen.c`, `shared/ui/`): opened and
+  closed with **Left Shift + Right Shift** (matching the PicoCalc), pausing the
+  emulator while open and drawing centered 4x9 text boxes over the guest screen
+  via `DisplayBeginBox()`/`DisplayEndBox()` (with the menu's key hint on the
+  status row). Navigate with the trackball (or `$` + trackball for Page
+  Up/Down), select with trackball click, Enter or Space, and go back or close
+  with Backspace (or `$` + trackball click for Esc). Pages compose the shared
+  screen components (`vm_speed_screen`, `status_screen`, `question_screen`):
+  `Speed` (4.77MHz / Max), live `Status` (refreshing every second), `Send
+  Ctrl+Alt+Del` (for the ghosting matrix), and `Reset` confirmation (flushes
+  open disk images before rebooting). Startup launcher and floppy browser UI
+  are still to come in #215 Phase 4.
 
 ## The battery
 

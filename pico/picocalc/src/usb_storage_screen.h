@@ -6,7 +6,7 @@
 
 #include <stdbool.h>
 
-#include "screen.h"
+#include "shared/ui/screen.h"
 
 // Show USB mass storage. Once the card or an image has been exported and is
 // taken back, *did_export is set and the screen goes back: the host may have

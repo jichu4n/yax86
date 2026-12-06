@@ -6,7 +6,7 @@
 #include <stdbool.h>
 
 #include "core/fdc.h"
-#include "screen.h"
+#include "shared/ui/screen.h"
 
 // Show the floppy drive types, with *chosen selected. Choosing one writes it
 // to *chosen before the screen goes back. With is_present, for a drive that
