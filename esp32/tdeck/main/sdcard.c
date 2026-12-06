@@ -9,6 +9,7 @@
 #include "esp_timer.h"
 #include "ff.h"
 #include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
 #include "sd_protocol_defs.h"
 #include "sdmmc_cmd.h"
 #include "shared/fs/fs_fatfs.h"
@@ -30,6 +31,7 @@ static FATFS g_volume;
 // Written on the startup task, while the emulator's reads it for the report.
 static portMUX_TYPE g_info_lock = portMUX_INITIALIZER_UNLOCKED;
 static SdcardInfo g_info;
+static volatile bool g_is_read_test_active;
 // Read into by DMA, so in internal RAM and word aligned.
 static uint8_t g_buffer[kTestChunkSectors * kSectorSize]
     __attribute__((aligned(4)));
@@ -109,8 +111,13 @@ bool SdcardWriteBlocks(uint32_t sector, const uint8_t* buffer, uint32_t count) {
   return sdmmc_write_sectors(&g_card, buffer, sector, count) == ESP_OK;
 }
 
+void SdcardBeginReadTest(void) {
+  __atomic_store_n(&g_is_read_test_active, true, __ATOMIC_RELEASE);
+}
+
 void SdcardRunReadTest(void) {
   if (g_info.state != kSdcardReady) {
+    __atomic_store_n(&g_is_read_test_active, false, __ATOMIC_RELEASE);
     return;
   }
   const uint32_t frames_before = DisplayGetStats().num_frames_drawn;
@@ -122,6 +129,7 @@ void SdcardRunReadTest(void) {
       taskENTER_CRITICAL(&g_info_lock);
       g_info.state = kSdcardError;
       taskEXIT_CRITICAL(&g_info_lock);
+      __atomic_store_n(&g_is_read_test_active, false, __ATOMIC_RELEASE);
       STARTUP_ERROR("sdcard_read_test_failed", Y_LOG_UINT("sector", sector));
       return;
     }
@@ -133,9 +141,16 @@ void SdcardRunReadTest(void) {
   g_info.test_frames_drawn = frames_drawn;
   g_info.test_read_us = read_us;
   taskEXIT_CRITICAL(&g_info_lock);
+  __atomic_store_n(&g_is_read_test_active, false, __ATOMIC_RELEASE);
   STARTUP_INFO(
       "sdcard_read_test", Y_LOG_UINT("bytes", kSdcardTestBytes),
       Y_LOG_UINT("us", read_us), Y_LOG_UINT("frames_drawn", frames_drawn));
+}
+
+void SdcardWaitReadTest(void) {
+  while (__atomic_load_n(&g_is_read_test_active, __ATOMIC_ACQUIRE)) {
+    vTaskDelay(pdMS_TO_TICKS(10));
+  }
 }
 
 SdcardInfo SdcardGetInfo(void) {

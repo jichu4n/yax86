@@ -1,9 +1,7 @@
-#include "file_list.h"
+#include "shared/fs/file_list_fatfs.h"
 
 #include <stdio.h>
 #include <string.h>
-
-#include "disk_image.h"
 
 // Whether a belongs before b: the way up first, then folders, then images,
 // each by name.
@@ -59,9 +57,9 @@ static bool TakeEntry(const FILINFO* info, void* context) {
   return true;
 }
 
-void FileListRead(
+void FileListFatFsRead(
     FileList* list, const char* path, const uint32_t* image_sizes,
-    uint8_t num_sizes) {
+    uint8_t num_sizes, bool is_volume_mounted) {
   FSCopyPath(path, list->path);
   list->num_entries = 0;
   list->is_truncated = false;
@@ -71,7 +69,7 @@ void FileListRead(
         .kind = kFileListParent, .name = "..", .size = 0};
     Insert(list, &parent);
   }
-  if (DiskImageMountCard() != kDiskImageOpen) {
+  if (!is_volume_mounted) {
     return;
   }
   Reading reading = {

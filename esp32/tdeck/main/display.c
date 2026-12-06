@@ -34,7 +34,7 @@ EXT_RAM_BSS_ATTR static uint8_t g_frame_vram[Y_VIDEO_CGA_VRAM_SIZE];
 static volatile bool g_is_frame_busy;
 static DisplayTextRow g_status;
 static volatile bool g_is_status_busy;
-static DisplayBox g_box;
+EXT_RAM_BSS_ATTR static DisplayBox g_box;
 static volatile bool g_is_box_busy;
 // The panel's power, as asked for and as it is: the display task brings the
 // one in line with the other.

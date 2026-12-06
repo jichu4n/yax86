@@ -7,10 +7,10 @@
 
 #include <stdint.h>
 
-#include "file_browser.h"
 #include "floppy.h"
-#include "shared/fs/fs_fatfs.h"
 #include "screen.h"
+#include "shared/fs/fs_fatfs.h"
+#include "shared/ui/file_browser_fatfs.h"
 
 // Show the browser on folder, listing images, with the image at current
 // selected if it is there. current is NULL or empty for none.
