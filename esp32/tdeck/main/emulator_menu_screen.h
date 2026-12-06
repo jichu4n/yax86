@@ -1,9 +1,12 @@
-// The T-Deck's in-VM menu main page, composing the shared screen components in
-// shared/ui/: Speed chooser, live Status page, Send Ctrl+Alt+Del, and Reset
-// confirmation.
+// The T-Deck's in-VM menu main page, composing floppy_drive_screen and the
+// shared screen components in shared/ui/: Floppy disk 1/2 swapping, Speed
+// chooser, live Status page, Send Ctrl+Alt+Del, and Reset confirmation.
 #ifndef YAX86_TDECK_EMULATOR_MENU_SCREEN_H
 #define YAX86_TDECK_EMULATOR_MENU_SCREEN_H
 
+#include <stdint.h>
+
+#include "floppy_drive_screen.h"
 #include "shared/ui/screen.h"
 #include "shared/ui/status_screen.h"
 #include "shared/vm/vm_config.h"
@@ -16,6 +19,10 @@ typedef enum EmulatorMenuExit {
 } EmulatorMenuExit;
 
 typedef struct EmulatorMenuConfig {
+  // Number of floppy drives attached to the VM (1 or 2), and callbacks for
+  // FloppyDriveScreenOpen().
+  uint8_t num_floppy_drives;
+  FloppyDriveScreenConfig floppy;
   // Authoritative speed mode and setter for applying changes immediately.
   const VMSpeed* speed;
   void (*set_speed)(VMSpeed speed);
@@ -25,7 +32,7 @@ typedef struct EmulatorMenuConfig {
   EmulatorMenuExit* exit;
 } EmulatorMenuConfig;
 
-// Key legend shared across T-Deck submenu list boxes (Speed, Reset, etc.).
+// Key legend shared across T-Deck submenu list boxes (Floppy, Speed, Reset).
 extern const char kEmulatorMenuSubmenuHint[];
 
 // Open the main in-VM menu screen. config and the pointers inside it must

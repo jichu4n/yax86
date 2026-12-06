@@ -19,6 +19,7 @@
 #include "init.h"
 #include "launcher.h"
 #include "settings.h"
+#include "shared/ui/file_browser_fatfs.h"
 #include "stack_usage.h"
 #include "vm_config.h"
 #include "vm_list.h"
@@ -36,6 +37,8 @@ static VMList g_vms;
 static Settings g_settings;
 // The VM the launcher loaded to start, if it loaded one.
 static VMConfig g_vm;
+// Shared file browser state lent to whichever screen opens the browser.
+static FileBrowser g_file_browser;
 
 int main(void) {
   // First, before anything has used more of the stack than main's frame, or
@@ -43,10 +46,11 @@ int main(void) {
   StackUsagePaint();
   InitSystem(&g_init_status);
   DebugCommandInit(&g_init_status);
-  EmulatorInit(&g_init_status, &g_vms, &g_settings, g_guest_ram);
+  EmulatorInit(
+      &g_init_status, &g_vms, &g_settings, g_guest_ram, &g_file_browser);
   // Guest RAM is lent to the launcher until a VM starts, for copies.
-  const bool has_vm =
-      LauncherRun(&g_init_status, &g_vms, &g_settings, g_guest_ram, &g_vm);
+  const bool has_vm = LauncherRun(
+      &g_init_status, &g_vms, &g_settings, g_guest_ram, &g_file_browser, &g_vm);
   EmulatorRun(has_vm ? &g_vm : NULL);
   return 0;
 }

@@ -10,7 +10,9 @@
 #include "shared/ui/vm_speed_screen.h"
 
 typedef enum MainMenuItem {
-  kMainSpeed = 0,
+  kMainFloppyA = 0,
+  kMainFloppyB,
+  kMainSpeed,
   kMainStatus,
   kMainCtrlAltDel,
   kMainReset,
@@ -35,6 +37,21 @@ static VMSpeed g_speed_choice;
 static bool g_is_choosing_speed;
 static bool g_is_reset_confirmed;
 
+// Visible main-menu items in order: Floppy disk 2 is omitted when the VM has
+// only one floppy drive.
+static uint8_t MainItems(MainMenuItem items[kNumMainItems]) {
+  uint8_t num_items = 0;
+  items[num_items++] = kMainFloppyA;
+  if (g_config->num_floppy_drives > 1) {
+    items[num_items++] = kMainFloppyB;
+  }
+  items[num_items++] = kMainSpeed;
+  items[num_items++] = kMainStatus;
+  items[num_items++] = kMainCtrlAltDel;
+  items[num_items++] = kMainReset;
+  return num_items;
+}
+
 ScreenResult EmulatorMenuScreenOpen(const EmulatorMenuConfig* config) {
   g_config = config;
   *g_config->exit = kEmulatorMenuExitResume;
@@ -46,9 +63,15 @@ ScreenResult EmulatorMenuScreenOpen(const EmulatorMenuConfig* config) {
 }
 
 static ScreenResult OnKey(UIKeyEvent event) {
-  switch (ListBoxHandleKeyEvent(&g_list_box, event, kNumMainItems)) {
+  MainMenuItem items[kNumMainItems];
+  const uint8_t num_items = MainItems(items);
+  switch (ListBoxHandleKeyEvent(&g_list_box, event, num_items)) {
     case kListBoxActionSelect:
-      switch ((MainMenuItem)g_list_box.selected) {
+      switch (items[g_list_box.selected]) {
+        case kMainFloppyA:
+          return FloppyDriveScreenOpen(&g_config->floppy, kFloppyDriveA);
+        case kMainFloppyB:
+          return FloppyDriveScreenOpen(&g_config->floppy, kFloppyDriveB);
         case kMainSpeed:
           g_speed_choice = *g_config->speed;
           g_is_choosing_speed = true;
@@ -98,14 +121,36 @@ static void OnDraw(Box* box) {
   snprintf(
       speed_row, sizeof(speed_row), "Speed: %s",
       VMConfigSpeedLabel(*g_config->speed));
-  const BoxItem items[kNumMainItems] = {
-      [kMainSpeed] = {speed_row, true},
-      [kMainStatus] = {"Status", true},
-      [kMainCtrlAltDel] = {"Send Ctrl+Alt+Del", false},
-      [kMainReset] = {"Reset", false},
-  };
+  MainMenuItem order[kNumMainItems];
+  const uint8_t num_items = MainItems(order);
+  BoxItem items[kNumMainItems];
+  for (uint8_t i = 0; i < num_items; ++i) {
+    switch (order[i]) {
+      case kMainFloppyA:
+        items[i] = (BoxItem){kVMDriveNames[kVMDriveFD1], true};
+        break;
+      case kMainFloppyB:
+        items[i] = (BoxItem){kVMDriveNames[kVMDriveFD2], true};
+        break;
+      case kMainSpeed:
+        items[i] = (BoxItem){speed_row, true};
+        break;
+      case kMainStatus:
+        items[i] = (BoxItem){"Status", true};
+        break;
+      case kMainCtrlAltDel:
+        items[i] = (BoxItem){"Send Ctrl+Alt+Del", false};
+        break;
+      case kMainReset:
+        items[i] = (BoxItem){"Reset", false};
+        break;
+      default:
+        items[i] = (BoxItem){"", false};
+        break;
+    }
+  }
   ListBoxDrawItems(
-      box, "Menu", NULL, 0, items, kNumMainItems, g_list_box.selected, false);
+      box, "Menu", NULL, 0, items, num_items, g_list_box.selected, false);
 }
 
 static const char* Hint(void) {

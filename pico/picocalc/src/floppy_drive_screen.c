@@ -4,11 +4,11 @@
 #include <stddef.h>
 #include <stdio.h>
 
-#include "browser_screen.h"
 #include "disk_image.h"
 #include "display.h"
 #include "shared/fs/fs_fatfs.h"
 #include "shared/ui/box.h"
+#include "shared/ui/browser_screen_fatfs.h"
 #include "shared/ui/list_box.h"
 #include "vm_config.h"
 
@@ -69,9 +69,18 @@ static __noinline ScreenResult Browse(void) {
   } else {
     FSCopyPath("yax86", folder);
   }
-  return BrowserScreenOpen(
-      kFileBrowserFloppies, folder, g_in_drives[g_drive], g_in_drives,
-      g_found_path, &g_found_size);
+  const BrowserScreenConfig config = {
+      .browser = g_session->browser,
+      .images = kFileBrowserFloppies,
+      .folder = folder,
+      .current = g_in_drives[g_drive],
+      .in_drives = g_in_drives,
+      .ensure_mounted = DiskImageEnsureCardMounted,
+      .hint = NULL,
+      .path = g_found_path,
+      .size = &g_found_size,
+  };
+  return BrowserScreenOpen(&config);
 }
 
 // Carry out the item selected: open the browser, or eject the disk, which

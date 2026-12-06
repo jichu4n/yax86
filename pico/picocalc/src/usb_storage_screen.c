@@ -4,12 +4,12 @@
 #include <stdint.h>
 #include <stdio.h>
 
-#include "browser_screen.h"
 #include "disk_image.h"
 #include "display.h"
 #include "runtime_log.h"
 #include "shared/fs/fs_fatfs.h"
 #include "shared/ui/box.h"
+#include "shared/ui/browser_screen_fatfs.h"
 #include "shared/ui/list_box.h"
 #include "status_bar.h"
 #include "text.h"
@@ -31,7 +31,9 @@ extern const Screen kUSBStorageScreen;
 
 // The list box: the item selected, and whether it is out of date.
 static ListBox g_list_box;
-// The parent's, set once exporting has ended.
+// The parent's: shared file browser state and flag set once exporting has
+// ended.
+static FileBrowser* g_browser;
 static bool* g_did_export;
 // Whether exporting has ended, which the active screen sets.
 static bool g_did_stop;
@@ -42,7 +44,8 @@ static uint32_t g_found_size;
 static DiskImage g_image;
 static char g_image_path[kFSMaxPath + 1];
 
-ScreenResult USBStorageScreenOpen(bool* did_export) {
+ScreenResult USBStorageScreenOpen(FileBrowser* browser, bool* did_export) {
+  g_browser = browser;
   g_did_export = did_export;
   g_list_box.selected = kUSBCard;
   return ScreenOpen(&kUSBStorageScreen);
@@ -89,9 +92,18 @@ static ScreenResult OnKey(UIKeyEvent event) {
   switch (ListBoxHandleKeyEvent(&g_list_box, event, kNumUSBItems)) {
     case kListBoxActionSelect:
       if (g_list_box.selected == kUSBImage) {
-        return BrowserScreenOpen(
-            kFileBrowserEither, "yax86", NULL, NULL, g_found_path,
-            &g_found_size);
+        const BrowserScreenConfig config = {
+            .browser = g_browser,
+            .images = kFileBrowserEither,
+            .folder = "yax86",
+            .current = NULL,
+            .in_drives = NULL,
+            .ensure_mounted = DiskImageEnsureCardMounted,
+            .hint = NULL,
+            .path = g_found_path,
+            .size = &g_found_size,
+        };
+        return BrowserScreenOpen(&config);
       }
       return ShareCard();
     case kListBoxActionBack:

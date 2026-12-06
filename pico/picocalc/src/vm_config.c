@@ -8,13 +8,6 @@
 #include "runtime_log.h"
 #include "shared/vm/vm_config_fatfs.h"
 
-const char* const kVMDriveNames[kNumVMDrives] = {
-    [kVMDriveFD1] = "Floppy disk 1",
-    [kVMDriveFD2] = "Floppy disk 2",
-    [kVMDriveHD1] = "Hard disk 1",
-    [kVMDriveHD2] = "Hard disk 2",
-};
-
 static const char* const kFloppyDriveTypeLabels[Y_FDC_NUM_DRIVE_TYPES] = {
     [Y_FDC_DRIVE_TYPE_NONE] = "360KB",    [Y_FDC_DRIVE_TYPE_360KB] = "360KB",
     [Y_FDC_DRIVE_TYPE_720KB] = "720KB",   [Y_FDC_DRIVE_TYPE_1200KB] = "1.2MB",
@@ -47,13 +40,11 @@ bool VMConfigRead(
 bool VMConfigSaveDrive(
     const VMConfig* config, uint8_t drive, const char* path,
     char problem[kVMProblemLength + 1]) {
-  char value[kFSMaxPath + 2];
-  ConfigFileSetting setting;
-  if (!VMConfigFormatDriveSetting(
-          config, drive, path, value, &setting, problem)) {
+  if (DiskImageMountCard() != kDiskImageOpen) {
+    snprintf(problem, kVMProblemLength + 1, "no SD card to write");
     return false;
   }
-  return ConfigFileUpdate(config->entry.path, &setting, 1, problem);
+  return VMConfigFatFsSaveDrive(config, drive, path, problem);
 }
 
 bool VMConfigSave(

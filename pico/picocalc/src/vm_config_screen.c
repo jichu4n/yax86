@@ -245,7 +245,8 @@ static ScreenResult OnSelect(void) {
     });
   }
   const uint8_t drive = (uint8_t)(item - kFormDriveA);
-  return VMDriveConfigScreenOpen(drive, &g_drives[drive]);
+  return VMDriveConfigScreenOpen(
+      g_vm_manager->browser, drive, &g_drives[drive]);
 }
 
 static ScreenResult OnKey(UIKeyEvent event) {

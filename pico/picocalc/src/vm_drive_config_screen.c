@@ -3,14 +3,13 @@
 #include <stddef.h>
 #include <stdio.h>
 
-#include "browser_screen.h"
 #include "core/fdc.h"
 #include "core/hdc.h"
 #include "disk_image.h"
 #include "display.h"
 #include "ff.h"
-#include "file_browser.h"
 #include "shared/ui/box.h"
+#include "shared/ui/browser_screen_fatfs.h"
 #include "shared/ui/list_box.h"
 #include "status_bar.h"
 #include "text.h"
@@ -64,7 +63,8 @@ extern const Screen kVMDriveConfigScreen;
 
 // The list box: the item selected, and whether it is out of date.
 static ListBox g_list_box;
-// The drive, and the form's choice for it.
+// Shared file browser state, the drive, and the form's choice for it.
+static FileBrowser* g_browser;
 static uint8_t g_drive;
 static VMDriveChoice* g_choice;
 // Whether the screen opened over this one is the drive type choice.
@@ -130,7 +130,9 @@ static uint32_t ChoiceBlankSize(DriveItem choice) {
   }
 }
 
-ScreenResult VMDriveConfigScreenOpen(uint8_t drive, VMDriveChoice* selected) {
+ScreenResult VMDriveConfigScreenOpen(
+    FileBrowser* browser, uint8_t drive, VMDriveChoice* selected) {
+  g_browser = browser;
   g_drive = drive;
   g_choice = selected;
   g_is_choosing_type = false;
@@ -173,9 +175,19 @@ static ScreenResult OnSelect(void) {
     } else {
       FSCopyPath("yax86", folder);
     }
-    return BrowserScreenOpen(
-        g_drive >= kVMDriveHD1 ? kFileBrowserHardDisks : kFileBrowserFloppies,
-        folder, g_choice->path, NULL, g_found_path, &g_found_size);
+    const BrowserScreenConfig config = {
+        .browser = g_browser,
+        .images = g_drive >= kVMDriveHD1 ? kFileBrowserHardDisks
+                                         : kFileBrowserFloppies,
+        .folder = folder,
+        .current = g_choice->path,
+        .in_drives = NULL,
+        .ensure_mounted = DiskImageEnsureCardMounted,
+        .hint = NULL,
+        .path = g_found_path,
+        .size = &g_found_size,
+    };
+    return BrowserScreenOpen(&config);
   }
   g_choice->path[0] = '\0';
   g_choice->blank_size = ChoiceBlankSize(choice);

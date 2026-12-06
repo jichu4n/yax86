@@ -87,4 +87,26 @@ TEST_F(VMFatFsTest, ListTruncatesPastMaxVMs) {
   EXPECT_TRUE(list.is_truncated);
 }
 
+TEST_F(VMFatFsTest, SaveDriveUpdatesAndClearsVMConfig) {
+  ASSERT_EQ(f_mkdir("yax86/vm/DOS"), FR_OK);
+  WriteFile("yax86/vm/DOS/vm.cfg", "memory_kb=640\n");
+
+  VMEntry entry = {};
+  std::strcpy(entry.name, "DOS");
+  std::strcpy(entry.path, "yax86/vm/DOS/vm.cfg");
+  VMConfig config = {};
+  char problem[kVMProblemLength + 1] = {};
+  ASSERT_TRUE(VMConfigFatFsRead(&entry, &config, nullptr, nullptr, problem));
+
+  ASSERT_TRUE(VMConfigFatFsSaveDrive(
+      &config, kVMDriveFD1, "yax86/images/disk01.img", problem));
+  VMConfig reloaded = {};
+  ASSERT_TRUE(VMConfigFatFsRead(&entry, &reloaded, nullptr, nullptr, problem));
+  EXPECT_STREQ(reloaded.drives[kVMDriveFD1], "yax86/images/disk01.img");
+
+  ASSERT_TRUE(VMConfigFatFsSaveDrive(&config, kVMDriveFD1, "", problem));
+  ASSERT_TRUE(VMConfigFatFsRead(&entry, &reloaded, nullptr, nullptr, problem));
+  EXPECT_STREQ(reloaded.drives[kVMDriveFD1], "");
+}
+
 }  // namespace

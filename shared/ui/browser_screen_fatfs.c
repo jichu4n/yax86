@@ -1,34 +1,36 @@
-#include "browser_screen.h"
+#include "shared/ui/browser_screen_fatfs.h"
 
 #include <stdbool.h>
 #include <stddef.h>
 
-#include "display.h"
-#include "floppy.h"
 #include "shared/ui/list_box.h"
+
+const char kBrowserScreenDefaultHint[] =
+    "\x18\x19=Move  Enter=Open  Backspace=Up a folder  Esc=Back";
 
 extern const Screen kBrowserScreen;
 
-static FileBrowser g_browser;
-// The list box: the entry selected, and whether it is out of date.
+// Caller-owned state and outputs for the open browser screen.
+static FileBrowser* g_browser;
+static const char* g_hint;
 static ListBox g_list_box;
-// Where the image selected goes, the parent's.
 static char* g_path;
 static uint32_t* g_size;
 
-ScreenResult BrowserScreenOpen(
-    FileBrowserImages images, const char* folder, const char* current,
-    const char* const in_drives[kNumFloppyDrives], char path[kFSMaxPath + 1],
-    uint32_t* size) {
-  g_browser.images = images;
-  g_browser.current = current;
+ScreenResult BrowserScreenOpen(const BrowserScreenConfig* config) {
+  g_browser = config->browser;
+  g_hint = config->hint != NULL ? config->hint : kBrowserScreenDefaultHint;
+  g_path = config->path;
+  g_size = config->size;
+  g_browser->images = config->images;
+  g_browser->current = config->current;
+  g_browser->ensure_mounted = config->ensure_mounted;
   for (uint8_t drive = 0; drive < kNumFloppyDrives; ++drive) {
-    g_browser.in_drives[drive] = in_drives != NULL ? in_drives[drive] : NULL;
+    g_browser->in_drives[drive] =
+        config->in_drives != NULL ? config->in_drives[drive] : NULL;
   }
-  g_path = path;
-  g_size = size;
   g_path[0] = '\0';
-  g_list_box.selected = FileBrowserOpen(&g_browser, folder);
+  g_list_box.selected = FileBrowserOpen(g_browser, config->folder);
   return ScreenOpen(&kBrowserScreen);
 }
 
@@ -43,7 +45,7 @@ static ScreenResult OpenEntry(void) {
   uint8_t selected = g_list_box.selected;
   char path[kFSMaxPath + 1];
   uint32_t size = 0;
-  switch (FileBrowserSelect(&g_browser, &selected, path, &size)) {
+  switch (FileBrowserSelect(g_browser, &selected, path, &size)) {
     case kFileBrowserNothing:
       return ScreenStays();
     case kFileBrowserOpenedFolder:
@@ -54,22 +56,24 @@ static ScreenResult OpenEntry(void) {
       break;
   }
   FSCopyPath(path, g_path);
-  *g_size = size;
+  if (g_size != NULL) {
+    *g_size = size;
+  }
   return ScreenBack();
 }
 
 static ScreenResult OnKey(UIKeyEvent event) {
   switch (ListBoxHandleKeyEvent(
-      &g_list_box, event, FileBrowserNumEntries(&g_browser))) {
+      &g_list_box, event, FileBrowserNumEntries(g_browser))) {
     case kListBoxActionMoved:
-      FileBrowserScrollTo(&g_browser, g_list_box.selected);
+      FileBrowserScrollTo(g_browser, g_list_box.selected);
       return ScreenStays();
     case kListBoxActionSelect:
       return OpenEntry();
     case kListBoxActionBack:
       // Backspace goes up a folder, until the card's root.
-      if (event.key == kUIKeyBackspace && !FileBrowserIsAtRoot(&g_browser)) {
-        g_list_box.selected = FileBrowserUp(&g_browser);
+      if (event.key == kUIKeyBackspace && !FileBrowserIsAtRoot(g_browser)) {
+        g_list_box.selected = FileBrowserUp(g_browser);
         g_list_box.is_dirty = true;
         return ScreenStays();
       }
@@ -79,19 +83,19 @@ static ScreenResult OnKey(UIKeyEvent event) {
   }
 }
 
-static void OnDraw(DisplayBox* box) {
-  FileBrowserDraw(&g_browser, box, g_list_box.selected);
+static void OnDraw(Box* box) {
+  FileBrowserDraw(g_browser, box, g_list_box.selected);
 }
 
-static const char* Hint(void) {
-  return "\x18\x19=Move  Enter=Open  Backspace=Up a folder  Esc=Back";
-}
+static const char* Hint(void) { return g_hint; }
 
 static const char* PageName(void) { return "browse"; }
 
 const Screen kBrowserScreen = {
     .on_key = OnKey,
+    .on_tick = NULL,
     .on_draw = OnDraw,
+    .on_resume = NULL,
     .hint = Hint,
     .page_name = PageName,
     .is_dirty = &g_list_box.is_dirty,

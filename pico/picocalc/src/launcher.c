@@ -95,10 +95,12 @@ static bool TakeStartNote(StartNote* note) {
   return true;
 }
 
-// main.c's, which LauncherRun() is given: init status, VMs and settings.
+// main.c's, which LauncherRun() is given: init status, VMs, settings and
+// shared file browser state.
 static const InitStatus* g_init_status;
 static VMList* g_vms;
 static Settings* g_settings;
+static FileBrowser* g_file_browser;
 // Why the launcher menu closed.
 static LauncherMenuExit g_exit;
 
@@ -189,9 +191,10 @@ static ScreenStack g_screen_stack;
 static __noinline void OpenMenu(
     uint8_t* copy_buffer, uint8_t selected, uint32_t countdown_ms) {
   if (!ScreenStackShow(
-          &g_screen_stack, LauncherMenuScreenOpen(
-                               g_vms, g_settings, copy_buffer, kCopyBufferSize,
-                               selected, countdown_ms, &g_exit))) {
+          &g_screen_stack,
+          LauncherMenuScreenOpen(
+              g_vms, g_settings, copy_buffer, kCopyBufferSize, g_file_browser,
+              selected, countdown_ms, &g_exit))) {
     panic("no screen to show");
   }
 }
@@ -330,10 +333,11 @@ static void DrawScreen(void) {
 
 bool LauncherRun(
     const InitStatus* init_status, VMList* vms, Settings* settings,
-    uint8_t* copy_buffer, VMConfig* vm) {
+    uint8_t* copy_buffer, FileBrowser* browser, VMConfig* vm) {
   g_init_status = init_status;
   g_vms = vms;
   g_settings = settings;
+  g_file_browser = browser;
   switch (Start(copy_buffer, vm)) {
     case kStartLoadedVM:
       DisplayPowerFlush(true);

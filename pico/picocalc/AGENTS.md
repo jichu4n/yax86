@@ -749,7 +749,7 @@ PICO_SDK_PATH=/usr/share/pico-sdk ./pico/picocalc/build.sh pico2
   what it makes, listing a folder, and whole folders: their size, a copy
   and a delete, walking down to four folders deep with one pair of paths
   added to and put back, so a level costs the stack only its lengths.
-- `src/file_list.c` lists a folder for the menu's browser: `..`, folders,
+- `shared/fs/file_list_fatfs.c` lists a folder for the menu's browser: `..`, folders,
   then files matching the accepted image sizes, each by name, with hidden and
   system entries left out. It holds 64, and says when a folder had more. Names
   are 8.3, as FatFs is built without long names.
@@ -1027,7 +1027,8 @@ PICO_SDK_PATH=/usr/share/pico-sdk ./pico/picocalc/build.sh pico2
   the others: `src/floppy_drive_screen.c` for each drive,
   `shared/ui/vm_speed_screen.c` for Speed, `shared/ui/status_screen.c` for
   Status, and `shared/ui/question_screen.c` for Reset and Power off. A drive's
-  page opens the browser, `src/browser_screen.c`, which launcher mode uses too.
+  page opens the browser, `shared/ui/browser_screen_fatfs.c`, which launcher
+  mode uses too.
 - **The menu works on the emulator session**, `src/emulator_session.c`,
   which is how its pages see and change the emulator. `src/emulator.c`
   holds it, and each page passes it to the pages it opens, as the
@@ -1059,7 +1060,8 @@ PICO_SDK_PATH=/usr/share/pico-sdk ./pico/picocalc/build.sh pico2
   screen with keys of its own checks `event.is_pressed`, handles its own keys,
   and hands the rest to `ListBoxHandleKey()`: the name being typed, Backspace up
   a folder in the browser, Esc ignored on the list.
-- **The file browser both modes use is `src/file_browser.c`**, which says
+- **The file browser both modes use is `shared/ui/file_browser_fatfs.c`**
+  (wrapped by `shared/ui/browser_screen_fatfs.c`), which says
   which image was chosen and leaves what to do with it to its user.
 - **The VM is paused while it is open**: no batches run and no frames
   are drawn, and on closing, pacing starts again from the present rather

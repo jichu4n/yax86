@@ -6,12 +6,13 @@
 
 #include <stdbool.h>
 
+#include "shared/ui/file_browser_fatfs.h"
 #include "shared/ui/screen.h"
 
-// Show USB mass storage. Once the card or an image has been exported and is
-// taken back, *did_export is set and the screen goes back: the host may have
-// changed the card, so its parent reads it again. did_export must outlive
-// the screen.
-ScreenResult USBStorageScreenOpen(bool* did_export);
+// Show USB mass storage, using browser to pick an image when exporting one.
+// Once the card or an image has been exported and is taken back, *did_export
+// is set and the screen goes back: the host may have changed the card, so its
+// parent reads it again. browser and did_export must outlive the screen.
+ScreenResult USBStorageScreenOpen(FileBrowser* browser, bool* did_export);
 
 #endif  // YAX86_PICOCALC_USB_STORAGE_SCREEN_H

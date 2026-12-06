@@ -24,6 +24,7 @@
 
 #include "init.h"
 #include "settings.h"
+#include "shared/ui/file_browser_fatfs.h"
 #include "southbridge.h"
 #include "vm_config.h"
 #include "vm_list.h"
@@ -56,7 +57,7 @@ typedef enum StartIntent {
 // leaves the launcher menu showing its problem.
 bool LauncherRun(
     const InitStatus* init_status, VMList* vms, Settings* settings,
-    uint8_t* copy_buffer, VMConfig* vm);
+    uint8_t* copy_buffer, FileBrowser* browser, VMConfig* vm);
 
 // Restart the board, leaving a note for the start after it, with name the
 // VM's: to start it again at once, or to show the launcher menu with it

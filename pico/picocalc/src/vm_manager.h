@@ -13,8 +13,9 @@
 #include <stdbool.h>
 #include <stdint.h>
 
-#include "shared/fs/fs_fatfs.h"
 #include "settings.h"
+#include "shared/fs/fs_fatfs.h"
+#include "shared/ui/file_browser_fatfs.h"
 #include "vm_config.h"
 #include "vm_list.h"
 
@@ -27,6 +28,8 @@ typedef struct VMManager {
   // disks are copied through, and how long it is.
   uint8_t* copy_buffer;
   uint32_t copy_buffer_size;
+  // Shared file browser state for choosing existing disk images.
+  FileBrowser* browser;
   // Set by a screen that changed the card, before it goes back: the VM to
   // select once the list is read again, the first if it is not there, and
   // whether to show its screen too.

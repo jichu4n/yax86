@@ -20,6 +20,15 @@ bool VMConfigFatFsRead(
     const VMEntry* vm, VMConfig* config, VMConfigOnIgnoredKey on_ignored_key,
     void* ignored_context, char problem[kVMProblemLength + 1]);
 
+// Save the image in a VM's drive, a path from the card's root or NULL or empty
+// for none, to its `vm.cfg`, through ConfigFileFatFsUpdate(), written as
+// FSRelativePath() makes it from the file's folder. Returns false, with the
+// problem described, if the file could not be read, would be too long, or could
+// not be written.
+bool VMConfigFatFsSaveDrive(
+    const VMConfig* config, uint8_t drive, const char* path,
+    char problem[kVMProblemLength + 1]);
+
 #ifdef __cplusplus
 }
 #endif  // __cplusplus

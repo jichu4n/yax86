@@ -61,6 +61,9 @@ extern const char kVMsFolder[];
 // Each drive's label - FD1, FD2, HD1, HD2 - as menus and status rows show them.
 extern const char* const kVMDriveLabels[kNumVMDrives];
 
+// Each drive's full name - Floppy disk 1 ... Hard disk 2 - for the menus.
+extern const char* const kVMDriveNames[kNumVMDrives];
+
 // A VM: its name, in capitals, and its file's path from the card's root,
 // `yax86/vm/NAME/vm.cfg`.
 typedef struct VMEntry {

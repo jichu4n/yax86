@@ -47,12 +47,13 @@ static void ShowSelected(uint8_t index) {
 
 ScreenResult VMManagerScreenOpen(
     VMList* vms, Settings* settings, uint8_t* copy_buffer,
-    uint32_t copy_buffer_size) {
+    uint32_t copy_buffer_size, FileBrowser* browser) {
   g_vm_manager = (VMManager){
       .vms = vms,
       .settings = settings,
       .copy_buffer = copy_buffer,
       .copy_buffer_size = copy_buffer_size,
+      .browser = browser,
   };
   ShowSelected(0);
   return ScreenOpen(&kVMManagerScreen);

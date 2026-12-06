@@ -78,6 +78,7 @@ add_library(yax86_shared_fs_path STATIC
 target_include_directories(yax86_shared_fs_path PUBLIC "${CMAKE_SOURCE_DIR}")
 
 add_library(yax86_shared_fs_fatfs STATIC
+  fs/file_list_fatfs.c
   fs/fs_fatfs.c
 )
 target_include_directories(yax86_shared_fs_fatfs PUBLIC "${CMAKE_SOURCE_DIR}")
@@ -99,6 +100,13 @@ add_library(yax86_shared_ui STATIC
 )
 target_include_directories(yax86_shared_ui PUBLIC "${CMAKE_SOURCE_DIR}")
 target_link_libraries(yax86_shared_ui PUBLIC yax86_shared_vm)
+
+add_library(yax86_shared_ui_fatfs STATIC
+  ui/browser_screen_fatfs.c
+  ui/file_browser_fatfs.c
+)
+target_include_directories(yax86_shared_ui_fatfs PUBLIC "${CMAKE_SOURCE_DIR}")
+target_link_libraries(yax86_shared_ui_fatfs PUBLIC yax86_shared_ui yax86_shared_fs_fatfs yax86_shared_disk_fatfs yax86_shared_vm)
 
 add_library(yax86_shared_vm STATIC
   vm/vm_config.c
@@ -143,6 +151,7 @@ target_link_libraries(fs_path_tests PRIVATE yax86_shared_fs_path gtest_main)
 gtest_discover_tests(fs_path_tests)
 
 add_executable(fs_fatfs_tests
+  fs/file_list_fatfs_test.cpp
   fs/fs_fatfs_test.cpp
   fs/fatfs_test_disk.cpp
 )
@@ -156,6 +165,13 @@ gtest_discover_tests(pacer_tests)
 add_executable(ui_tests ui/ui_test.cpp)
 target_link_libraries(ui_tests PRIVATE yax86_shared_ui gtest_main)
 gtest_discover_tests(ui_tests)
+
+add_executable(ui_fatfs_tests
+  ui/file_browser_fatfs_test.cpp
+  fs/fatfs_test_disk.cpp
+)
+target_link_libraries(ui_fatfs_tests PRIVATE yax86_shared_ui_fatfs gtest_main)
+gtest_discover_tests(ui_fatfs_tests)
 
 add_executable(disk_fatfs_tests
   disk/disk_fatfs_test.cpp

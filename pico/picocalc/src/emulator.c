@@ -14,7 +14,6 @@
 #include "emulator_menu_screen.h"
 #include "emulator_session.h"
 #include "emulator_status_bar.h"
-#include "file_list.h"
 #include "floppy.h"
 #include "harddisk.h"
 #include "hardware/clocks.h"
@@ -115,6 +114,7 @@ typedef struct RuntimeStatus {
 // launcher until the VM starts; and the card's VMs and settings.
 static const InitStatus* g_init_status;
 static uint8_t* g_guest_ram;
+static FileBrowser* g_file_browser;
 static const VMList* g_vms;
 static Settings* g_settings;
 // Large enough for either adapter: the CGA's 16KB covers the MDA's 4KB.
@@ -1135,11 +1135,12 @@ static __noinline void OpenDrives(void) {
 
 void EmulatorInit(
     const InitStatus* init_status, const VMList* vms, Settings* settings,
-    uint8_t* guest_ram) {
+    uint8_t* guest_ram, FileBrowser* browser) {
   g_init_status = init_status;
   g_vms = vms;
   g_settings = settings;
   g_guest_ram = guest_ram;
+  g_file_browser = browser;
 }
 
 static void SetSpeedMode(VMSpeed speed) {
@@ -1153,6 +1154,7 @@ void EmulatorRun(VMConfig* vm) {
   g_speed_mode = g_has_vm ? vm->speed : kVMSpeed1x;
   g_session.config = vm;
   g_session.fdc = &g_platform.fdc;
+  g_session.browser = g_file_browser;
   g_session.speed = &g_speed_mode;
   g_session.set_speed = SetSpeedMode;
   OpenDrives();

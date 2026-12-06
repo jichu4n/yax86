@@ -42,6 +42,7 @@ static VMList* g_vms;
 static Settings* g_settings;
 static uint8_t* g_copy_buffer;
 static uint32_t g_copy_buffer_size;
+static FileBrowser* g_browser;
 static LauncherMenuExit* g_exit;
 // The list box: the item selected, and whether the menu has changed since it
 // was last drawn.
@@ -90,12 +91,13 @@ static void SetSelected(uint8_t item) {
 
 ScreenResult LauncherMenuScreenOpen(
     VMList* vms, Settings* settings, uint8_t* copy_buffer,
-    uint32_t copy_buffer_size, uint8_t selected, uint32_t countdown_ms,
-    LauncherMenuExit* exit) {
+    uint32_t copy_buffer_size, FileBrowser* browser, uint8_t selected,
+    uint32_t countdown_ms, LauncherMenuExit* exit) {
   g_vms = vms;
   g_settings = settings;
   g_copy_buffer = copy_buffer;
   g_copy_buffer_size = copy_buffer_size;
+  g_browser = browser;
   g_exit = exit;
   g_top_row = 0;
   SetSelected(selected);
@@ -131,9 +133,9 @@ static ScreenResult OnSelect(void) {
   switch (g_opened) {
     case kMenuRowVMManager:
       return VMManagerScreenOpen(
-          g_vms, g_settings, g_copy_buffer, g_copy_buffer_size);
+          g_vms, g_settings, g_copy_buffer, g_copy_buffer_size, g_browser);
     case kMenuRowUSB:
-      return USBStorageScreenOpen(&g_did_export);
+      return USBStorageScreenOpen(g_browser, &g_did_export);
     default:
       return SettingsScreenOpen(g_settings);
   }
