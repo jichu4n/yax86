@@ -53,7 +53,7 @@ ScreenResult VMMemoryScreenOpen(uint16_t* chosen) {
   return ScreenOpen(&kVMMemoryScreen);
 }
 
-static ScreenResult OnKey(SouthbridgeKeyEvent event) {
+static ScreenResult OnKey(UIKeyEvent event) {
   switch (ListBoxHandleKeyEvent(&g_list_box, event, kNumPresets)) {
     case kListBoxActionSelect:
       *g_chosen = kPresets[g_list_box.selected];

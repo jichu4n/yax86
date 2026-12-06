@@ -83,7 +83,7 @@ static __noinline void ChooseDisplayTimeout(void) {
   SYSTEM_WARN("display_timeout_not_saved", Y_LOG_STRING("problem", problem));
 }
 
-static ScreenResult OnKey(SouthbridgeKeyEvent event) {
+static ScreenResult OnKey(UIKeyEvent event) {
   switch (ListBoxHandleKeyEvent(&g_list_box, event, kNumPresets)) {
     case kListBoxActionSelect:
       ChooseDisplayTimeout();

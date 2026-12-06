@@ -21,18 +21,9 @@ static const char* const kFloppyDriveTypeLabels[Y_FDC_NUM_DRIVE_TYPES] = {
     [Y_FDC_DRIVE_TYPE_1440KB] = "1.44MB",
 };
 
-static const char* const kSpeedLabels[kNumVMSpeeds] = {
-    [kVMSpeed1x] = "4.77MHz",
-    [kVMSpeedMax] = "Max",
-};
-
 const char* VMConfigFloppyDriveTypeLabel(YFDCDriveType type) {
   return kFloppyDriveTypeLabels
       [type < Y_FDC_NUM_DRIVE_TYPES ? type : Y_FDC_DRIVE_TYPE_360KB];
-}
-
-const char* VMConfigSpeedLabel(VMSpeed speed) {
-  return kSpeedLabels[speed < kNumVMSpeeds ? speed : kVMSpeed1x];
 }
 
 static __noinline void LogIgnoredKey(

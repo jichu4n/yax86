@@ -129,7 +129,7 @@ static ScreenResult OnSelect(void) {
   return ScreenStays();
 }
 
-static ScreenResult OnKey(SouthbridgeKeyEvent event) {
+static ScreenResult OnKey(UIKeyEvent event) {
   switch (ListBoxHandleKeyEvent(&g_list_box, event, NumItems())) {
     case kListBoxActionSelect:
       return OnSelect();

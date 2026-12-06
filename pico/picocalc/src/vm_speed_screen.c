@@ -33,7 +33,7 @@ ScreenResult VMSpeedScreenOpen(VMSpeed* chosen) {
   return ScreenOpen(&kVMSpeedScreen);
 }
 
-static ScreenResult OnKey(SouthbridgeKeyEvent event) {
+static ScreenResult OnKey(UIKeyEvent event) {
   switch (ListBoxHandleKeyEvent(&g_list_box, event, kNumVMSpeeds)) {
     case kListBoxActionSelect:
       *g_chosen = kSpeeds[g_list_box.selected];

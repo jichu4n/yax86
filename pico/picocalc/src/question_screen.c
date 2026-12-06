@@ -28,7 +28,7 @@ ScreenResult QuestionScreenOpen(const Question* question, bool* is_confirmed) {
   return ScreenOpen(&kQuestionScreen);
 }
 
-static ScreenResult OnKey(SouthbridgeKeyEvent event) {
+static ScreenResult OnKey(UIKeyEvent event) {
   switch (ListBoxHandleKeyEvent(&g_list_box, event, kNumQuestionItems)) {
     case kListBoxActionSelect:
       *g_is_confirmed = g_list_box.selected == kQuestionAction;

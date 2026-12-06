@@ -49,7 +49,7 @@ ScreenResult VMFloppyTypeScreenOpen(YFDCDriveType* chosen, bool* is_present) {
   return ScreenOpen(&kVMFloppyTypeScreen);
 }
 
-static ScreenResult OnKey(SouthbridgeKeyEvent event) {
+static ScreenResult OnKey(UIKeyEvent event) {
   const uint8_t num_leading_rows = NumLeadingRows();
   switch (ListBoxHandleKeyEvent(
       &g_list_box, event, num_leading_rows + kNumDriveTypes)) {

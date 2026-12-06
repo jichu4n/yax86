@@ -167,7 +167,6 @@ add_executable(yax86_picocalc
     src/emulator_session.c
     src/text.c
     src/typing.c
-    src/box.c
     src/file_browser.c
     src/list_box.c
     src/usb_storage_screen.c
@@ -196,6 +195,9 @@ add_executable(yax86_picocalc
     "${YAX86_ROOT}/shared/fs/fs_path.c"
     "${YAX86_ROOT}/shared/fs/fs_fatfs.c"
     "${YAX86_ROOT}/shared/pacing/pacer.c"
+    "${YAX86_ROOT}/shared/ui/box.c"
+    "${YAX86_ROOT}/shared/ui/list_box.c"
+    "${YAX86_ROOT}/shared/ui/screen.c"
     "${YAX86_ROOT}/shared/vm/vm_config.c"
     "${YAX86_ROOT}/shared/vm/vm_config_fatfs.c"
     "${YAX86_ROOT}/shared/vm/vm_list_fatfs.c"

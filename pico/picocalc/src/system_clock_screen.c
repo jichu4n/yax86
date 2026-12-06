@@ -54,7 +54,7 @@ static __noinline void ChooseSystemClock(void) {
   SYSTEM_WARN("system_clock_not_saved", Y_LOG_STRING("problem", problem));
 }
 
-static ScreenResult OnKey(SouthbridgeKeyEvent event) {
+static ScreenResult OnKey(UIKeyEvent event) {
   switch (ListBoxHandleKeyEvent(&g_list_box, event, kNumSystemClocks)) {
     case kListBoxActionSelect:
       ChooseSystemClock();

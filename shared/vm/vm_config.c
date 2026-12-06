@@ -53,6 +53,11 @@ static const char* const kSpeedNames[kNumVMSpeeds] = {
     [kVMSpeedMax] = "max",
 };
 
+static const char* const kSpeedLabels[kNumVMSpeeds] = {
+    [kVMSpeed1x] = "4.77MHz",
+    [kVMSpeedMax] = "Max",
+};
+
 const char* VMConfigFloppyDriveTypeName(YFDCDriveType type) {
   return kFloppyDriveTypeNames
       [type < Y_FDC_NUM_DRIVE_TYPES ? type : Y_FDC_DRIVE_TYPE_360KB];
@@ -90,6 +95,10 @@ static bool VideoAdapterFromName(const char* name, YVideoAdapter* adapter) {
 
 const char* VMConfigSpeedName(VMSpeed speed) {
   return kSpeedNames[speed < kNumVMSpeeds ? speed : kVMSpeed1x];
+}
+
+const char* VMConfigSpeedLabel(VMSpeed speed) {
+  return kSpeedLabels[speed < kNumVMSpeeds ? speed : kVMSpeed1x];
 }
 
 static bool SpeedFromName(const char* name, VMSpeed* speed) {

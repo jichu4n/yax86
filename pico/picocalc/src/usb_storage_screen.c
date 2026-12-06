@@ -8,9 +8,9 @@
 #include "browser_screen.h"
 #include "disk_image.h"
 #include "display.h"
-#include "shared/fs/fs_fatfs.h"
 #include "list_box.h"
 #include "runtime_log.h"
+#include "shared/fs/fs_fatfs.h"
 #include "status_bar.h"
 #include "text.h"
 #include "usb_storage.h"
@@ -85,7 +85,7 @@ static __noinline ScreenResult ShareImage(void) {
   return USBStorageActiveScreenOpen(&g_image, &g_did_stop);
 }
 
-static ScreenResult OnKey(SouthbridgeKeyEvent event) {
+static ScreenResult OnKey(UIKeyEvent event) {
   switch (ListBoxHandleKeyEvent(&g_list_box, event, kNumUSBItems)) {
     case kListBoxActionSelect:
       if (g_list_box.selected == kUSBImage) {
