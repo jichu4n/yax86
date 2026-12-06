@@ -1,7 +1,6 @@
-// A double-lined text box drawn over the guest's 80x25 screen in CGA colors,
-// with a centered title in its top edge and rows of text and selectable items
-// inside. Both the PicoCalc (80x32, 4x10) and T-Deck (80x26, 4x9) share the
-// 80x25 guest area and compose boxes from this.
+// A double-lined text box drawn over the guest's 80x25 text screen in CGA
+// colors, with a centered title in its top edge and rows of text and
+// selectable items inside.
 #ifndef YAX86_SHARED_UI_BOX_H
 #define YAX86_SHARED_UI_BOX_H
 
@@ -15,7 +14,9 @@ extern "C" {
 enum {
   // Columns of a text row, matching the 80-column guest screen.
   kBoxMaxColumns = 80,
-  // The most rows a box can have (tallest screen needs 13 rows).
+  // The most rows a box can have. The tallest, the VM summary page with two
+  // machine lines and two drive lines over its four items, needs 13. A row is
+  // 160 bytes of SRAM.
   kBoxMaxRows = 13,
   // The guest's text screen rows, which boxes center on.
   kBoxGuestRows = 25,

@@ -1,6 +1,18 @@
-// A list box built on box.h: portable UI key events, selection movement with
-// wrap-around and paging, scroll tracking with border arrows, and item-list
-// layout.
+// A list box: a box over the guest's screen that lists items, one of them
+// selected, such as a launcher's VMs, settings, or in-VM menu pages.
+//
+// This has what they have in common, apart from drawing the box itself, which
+// is box.h's:
+//
+// - handling a key: moving the selection with the move keys, and telling the
+//   screen whether Enter or Space selected the item, or Esc or Backspace went
+//   back;
+// - keeping the selected row of a long list in view, with arrows on the border
+//   where there is more;
+// - drawing the items, under lines of text if there are any.
+//
+// A list box's state is its screen's. These functions take it and the top row
+// of a list as parameters, and keep nothing of their own.
 #ifndef YAX86_SHARED_UI_LIST_BOX_H
 #define YAX86_SHARED_UI_LIST_BOX_H
 
@@ -14,10 +26,12 @@ extern "C" {
 #endif  // __cplusplus
 
 enum {
-  // Narrow centered box width and full-screen width, in columns.
+  // The width of a box, in columns. Most boxes are narrow, centered on the
+  // guest's screen. Wide pages such as status take the screen's whole width.
   kListBoxNarrowColumns = 40,
   kListBoxWideColumns = kBoxMaxColumns,
-  // Rows inside a full-height list box. Page Up and Page Down move this far.
+  // The rows of a list, which with its edges fill the most rows a box can
+  // have. Page Up and Page Down move this far.
   kListBoxRows = kBoxMaxRows - 2,
 };
 
@@ -39,28 +53,32 @@ typedef enum UIKey {
 
 typedef struct UIKeyEvent {
   UIKey key;
-  // True for a key press or repeat; false for a release.
+  // True for a key press or a held key's repeat; false for a release.
   bool is_pressed;
   // Printable ASCII character when key == kUIKeyChar, 0 otherwise.
   char character;
 } UIKeyEvent;
 
-// A list box's state, owned by its screen.
+// A list box's state.
 typedef struct ListBox {
   // The index of the item selected.
   uint8_t selected;
   // Whether what is on the panel is out of date, so that the box is to be
-  // drawn again.
+  // drawn again. A key that moves the selection sets it. A screen points the
+  // stack at it as its dirty flag, and the stack clears it once the screen has
+  // drawn.
   bool is_dirty;
 } ListBox;
 
 // What a key did in a list box, which the screen acts on.
 typedef enum ListBoxAction {
-  // Nothing for the screen to do.
+  // Nothing for the screen to do: a key released, or one a list box has no use
+  // for.
   kListBoxActionNone = 0,
-  // A move key moved the selection (if there were items to move among).
+  // A move key, which moved the selection if there were items to move among. A
+  // long list keeps the selected row in view.
   kListBoxActionMoved,
-  // Enter or Space: carry out the selected item.
+  // Enter or Space: the selected item is to be carried out.
   kListBoxActionSelect,
   // Esc or Backspace: go back.
   kListBoxActionBack,
@@ -74,22 +92,27 @@ bool ListBoxIsMoveKey(UIKey key);
 
 // Move *selected for a move key, in a list with num_items items. Up and Down
 // wrap around, and Page Up and Page Down stop at the ends. Returns whether
-// there are items to move among.
+// there are items to move among, which is when the box needs drawing again.
 bool ListBoxMove(UIKey key, uint8_t num_items, uint8_t* selected);
 
-// Handle a pressed UIKey in a list box with num_items items.
+// Handle a pressed UIKey in a list box with num_items items. A move key moves
+// the selection, and Enter, Space, Esc and Backspace say what the screen is to
+// do.
 ListBoxAction ListBoxHandleKey(ListBox* list_box, UIKey key, uint8_t num_items);
 
-// Keep row among a list's kListBoxRows visible rows, with *top at the top.
+// Keep row among a list's rows, with *top the row at the top of them.
 void ListBoxScrollTo(uint8_t row, uint8_t* top);
 
-// Draw up and down arrows on a list's right border where it has more rows than
-// it shows, above or below.
+// Draw up and down arrows on a list's border where it has more rows than it
+// shows, above or below. The list has num_rows rows in all, and shows them
+// from top.
 void ListBoxDrawScrollArrows(Box* box, uint8_t top, uint8_t num_rows);
 
-// Draw items[0..num_items) under lines[0..num_lines) (if any), with selected
-// highlighted. If is_list_sized is true, the box is at least kListBoxRows + 2
-// rows tall and has no blank row above the items when there are no lines.
+// Draw the items, num_items of them, under the lines of text, num_lines of
+// them, if there are any, with the item at selected marked. If is_list_sized
+// is set, the box is at least the size of a list, and has no blank row above
+// the items when there are no lines: at power on there is no guest's screen to
+// draw under a smaller box to hide the list's.
 void ListBoxDrawItems(
     Box* box, const char* title, const char* const* lines, uint8_t num_lines,
     const BoxItem* items, uint8_t num_items, uint8_t selected,

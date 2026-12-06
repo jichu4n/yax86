@@ -95,6 +95,7 @@ const Screen kSpeedScreen = {
 // ============================================================================
 
 static ListBox g_status_list;
+static MenuStatusLine g_status_lines[kMenuNumStatusLines];
 static uint64_t g_status_refreshed_us;
 extern const Screen kStatusScreen;
 
@@ -127,6 +128,7 @@ static ScreenResult StatusOnTick(void) {
 }
 
 static void StatusOnDraw(Box* box) {
+  g_config->describe_status(g_status_lines);
   BoxPlace(box, kListBoxWideColumns, kMenuNumStatusLines + 4);
   uint8_t row = 0;
   BoxEdgeRow(&box->text[row++], box->columns, true, "Status");
@@ -134,11 +136,10 @@ static void StatusOnDraw(Box* box) {
   for (uint8_t i = 0; i < kMenuNumStatusLines; ++i) {
     BoxTextRow* text = &box->text[row++];
     BoxBlankRow(text, box->columns);
+    BoxPutText(text, box->columns, 2, g_status_lines[i].label, kBoxAttrTitle);
     BoxPutText(
-        text, box->columns, 2, g_config->status_lines[i].label, kBoxAttrTitle);
-    BoxPutText(
-        text, box->columns, 2 + kStatusLabelColumns,
-        g_config->status_lines[i].value, kBoxAttrText);
+        text, box->columns, 2 + kStatusLabelColumns, g_status_lines[i].value,
+        kBoxAttrText);
   }
   BoxBlankRow(&box->text[row++], box->columns);
   BoxEdgeRow(&box->text[row], box->columns, false, NULL);

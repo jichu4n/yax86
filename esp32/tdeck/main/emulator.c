@@ -139,13 +139,18 @@ typedef struct BoxShown {
 static ScreenStack g_screen_stack;
 static MenuExit g_menu_exit;
 static MenuConfig g_menu_config;
-static MenuStatusLine g_status_lines[kMenuNumStatusLines];
 static BoxShown g_box_shown;
 static bool g_is_box_pending;
 static bool g_is_left_shift_held;
 static bool g_is_right_shift_held;
 static bool g_is_dollar_held;
+// Physical keys held when the menu closed whose releases should not go to the
+// guest as stray break codes.
+static uint64_t g_swallowed_releases;
 static int64_t g_next_paused_status_us;
+
+static Y_NOINLINE void DescribeStatus(
+    MenuStatusLine lines[kMenuNumStatusLines]);
 
 // ============================================================================
 // The machine
@@ -404,7 +409,7 @@ static void OpenMenu(void) {
   g_menu_config = (MenuConfig){
       .speed = &g_speed_mode,
       .set_speed = SetSpeedMode,
-      .status_lines = g_status_lines,
+      .describe_status = DescribeStatus,
       .now_us = NowUs,
       .exit = &g_menu_exit,
   };
@@ -416,6 +421,12 @@ static void OpenMenu(void) {
 static void CloseMenu(void) {
   if (g_menu_exit == kMenuExitReset) {
     FlushDisksAndRestart();
+  }
+  if (g_is_left_shift_held) {
+    g_swallowed_releases |= 1ull << kKeyLeftShift;
+  }
+  if (g_is_right_shift_held) {
+    g_swallowed_releases |= 1ull << kKeyRightShift;
   }
   PacerResume(&g_pacer, &g_platform, NowUs());
   RedrawGuest();
@@ -447,6 +458,12 @@ static void TakeKey(KeyboardEvent event) {
   const bool menu_was_open = ScreenStackIsOpen(&g_screen_stack);
   const bool is_hotkey = TrackMenuHotkey(event);
   if (!menu_was_open) {
+    if (event.is_pressed) {
+      g_swallowed_releases &= ~bit;
+    } else if (g_swallowed_releases & bit) {
+      g_swallowed_releases &= ~bit;
+      return;
+    }
     SendScancodes(KeymapHandleEvent(event, NowMs()));
     if (is_hotkey) {
       OpenMenu();
@@ -685,12 +702,11 @@ static size_t Filled(int written, size_t size) {
 }
 
 static size_t FormatDriveSummary(
-    char* buffer, size_t size, const char* label, const DiskImage* image,
-    const char* instead) {
+    char* buffer, size_t size, const char* label, const DiskImage* image) {
   if (image->status != kDiskImageOpen) {
     return Filled(
         snprintf(
-            buffer, size, "%s %s, %s  ", label, instead,
+            buffer, size, "%s %s  ", label,
             DiskImageDescribeStatus(image->status)),
         size);
   }
@@ -755,14 +771,13 @@ static Y_NOINLINE void DescribeStatus(
   const DiskImage* const fd1 = FloppyDrivesGetImage(&g_floppies, kFloppyDriveA);
   const DiskImage* const fd2 = FloppyDrivesGetImage(&g_floppies, kFloppyDriveB);
   size_t flen = 0;
-  if (fd1->status == kDiskImageOpen || fd1->status != kDiskImageEjected) {
-    flen += FormatDriveSummary(
-        lines[5].value + flen, size - flen, "FD1:", fd1,
-        g_has_vm ? "empty" : "built in");
+  if (!g_has_vm) {
+    flen += Filled(snprintf(lines[5].value, size, "FD1: built in  "), size);
+  } else if (fd1->status != kDiskImageEjected) {
+    flen += FormatDriveSummary(lines[5].value + flen, size - flen, "FD1:", fd1);
   }
-  if (fd2->status == kDiskImageOpen || fd2->status != kDiskImageEjected) {
-    flen += FormatDriveSummary(
-        lines[5].value + flen, size - flen, "FD2:", fd2, "empty");
+  if (fd2->status != kDiskImageEjected) {
+    flen += FormatDriveSummary(lines[5].value + flen, size - flen, "FD2:", fd2);
   }
   if (flen == 0) {
     snprintf(lines[5].value, size, "none");
@@ -772,12 +787,10 @@ static Y_NOINLINE void DescribeStatus(
   const DiskImage* const hd2 = HardDiskDrivesGetImage(&g_harddisks, kHardDisk2);
   size_t hlen = 0;
   if (hd1->status != kDiskImageEjected) {
-    hlen += FormatDriveSummary(
-        lines[6].value + hlen, size - hlen, "HD1:", hd1, "empty");
+    hlen += FormatDriveSummary(lines[6].value + hlen, size - hlen, "HD1:", hd1);
   }
   if (hd2->status != kDiskImageEjected) {
-    hlen += FormatDriveSummary(
-        lines[6].value + hlen, size - hlen, "HD2:", hd2, "empty");
+    hlen += FormatDriveSummary(lines[6].value + hlen, size - hlen, "HD2:", hd2);
   }
   if (hlen == 0) {
     snprintf(lines[6].value, size, "none");
@@ -801,7 +814,6 @@ static Y_NOINLINE void DrawMenu(void) {
   if (box == NULL) {
     return;
   }
-  DescribeStatus(g_status_lines);
   if (ScreenStackDraw(&g_screen_stack, box)) {
     g_is_box_pending = true;
   }

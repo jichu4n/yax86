@@ -241,8 +241,7 @@ static void DisplayTask(void* argument) {
     if (backlight != 0) {
       LcdSetBacklight(backlight);
     }
-    const bool should_be_on =
-        __atomic_load_n(&g_should_be_on, __ATOMIC_ACQUIRE);
+    const bool should_be_on = __atomic_load_n(&g_should_be_on, __ATOMIC_ACQUIRE);
     if (should_be_on != g_is_on) {
       g_is_on = should_be_on;
       LcdSetPower(should_be_on);
@@ -313,8 +312,8 @@ void DisplayStart(Font4x9 font) {
   static StaticTask_t task;
   static StackType_t stack[kDisplayTaskStackSize];
   g_task = xTaskCreateStaticPinnedToCore(
-      DisplayTask, "display", kDisplayTaskStackSize, NULL, kDisplayTaskPriority,
-      stack, &task, kDisplayTaskCore);
+      DisplayTask, "display", kDisplayTaskStackSize, NULL,
+      kDisplayTaskPriority, stack, &task, kDisplayTaskCore);
 }
 
 void DisplaySetFont(Font4x9 font) {

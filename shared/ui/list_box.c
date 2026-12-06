@@ -84,6 +84,9 @@ void ListBoxDrawItems(
                     : 0;
   }
   const uint8_t text_rows = num_lines > 0 ? (uint8_t)(num_lines + 1) : 0;
+  // The edges, a blank row either side of the items, and the lines with a
+  // blank row under them - or at power on, the list's size, as there is no
+  // guest's screen to draw under a smaller box to hide the list's.
   uint8_t rows = (uint8_t)(num_items + 4 + text_rows);
   if (is_list_sized && rows < kListBoxRows + 2) {
     rows = kListBoxRows + 2;

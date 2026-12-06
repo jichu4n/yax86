@@ -31,8 +31,8 @@ typedef struct MenuConfig {
   // Authoritative speed mode and setter for applying changes immediately.
   const VMSpeed* speed;
   void (*set_speed)(VMSpeed speed);
-  // Status lines kept fresh by the emulator before drawing.
-  const MenuStatusLine* status_lines;
+  // Populate the Status page's lines when it draws.
+  void (*describe_status)(MenuStatusLine lines[kMenuNumStatusLines]);
   // Monotonic microsecond clock for the Status page's 1-second refresh.
   uint64_t (*now_us)(void);
   // Written before the menu closes.
