@@ -3,8 +3,8 @@
 #ifndef YAX86_PICOCALC_DISPLAY_TIMEOUT_SCREEN_H
 #define YAX86_PICOCALC_DISPLAY_TIMEOUT_SCREEN_H
 
-#include "screen.h"
 #include "settings.h"
+#include "shared/ui/screen.h"
 
 // Show the display timeout presets, with the one matching settings selected.
 // settings must outlive the screen: choosing a preset sets it there and saves

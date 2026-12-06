@@ -7,8 +7,8 @@
 #include "display.h"
 #include "init.h"
 #include "launcher_status_bar.h"
-#include "list_box.h"
 #include "runtime_log.h"
+#include "shared/ui/list_box.h"
 #include "status_bar.h"
 
 enum {

@@ -475,3 +475,40 @@ bool KeymapNextTyping(KeyboardEvent* event) {
   --g_typing_length;
   return true;
 }
+
+UIKeyEvent KeymapToUIKey(KeyboardEvent event, bool is_fn_held) {
+  UIKeyEvent ui = {
+      .key = kUIKeyNone,
+      .is_pressed = event.is_pressed,
+      .character = '\0',
+  };
+  switch (event.key) {
+    case kKeyTrackballUp:
+      ui.key = is_fn_held ? kUIKeyPageUp : kUIKeyUp;
+      break;
+    case kKeyTrackballDown:
+      ui.key = is_fn_held ? kUIKeyPageDown : kUIKeyDown;
+      break;
+    case kKeyTrackballLeft:
+      ui.key = kUIKeyLeft;
+      break;
+    case kKeyTrackballRight:
+      ui.key = kUIKeyRight;
+      break;
+    case kKeyTrackballClick:
+      ui.key = is_fn_held ? kUIKeyEsc : kUIKeyEnter;
+      break;
+    case kKeyEnter:
+      ui.key = kUIKeyEnter;
+      break;
+    case kKeySpace:
+      ui.key = kUIKeySpace;
+      break;
+    case kKeyBackspace:
+      ui.key = kUIKeyBackspace;
+      break;
+    default:
+      break;
+  }
+  return ui;
+}

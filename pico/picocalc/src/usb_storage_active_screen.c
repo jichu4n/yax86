@@ -4,12 +4,12 @@
 #include <stdint.h>
 #include <stdio.h>
 
-#include "box.h"
 #include "display.h"
-#include "list_box.h"
 #include "pico/time.h"
 #include "runtime_log.h"
 #include "sdcard.h"
+#include "shared/ui/box.h"
+#include "shared/ui/list_box.h"
 #include "usb_storage.h"
 #include "usb_storage_disconnect_screen.h"
 
@@ -82,7 +82,7 @@ static ScreenResult Disconnect(void) {
   return StopSharing();
 }
 
-static ScreenResult OnKey(SouthbridgeKeyEvent event) {
+static ScreenResult OnKey(UIKeyEvent event) {
   switch (ListBoxHandleKeyEvent(&g_list_box, event, 1)) {
     case kListBoxActionSelect:
     case kListBoxActionBack:

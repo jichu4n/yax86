@@ -513,20 +513,22 @@ PICO_SDK_PATH=/usr/share/pico-sdk ./pico/picocalc/build.sh pico2
   and runs the loop until a VM is loaded. Once the menu closes it loads the
   VM selected, or reads the card again, and shows the menu again if no VM
   loaded. The loop answers debug commands, its own and the common ones.
-  Through `src/screen.c`, it hands the screen showing its keys, a tick for
+  Through `shared/ui/screen.h` (`ScreenStack`), it translates key events with
+  `KeymapToUIKey()`, clears any status-bar problem on a key press before
+  dispatching, and hands the screen showing its keys, a tick for
   what happens with time, and a box to draw in. It composes the status
-  rows itself, with `src/launcher_status_bar.c`, from the keys `ScreenHint()`
-  gives: the router leaves the rows to each loop, as the VM's have its
-  drives and locks too. A `Screen` is those functions, `on_key`, `on_tick`
-  and `on_draw`, with `on_resume` for showing again and its page's name for
-  the report. The router keeps the screens as a stack, the list at the
+  rows itself, with `src/launcher_status_bar.c`, from the keys
+  `ScreenStackHint()` gives: the router leaves the rows to each loop, as the
+  VM's have its drives and locks too. A `Screen` is those functions, `on_key`,
+  `on_tick` and `on_draw`, with `on_resume` for showing again and its page's
+  name for the report. The router keeps the screens as a stack, the list at the
   bottom, and only the one on top is called, so the stack's depth adds
   nothing to core 0's. Calls go one way, from the loop to the screen and
   from the screen down.
 - **A screen draws into the box the loop hands it, and the loop sends it**:
-  the loop takes a box from `DisplayBeginBox()`, `ScreenDraw(box)` says
-  whether the screen drew into it, and the loop then sends it to core 1
-  with `DisplayEndBox()`. A screen draws only when its dirty flag, the
+  the loop takes a box from `DisplayBeginBox()`,
+  `ScreenStackDraw(&g_screen_stack, box)` says whether the screen drew into it,
+  and the loop then sends it to core 1 with `DisplayEndBox()`. A screen draws only when its dirty flag, the
   `bool` its `Screen.is_dirty` points at, is set. The router sets it when the
   screen opens and when it shows again, and clears it once `on_draw` has
   drawn, so `on_draw` only draws, and an `on_resume` with nothing to do is
@@ -536,8 +538,9 @@ PICO_SDK_PATH=/usr/share/pico-sdk ./pico/picocalc/build.sh pico2
   last.
 - **A screen whose figures change with time reads the clock itself**, in
   its `on_tick`, and sets its dirty flag when they are due: USB mass
-  storage while it shares, and the in-VM menu's Status page, each every
-  second. Both modes' loops call `ScreenTick()` on every pass while a
+  storage while it shares, and the in-VM menu's Status page (via its `now_us`
+  callback in `shared/ui/status_screen.h`), each every
+  second. Both modes' loops call `ScreenStackTick()` on every pass while a
   screen shows. The loop passes no time, since most screens change only on
   a key.
 - **Every page is a screen of its own**, and is opened through its own
@@ -546,7 +549,7 @@ PICO_SDK_PATH=/usr/share/pico-sdk ./pico/picocalc/build.sh pico2
   pointers down; a child writes what it chose through them, and when it
   returns `ScreenBack()` the parent's `on_resume` finds it there. A result
   carries no value, only what the router does: stay, open a screen, back,
-  or close every screen, so `screen.c` knows nothing of VMs and serves any
+  or close every screen, so `shared/ui/screen.h` knows nothing of VMs and serves any
   menu. The list writes the VM chosen through the pointer
   `LauncherMenuScreenOpen()` took, `main.c`'s `g_vm`, and closes; the loop ends when no
   screen is open. Back from the bottom screen closes too. The open
@@ -670,7 +673,7 @@ PICO_SDK_PATH=/usr/share/pico-sdk ./pico/picocalc/build.sh pico2
   Memory - `128K`, `256K`, `384K`, `512K` or `640K`, with `(paged)` on sizes
   above `kPicoGuestSRAMSize`, on `src/vm_memory_screen.c` - Video adapter -
   `CGA` or `MDA`, on `src/vm_video_adapter_screen.c` - Speed - `4.77MHz` or
-  `Max`, on `src/vm_speed_screen.c` - floppy disks 1 and 2,
+  `Max`, on `shared/ui/vm_speed_screen.c` - floppy disks 1 and 2,
   hard disks 1 and 2, and Create. Each floppy drive's page
   (`src/vm_drive_config_screen.c`) has Drive type (`360KB`, `720KB`, `1.2MB` or
   `1.44MB`, on `src/vm_floppy_type_screen.c`), then the disk in the drive:
@@ -1020,11 +1023,11 @@ PICO_SDK_PATH=/usr/share/pico-sdk ./pico/picocalc/build.sh pico2
   typing never does, and close it again. `src/emulator.c` watches for them,
   whether the menu shows or not.
 - **The menu is screens**, as launcher mode's pages are, through
-  `src/screen.c`. `src/emulator_menu_screen.c` is the main page, and opens
+  `shared/ui/screen.h`. `src/emulator_menu_screen.c` is the main page, and opens
   the others: `src/floppy_drive_screen.c` for each drive,
-  `src/status_screen.c`, and `src/question_screen.c` for Reset and Power
-  off. A drive's page opens the browser, `src/browser_screen.c`, which
-  launcher mode uses too.
+  `shared/ui/vm_speed_screen.c` for Speed, `shared/ui/status_screen.c` for
+  Status, and `shared/ui/question_screen.c` for Reset and Power off. A drive's
+  page opens the browser, `src/browser_screen.c`, which launcher mode uses too.
 - **The menu works on the emulator session**, `src/emulator_session.c`,
   which is how its pages see and change the emulator. `src/emulator.c`
   holds it, and each page passes it to the pages it opens, as the
@@ -1033,8 +1036,9 @@ PICO_SDK_PATH=/usr/share/pico-sdk ./pico/picocalc/build.sh pico2
   `vm.cfg`. Inserting a disk closes the menu.
 - **Reset and Power off only decide**: a question answered yes closes the
   menu with an `EmulatorMenuExit`, and `src/emulator.c` carries it out.
-- **The status page's lines are the emulator's**: it fills them in on
-  every pass while the menu shows, and the status screen draws them every
+- **The status page's lines are the emulator's**: `src/emulator.c` passes a
+  `StatusScreenConfig` whose `describe` callback fills `g_status_lines` right
+  before each draw, and `shared/ui/status_screen.c` redraws them every
   second. `System` shows the clock in use (with `(trial)` during a non-default
   clock's 30-second trial or `(reverted)` after a revert), the LCD rate,
   keyboard firmware, key count and guest RAM. `Display` starts with the
@@ -1044,19 +1048,17 @@ PICO_SDK_PATH=/usr/share/pico-sdk ./pico/picocalc/build.sh pico2
   disks the same way, then the time all the drives have spent on the card
   (`HD1: 812r 34w  card 0.412s`). Words in place of `r` and `w`, or the
   drives on one line, run past the box's right edge with two drives busy.
-  Filling them in costs nothing that matters while the VM is paused.
 - **A list box is a box that lists items, one of them selected**: most
-  screens, and the menu's pages. `src/list_box.c` has what they share:
+  screens, and the menu's pages. `shared/ui/list_box.c` has what they share:
   moving the selection, scrolling a long list, and drawing the items. A
   screen keeps a `ListBox`, the item selected and whether it is out of
-  date. It hands the list box each key with `ListBoxHandleKeyEvent()`,
-  which ignores releases, clears the problem, moves the selection and
-  returns a `ListBoxAction`: whether the key selected the item or went
-  back. The screen's `Screen.is_dirty` points at the list box's flag, which a
-  key that moves the selection sets. A screen with keys of its own checks
-  `ListBoxIsKeyPress()`, handles its own keys, and hands the rest to
-  `ListBoxHandleKeyCode()`: the name being typed, Backspace up a folder in
-  the browser, Esc ignored on the list.
+  date. It hands the list box each `UIKeyEvent` with `ListBoxHandleKeyEvent()`,
+  which ignores releases, moves the selection and returns a `ListBoxAction`:
+  whether the key selected the item or went back. The screen's `Screen.is_dirty`
+  points at the list box's flag, which a key that moves the selection sets. A
+  screen with keys of its own checks `event.is_pressed`, handles its own keys,
+  and hands the rest to `ListBoxHandleKey()`: the name being typed, Backspace up
+  a folder in the browser, Esc ignored on the list.
 - **The file browser both modes use is `src/file_browser.c`**, which says
   which image was chosen and leaves what to do with it to its user.
 - **The VM is paused while it is open**: no batches run and no frames
@@ -1069,7 +1071,7 @@ PICO_SDK_PATH=/usr/share/pico-sdk ./pico/picocalc/build.sh pico2
 - **It is a box drawn over the guest's screen**, white on blue in code page
   437's double lined box, a page at a time:
   - the main page: Floppy disk 1; Floppy disk 2, with a second floppy
-    drive; Speed (`4.77MHz` or `Max`, via `src/vm_speed_screen.c`, switching
+    drive; Speed (`4.77MHz` or `Max`, via `shared/ui/vm_speed_screen.c`, switching
     the running VM's speed for the session without overwriting `vm.cfg`);
     Status; Reset; and Power off, with a list of VMs to go back to.
     Esc closes the menu.

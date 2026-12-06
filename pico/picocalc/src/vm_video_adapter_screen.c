@@ -3,9 +3,9 @@
 #include <stddef.h>
 #include <stdint.h>
 
-#include "box.h"
 #include "display.h"
-#include "list_box.h"
+#include "shared/ui/box.h"
+#include "shared/ui/list_box.h"
 #include "vm_config.h"
 
 // Listed in menu order: CGA first, the default, then MDA.
@@ -33,7 +33,7 @@ ScreenResult VMVideoAdapterScreenOpen(YVideoAdapter* chosen) {
   return ScreenOpen(&kVMVideoAdapterScreen);
 }
 
-static ScreenResult OnKey(SouthbridgeKeyEvent event) {
+static ScreenResult OnKey(UIKeyEvent event) {
   switch (ListBoxHandleKeyEvent(&g_list_box, event, Y_VIDEO_NUM_ADAPTERS)) {
     case kListBoxActionSelect:
       *g_chosen = kAdapters[g_list_box.selected];

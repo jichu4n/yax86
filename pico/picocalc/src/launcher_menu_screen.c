@@ -4,11 +4,11 @@
 #include <stddef.h>
 #include <stdio.h>
 
-#include "box.h"
 #include "display.h"
-#include "list_box.h"
 #include "pico/stdlib.h"
 #include "settings_screen.h"
+#include "shared/ui/box.h"
+#include "shared/ui/list_box.h"
 #include "status_bar.h"
 #include "usb_storage_screen.h"
 #include "vm_manager_screen.h"
@@ -104,9 +104,7 @@ ScreenResult LauncherMenuScreenOpen(
   return ScreenOpen(&kLauncherMenuScreen);
 }
 
-bool LauncherMenuScreenIsCounting(void) {
-  return ScreenIsOpen() && g_is_counting;
-}
+bool LauncherMenuScreenIsCounting(void) { return g_is_counting; }
 
 // Show the seconds left before the selected VM starts by itself on the
 // bottom edge, or with 0, nothing there.
@@ -143,22 +141,19 @@ static ScreenResult OnSelect(void) {
 
 // Any key stops the countdown. Up and Down move the selection, and Enter or
 // Space acts on it.
-static ScreenResult OnKey(SouthbridgeKeyEvent event) {
+static ScreenResult OnKey(UIKeyEvent event) {
   g_is_counting = false;
   SetCountdown(0);
   // Esc and Backspace do nothing: the menu is the first screen, with nothing
   // under it to go back to.
-  if (event.key == kKeyCodeEsc || event.key == kKeyCodeBackspace) {
+  if (event.key == kUIKeyEsc || event.key == kUIKeyBackspace) {
     return ScreenStays();
-  }
-  if (event.state != kSouthbridgeKeyReleased && StatusBarClearProblem()) {
-    g_list_box.is_dirty = true;
   }
   // A key held down repeats, which moves through the items as a press does.
-  if (event.state == kSouthbridgeKeyReleased) {
+  if (!event.is_pressed) {
     return ScreenStays();
   }
-  switch (ListBoxHandleKeyCode(&g_list_box, event.key, NumItems())) {
+  switch (ListBoxHandleKey(&g_list_box, event.key, NumItems())) {
     case kListBoxActionMoved:
       ScrollToSelected();
       return ScreenStays();

@@ -21,8 +21,8 @@
 #define YAX86_PICOCALC_EMULATOR_MENU_SCREEN_H
 
 #include "emulator_session.h"
-#include "screen.h"
-#include "status_screen.h"
+#include "shared/ui/screen.h"
+#include "shared/ui/status_screen.h"
 
 // What the emulator is to do once the menu closes.
 typedef enum EmulatorMenuExit {
@@ -38,14 +38,13 @@ typedef enum EmulatorMenuExit {
 //
 // session is the emulator session, whose floppy disks the drives' pages
 // change.
-// status_lines is the status page's lines, which the caller keeps current
-// while the menu shows.
+// status_config configures the status page (line storage, describe callback,
+// and clock).
 //
 // *exit is set to kEmulatorMenuExitResume, and to what the emulator is to do
 // once the menu closes. All of these must outlive the menu.
 ScreenResult EmulatorMenuScreenOpen(
-    EmulatorSession* session,
-    const StatusScreenLine status_lines[kStatusScreenNumLines],
+    EmulatorSession* session, const StatusScreenConfig* status_config,
     EmulatorMenuExit* exit);
 
 #endif  // YAX86_PICOCALC_EMULATOR_MENU_SCREEN_H

@@ -4,10 +4,10 @@
 #include <stddef.h>
 #include <stdio.h>
 
-#include "box.h"
 #include "disk_image.h"
 #include "display.h"
-#include "list_box.h"
+#include "shared/ui/box.h"
+#include "shared/ui/list_box.h"
 #include "vm_config_screen.h"
 #include "vm_delete_screen.h"
 #include "vm_memory_screen.h"
@@ -87,7 +87,7 @@ static ScreenResult OnSelect(void) {
   }
 }
 
-static ScreenResult OnKey(SouthbridgeKeyEvent event) {
+static ScreenResult OnKey(UIKeyEvent event) {
   switch (ListBoxHandleKeyEvent(&g_list_box, event, kNumVMItems)) {
     case kListBoxActionSelect:
       return OnSelect();

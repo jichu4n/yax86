@@ -7,7 +7,7 @@
 #include <stdbool.h>
 #include <stdint.h>
 
-#include "screen.h"
+#include "shared/ui/screen.h"
 #include "vm_manager.h"
 
 // Type a name for the VM at index in vm_manager's list: to rename it, starting

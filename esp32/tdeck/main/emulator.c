@@ -7,10 +7,12 @@
 #include "core/platform.h"
 #include "core/video.h"
 #include "display.h"
+#include "emulator_menu_screen.h"
 #include "esp_attr.h"
 #include "esp_heap_caps.h"
 #include "esp_idf_version.h"
 #include "esp_psram.h"
+#include "esp_system.h"
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
@@ -25,6 +27,7 @@
 #include "shared/disk/harddisk_fatfs.h"
 #include "shared/fs/fs_path.h"
 #include "shared/pacing/pacer.h"
+#include "shared/ui/screen.h"
 #include "speaker.h"
 // Generated into the build directory - see main/CMakeLists.txt.
 #include "generated/dos_floppy_data.h"
@@ -40,21 +43,36 @@ enum {
   // Ahead of real time by at least this much, the task sleeps (FreeRTOS tick
   // is 1ms).
   kMinSleepUs = 2000,
+  // Poll cadence while the in-VM menu is open and the VM is paused.
+  kPausedPollMs = 10,
+  // Status row refresh cadence while the menu is open.
+  kPausedStatusUs = 100 * 1000,
 
-  // The BIOS data area's keyboard flags.
+  // The BIOS data area's keyboard flags and timer tick counter.
   kBIOSKeyboardFlags = 0x417,
+  kBIOSNumTicks = 0x46C,
+  kPITInputHz = 1193182,
+  kPITCountsPerBIOSTick = 65536,
   kFlagScrollLock = 0x10,
   kFlagNumLock = 0x20,
   kFlagCapsLock = 0x40,
   kFlagInsert = 0x80,
+
+  // PC/XT set-1 scancodes for Send Ctrl+Alt+Del.
+  kScanCtrl = 0x1D,
+  kScanAlt = 0x38,
+  kScanDelete = 0x53,
+  kScanBreakBit = 0x80,
 
   // How often the battery is read, in real time: its voltage moves slowly,
   // and each read is a few hundred microseconds on the emulator's core.
   kBatteryReadUs = 10 * 1000 * 1000,
 
   // Status row columns reserved for the machine summary (1..19), before the
-  // layer keys start at column 21.
+  // layer keys start at column 21, and for menu hints (1..69), before the
+  // battery starts at column 70.
   kStatusMachineEndColumn = 20,
+  kStatusHintEndColumn = 70,
 
   // esp32/bench's run peaks under 2KB; the report gives what is left.
   kTaskStackSize = 8 * 1024,
@@ -110,6 +128,31 @@ static uint8_t g_keyboard_backlight;
 
 static BatteryReading g_battery;
 static int64_t g_next_battery_us;
+
+// In-VM menu state and hotkey tracking.
+typedef struct BoxShown {
+  uint8_t columns;
+  uint8_t rows;
+  bool is_drawn;
+} BoxShown;
+
+static ScreenStack g_screen_stack;
+static EmulatorMenuExit g_menu_exit;
+static EmulatorMenuConfig g_menu_config;
+EXT_RAM_BSS_ATTR static StatusScreenLine g_status_lines[kStatusScreenNumLines];
+static StatusScreenConfig g_status_config;
+static BoxShown g_box_shown;
+static bool g_is_box_pending;
+static bool g_is_left_shift_held;
+static bool g_is_right_shift_held;
+static bool g_is_dollar_held;
+// Physical keys held when the menu closed whose releases should not go to the
+// guest as stray break codes.
+static uint64_t g_swallowed_releases;
+static int64_t g_next_paused_status_us;
+
+static Y_NOINLINE void DescribeStatus(
+    StatusScreenLine lines[kStatusScreenNumLines]);
 
 // ============================================================================
 // The machine
@@ -265,8 +308,112 @@ static void SetDisplayOn(bool is_on) {
   RUNTIME_INFO(is_on ? "display_on" : "display_off");
 }
 
+static bool RedrawGuest(void) {
+  g_platform.video.dirty_state.status = Y_VIDEO_FULL_REDRAW;
+  return DisplaySendFrame(&g_platform.video);
+}
+
+static void SetSpeedMode(VMSpeed speed) {
+  g_speed_mode = speed;
+  PacerSetMaxSpeed(&g_pacer, &g_platform, speed == kVMSpeedMax);
+  RUNTIME_INFO(
+      "speed_changed", Y_LOG_STRING("speed", VMConfigSpeedName(speed)));
+}
+
+static void SendCtrlAltDel(void) {
+  static const uint8_t kScancodes[] = {
+      kScanCtrl,
+      kScanAlt,
+      kScanDelete,
+      kScanDelete | kScanBreakBit,
+      kScanAlt | kScanBreakBit,
+      kScanCtrl | kScanBreakBit,
+  };
+  for (size_t i = 0; i < sizeof(kScancodes); ++i) {
+    YKeyboardHandleKeyPress(&g_platform.keyboard, kScancodes[i]);
+  }
+}
+
+static void FlushDisksAndRestart(void) {
+  for (uint8_t drive = 0; drive < kNumFloppyDrives; ++drive) {
+    DiskImageClose(&g_floppies.images[drive]);
+  }
+  for (uint8_t drive = 0; drive < kNumHardDisks; ++drive) {
+    DiskImageClose(&g_harddisks.images[drive]);
+  }
+  RUNTIME_INFO("reset");
+  esp_restart();
+}
+
+// Track both Shift keys and return true when both are held and the second was
+// just pressed.
+static bool TrackMenuHotkey(KeyboardEvent event) {
+  bool* is_held = NULL;
+  if (event.key == kKeyLeftShift) {
+    is_held = &g_is_left_shift_held;
+  } else if (event.key == kKeyRightShift) {
+    is_held = &g_is_right_shift_held;
+  } else {
+    return false;
+  }
+  const bool was_held = *is_held;
+  *is_held = event.is_pressed;
+  return *is_held && !was_held && g_is_left_shift_held && g_is_right_shift_held;
+}
+
+static void OpenMenu(void) {
+  // Release both Shifts in the guest before pausing so neither stays stuck.
+  const uint32_t now_ms = NowMs();
+  SendScancodes(KeymapHandleEvent(
+      (KeyboardEvent){.key = kKeyLeftShift, .is_pressed = false}, now_ms));
+  SendScancodes(KeymapHandleEvent(
+      (KeyboardEvent){.key = kKeyRightShift, .is_pressed = false}, now_ms));
+  PacerPause(&g_pacer, NowUs());
+  g_box_shown.is_drawn = false;
+  g_is_box_pending = false;
+  g_status_config = (StatusScreenConfig){
+      .lines = g_status_lines,
+      .describe = DescribeStatus,
+      .now_us = NowUs,
+      .hint = "Click/Bksp=Back",
+  };
+  g_menu_config = (EmulatorMenuConfig){
+      .speed = &g_speed_mode,
+      .set_speed = SetSpeedMode,
+      .status = &g_status_config,
+      .exit = &g_menu_exit,
+  };
+  if (!ScreenStackShow(
+          &g_screen_stack, EmulatorMenuScreenOpen(&g_menu_config))) {
+    RUNTIME_ERROR("menu_open_failed");
+    PacerResume(&g_pacer, &g_platform, NowUs());
+    return;
+  }
+  g_next_paused_status_us = 0;
+  RUNTIME_INFO("menu_opened");
+}
+
+static void CloseMenu(void) {
+  if (g_menu_exit == kEmulatorMenuExitReset) {
+    FlushDisksAndRestart();
+  }
+  if (g_is_left_shift_held) {
+    g_swallowed_releases |= 1ull << kKeyLeftShift;
+  }
+  if (g_is_right_shift_held) {
+    g_swallowed_releases |= 1ull << kKeyRightShift;
+  }
+  PacerResume(&g_pacer, &g_platform, NowUs());
+  RedrawGuest();
+  if (g_menu_exit == kEmulatorMenuExitCtrlAltDel) {
+    RUNTIME_INFO("ctrl_alt_del");
+    SendCtrlAltDel();
+  }
+  RUNTIME_INFO("menu_closed");
+}
+
 // A key event, from the keyboard or a host alike, through the display's
-// timeout and on to the keymap.
+// timeout, the menu hotkey, and on to either the menu or the keymap.
 static void TakeKey(KeyboardEvent event) {
   const uint64_t bit = 1ull << event.key;
   if (event.is_pressed) {
@@ -280,7 +427,39 @@ static void TakeKey(KeyboardEvent event) {
     g_waking_keys &= ~bit;
     return;
   }
-  SendScancodes(KeymapHandleEvent(event, NowMs()));
+  if (event.key == kKeyDollar) {
+    g_is_dollar_held = event.is_pressed;
+  }
+  const bool menu_was_open = ScreenStackIsOpen(&g_screen_stack);
+  const bool is_hotkey = TrackMenuHotkey(event);
+  if (!menu_was_open) {
+    if (event.is_pressed) {
+      g_swallowed_releases &= ~bit;
+    } else if (g_swallowed_releases & bit) {
+      g_swallowed_releases &= ~bit;
+      return;
+    }
+    SendScancodes(KeymapHandleEvent(event, NowMs()));
+    if (is_hotkey) {
+      OpenMenu();
+    }
+    return;
+  }
+  if (event.is_pressed) {
+    g_swallowed_releases |= bit;
+  } else {
+    g_swallowed_releases &= ~bit;
+  }
+  if (is_hotkey) {
+    ScreenStackHide(&g_screen_stack);
+  } else if (!ScreenStackHandleKey(
+                 &g_screen_stack, KeymapToUIKey(event, g_is_dollar_held))) {
+    RUNTIME_ERROR("menu_stack_overflow");
+    ScreenStackHide(&g_screen_stack);
+  }
+  if (!ScreenStackIsOpen(&g_screen_stack)) {
+    CloseMenu();
+  }
 }
 
 // Every key the T-Deck has pressed since the last batch, or, if none, one
@@ -295,7 +474,9 @@ static void TakeKeys(void) {
   if (!did_take && KeymapNextTyping(&event)) {
     TakeKey(event);
   }
-  SendScancodes(KeymapTick(NowMs()));
+  if (!ScreenStackIsOpen(&g_screen_stack)) {
+    SendScancodes(KeymapTick(NowMs()));
+  }
   if (g_is_display_on && g_display_timeout_s > 0 &&
       esp_timer_get_time() - g_last_key_us >
           (int64_t)g_display_timeout_s * 1000000) {
@@ -420,6 +601,14 @@ static void SendStatus(void) {
     row->chars[i] = ' ';
     row->attrs[i] = kAttrNormal;
   }
+  if (ScreenStackIsOpen(&g_screen_stack)) {
+    PutTextBounded(
+        row, 1, kStatusHintEndColumn, ScreenStackHint(&g_screen_stack),
+        kAttrNormal);
+    PutBattery(row, 70);
+    DisplayEndStatus();
+    return;
+  }
   const char* label = g_has_vm ? g_vm->entry.name : "yax86";
   uint8_t column =
       PutTextBounded(row, 1, kStatusMachineEndColumn, label, kAttrBright);
@@ -472,6 +661,155 @@ static void SendStatus(void) {
   }
   PutBattery(row, 70);
   DisplayEndStatus();
+}
+
+// ============================================================================
+// Status page & menu drawing
+// ============================================================================
+
+static uint64_t GuestClockMs(void) {
+  uint64_t ticks = 0;
+  for (uint32_t i = 0; i < 4; ++i) {
+    ticks |= (uint64_t)YPlatformReadMemoryByte(&g_platform, kBIOSNumTicks + i)
+             << (8 * i);
+  }
+  return ticks * kPITCountsPerBIOSTick * 1000 / kPITInputHz;
+}
+
+static size_t Filled(int written, size_t size) {
+  if (written < 0) {
+    return 0;
+  }
+  return (size_t)written < size ? (size_t)written : size - 1;
+}
+
+static size_t FormatDriveSummary(
+    char* buffer, size_t size, const char* label, const DiskImage* image) {
+  if (image->status != kDiskImageOpen) {
+    return Filled(
+        snprintf(
+            buffer, size, "%s %s  ", label,
+            DiskImageDescribeStatus(image->status)),
+        size);
+  }
+  return Filled(
+      snprintf(
+          buffer, size, "%s %lur %luw  ", label,
+          (unsigned long)image->stats.num_sector_reads,
+          (unsigned long)image->stats.num_sector_writes),
+      size);
+}
+
+static Y_NOINLINE void DescribeStatus(
+    StatusScreenLine lines[kStatusScreenNumLines]) {
+  static const char* const kLabels[kStatusScreenNumLines] = {
+      "System", "Boot", "Speed", "Clock", "Display", "Floppy", "Hard disk",
+  };
+  for (uint8_t i = 0; i < kStatusScreenNumLines; ++i) {
+    lines[i].label = kLabels[i];
+  }
+  const size_t size = sizeof(lines[0].value);
+  snprintf(
+      lines[0].value, size, "ESP32-S3 %u MHz, %uK RAM, %luK free",
+      (unsigned)CONFIG_ESP_DEFAULT_CPU_FREQ_MHZ,
+      (unsigned)(g_guest_ram_size / 1024),
+      (unsigned long)(heap_caps_get_free_size(MALLOC_CAP_INTERNAL) / 1024));
+
+  if (g_boot_watcher.stage == kBootStagePrompt && g_boot_busy_us > 0) {
+    const uint32_t permille =
+        (uint32_t)(g_boot_cycles * 1000 * 1000000 /
+                   Y_PLATFORM_CPU_CYCLES_PER_SECOND / g_boot_busy_us);
+    snprintf(
+        lines[1].value, size, "prompt in %llu.%03llus busy (%lu.%lu%% of 8088)",
+        (unsigned long long)(g_boot_busy_us / 1000000),
+        (unsigned long long)((g_boot_busy_us / 1000) % 1000),
+        (unsigned long)(permille / 10), (unsigned long)(permille % 10));
+  } else {
+    snprintf(
+        lines[1].value, size, "%s", BootWatcherStageName(g_boot_watcher.stage));
+  }
+
+  const uint32_t cpu_mhz_x100 =
+      (PacerEffectiveCPUHz(&g_pacer, &g_platform) + 5000) / 10000;
+  snprintf(
+      lines[2].value, size, "%s (%lu.%02luMHz)",
+      VMConfigSpeedLabel(g_speed_mode), (unsigned long)(cpu_mhz_x100 / 100),
+      (unsigned long)(cpu_mhz_x100 % 100));
+
+  const uint64_t real_ds = PacerElapsedUs(&g_pacer, NowUs()) / 100000;
+  const uint64_t guest_ds = GuestClockMs() / 100;
+  snprintf(
+      lines[3].value, size, "guest %llu.%llus, real %llu.%llus",
+      (unsigned long long)(guest_ds / 10), (unsigned long long)(guest_ds % 10),
+      (unsigned long long)(real_ds / 10), (unsigned long long)(real_ds % 10));
+
+  const DisplayStats display = DisplayGetStats();
+  snprintf(
+      lines[4].value, size, "%s, %s, %lu frames (%lu late)",
+      VMConfigVideoAdapterLabel(VideoAdapter()), Font4x9Name(g_font),
+      (unsigned long)display.num_frames_drawn,
+      (unsigned long)display.num_frames_late);
+
+  const DiskImage* const fd1 = FloppyDrivesGetImage(&g_floppies, kFloppyDriveA);
+  const DiskImage* const fd2 = FloppyDrivesGetImage(&g_floppies, kFloppyDriveB);
+  size_t flen = 0;
+  if (!g_has_vm) {
+    flen += Filled(snprintf(lines[5].value, size, "FD1: built in  "), size);
+  } else if (fd1->status != kDiskImageEjected) {
+    flen += FormatDriveSummary(lines[5].value + flen, size - flen, "FD1:", fd1);
+  }
+  if (fd2->status != kDiskImageEjected) {
+    flen += FormatDriveSummary(lines[5].value + flen, size - flen, "FD2:", fd2);
+  }
+  if (flen == 0) {
+    snprintf(lines[5].value, size, "none");
+  }
+
+  const DiskImage* const hd1 = HardDiskDrivesGetImage(&g_harddisks, kHardDisk1);
+  const DiskImage* const hd2 = HardDiskDrivesGetImage(&g_harddisks, kHardDisk2);
+  size_t hlen = 0;
+  if (hd1->status != kDiskImageEjected) {
+    hlen += FormatDriveSummary(lines[6].value + hlen, size - hlen, "HD1:", hd1);
+  }
+  if (hd2->status != kDiskImageEjected) {
+    hlen += FormatDriveSummary(lines[6].value + hlen, size - hlen, "HD2:", hd2);
+  }
+  if (hlen == 0) {
+    snprintf(lines[6].value, size, "none");
+  }
+}
+
+static bool IsBoxResized(const DisplayBox* box) {
+  return g_box_shown.is_drawn &&
+         (box->columns != g_box_shown.columns || box->rows != g_box_shown.rows);
+}
+
+static Y_NOINLINE void TickMenu(void) {
+  if (!ScreenStackTick(&g_screen_stack)) {
+    RUNTIME_ERROR("menu_stack_overflow");
+    ScreenStackHide(&g_screen_stack);
+  }
+  if (!ScreenStackIsOpen(&g_screen_stack)) {
+    CloseMenu();
+  }
+}
+
+static Y_NOINLINE void DrawMenu(void) {
+  DisplayBox* box = DisplayBeginBox();
+  if (box == NULL) {
+    return;
+  }
+  if (ScreenStackDraw(&g_screen_stack, box)) {
+    g_is_box_pending = true;
+  }
+  if (!g_is_box_pending || (IsBoxResized(box) && !RedrawGuest())) {
+    return;
+  }
+  DisplayEndBox();
+  g_box_shown.columns = box->columns;
+  g_box_shown.rows = box->rows;
+  g_box_shown.is_drawn = true;
+  g_is_box_pending = false;
 }
 
 // ============================================================================
@@ -580,6 +918,10 @@ static Y_NOINLINE void ReportDrivesAndVM(const DebugCommand* command) {
       Y_LOG_UINT("vms", g_vms != NULL ? g_vms->num_vms : 0),
       Y_LOG_UINT("memory_kb", g_guest_ram_size / 1024),
       Y_LOG_STRING("speed", VMConfigSpeedName(g_speed_mode)));
+  DEBUG_COMMAND_REPLY_GROUP(
+      &g_runtime_logger, command, "menu",
+      Y_LOG_BOOL("open", ScreenStackIsOpen(&g_screen_stack)),
+      Y_LOG_STRING("page", ScreenStackPageName(&g_screen_stack)));
 }
 
 static Y_NOINLINE void ReportPacing(const DebugCommand* command) {
@@ -599,6 +941,7 @@ static Y_NOINLINE void ReportPacing(const DebugCommand* command) {
       Y_LOG_UINT("waited_us", g_pacer.waited_us),
       Y_LOG_UINT("dropped_us", g_pacer.dropped_us),
       Y_LOG_UINT("command_us", g_command_us),
+      Y_LOG_UINT("paused_us", PacerPausedUs(&g_pacer, NowUs())),
       Y_LOG_UINT("cycles", g_pacer.cycles),
       Y_LOG_UINT("instructions", g_pacer.instructions));
 }
@@ -719,6 +1062,22 @@ static void EmulatorTask(void* argument) {
     const uint64_t cmd_start_us = g_command_us;
     TakeCommands();
     TakeKeys();
+    if (esp_timer_get_time() >= g_next_battery_us) {
+      g_next_battery_us = esp_timer_get_time() + kBatteryReadUs;
+      g_battery = BatteryRead();
+    }
+    if (ScreenStackIsOpen(&g_screen_stack)) {
+      TickMenu();
+      if (ScreenStackIsOpen(&g_screen_stack) && g_is_display_on) {
+        DrawMenu();
+        if (esp_timer_get_time() >= g_next_paused_status_us) {
+          g_next_paused_status_us = esp_timer_get_time() + kPausedStatusUs;
+          SendStatus();
+        }
+      }
+      vTaskDelay(pdMS_TO_TICKS(kPausedPollMs));
+      continue;
+    }
     uint32_t batch_cycles = 0;
     PacerRunBatch(&g_pacer, &g_platform, &batch_cycles);
     // Nothing is drawn while the panel is off: what changes waits in the
@@ -730,10 +1089,6 @@ static void EmulatorTask(void* argument) {
       if (g_is_display_on) {
         DisplaySendFrame(&g_platform.video);
       }
-    }
-    if (esp_timer_get_time() >= g_next_battery_us) {
-      g_next_battery_us = esp_timer_get_time() + kBatteryReadUs;
-      g_battery = BatteryRead();
     }
     if (g_pacer.guest_cycles >= next_status) {
       do {

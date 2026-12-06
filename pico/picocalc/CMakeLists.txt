@@ -128,8 +128,6 @@ add_executable(yax86_picocalc
     src/stack_usage.c
     src/emulator_menu_screen.c
     src/floppy_drive_screen.c
-    src/question_screen.c
-    src/status_screen.c
     src/browser_screen.c
     src/init.c
     src/debug_command.c
@@ -158,7 +156,6 @@ add_executable(yax86_picocalc
     ../common/pager.c
     ../common/psram.c
     src/runtime_log.c
-    src/screen.c
     src/sdcard.c
     src/southbridge.c
     src/speaker.c
@@ -167,9 +164,7 @@ add_executable(yax86_picocalc
     src/emulator_session.c
     src/text.c
     src/typing.c
-    src/box.c
     src/file_browser.c
-    src/list_box.c
     src/usb_storage_screen.c
     src/usb_storage_active_screen.c
     src/usb_storage_disconnect_screen.c
@@ -178,7 +173,6 @@ add_executable(yax86_picocalc
     src/vm_floppy_type_screen.c
     src/vm_video_adapter_screen.c
     src/vm_memory_screen.c
-    src/vm_speed_screen.c
     src/vm_config_screen.c
     src/vm_name_screen.c
     src/vm_screen.c
@@ -196,6 +190,12 @@ add_executable(yax86_picocalc
     "${YAX86_ROOT}/shared/fs/fs_path.c"
     "${YAX86_ROOT}/shared/fs/fs_fatfs.c"
     "${YAX86_ROOT}/shared/pacing/pacer.c"
+    "${YAX86_ROOT}/shared/ui/box.c"
+    "${YAX86_ROOT}/shared/ui/list_box.c"
+    "${YAX86_ROOT}/shared/ui/question_screen.c"
+    "${YAX86_ROOT}/shared/ui/screen.c"
+    "${YAX86_ROOT}/shared/ui/status_screen.c"
+    "${YAX86_ROOT}/shared/ui/vm_speed_screen.c"
     "${YAX86_ROOT}/shared/vm/vm_config.c"
     "${YAX86_ROOT}/shared/vm/vm_config_fatfs.c"
     "${YAX86_ROOT}/shared/vm/vm_list_fatfs.c"

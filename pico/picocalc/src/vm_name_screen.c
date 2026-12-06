@@ -4,11 +4,11 @@
 #include <stddef.h>
 #include <stdio.h>
 
-#include "box.h"
 #include "display.h"
-#include "list_box.h"
 #include "pico/stdlib.h"
 #include "runtime_log.h"
+#include "shared/ui/box.h"
+#include "shared/ui/list_box.h"
 #include "status_bar.h"
 
 enum {
@@ -102,32 +102,32 @@ static __noinline ScreenResult Clone(void) {
   return ScreenBack();
 }
 
-static ScreenResult OnKey(SouthbridgeKeyEvent event) {
-  if (!ListBoxIsKeyPress(event)) {
+static ScreenResult OnKey(UIKeyEvent event) {
+  if (!event.is_pressed) {
     return ScreenStays();
   }
-  const uint8_t key = event.key;
-  switch (key) {
-    case kKeyCodeEnter:
+  switch (event.key) {
+    case kUIKeyEnter:
       return g_is_cloning ? Clone() : Rename();
-    case kKeyCodeEsc:
+    case kUIKeyEsc:
       return ScreenBack();
-    case kKeyCodeBackspace:
+    case kUIKeyBackspace:
       if (g_name_length > 0) {
         g_name[--g_name_length] = '\0';
         g_list_box.is_dirty = true;
       }
       return ScreenStays();
+    case kUIKeyChar:
+      if (FSIsFolderNameCharacter(event.character) &&
+          g_name_length < kFSMaxFolderName) {
+        g_name[g_name_length++] = (char)toupper((unsigned char)event.character);
+        g_name[g_name_length] = '\0';
+        g_list_box.is_dirty = true;
+      }
+      return ScreenStays();
     default:
-      break;
+      return ScreenStays();
   }
-  if (key < 0x80 && FSIsFolderNameCharacter((char)key) &&
-      g_name_length < kFSMaxFolderName) {
-    g_name[g_name_length++] = (char)toupper(key);
-    g_name[g_name_length] = '\0';
-    g_list_box.is_dirty = true;
-  }
-  return ScreenStays();
 }
 
 // The name being typed, in a field marked as the item selected is, with a

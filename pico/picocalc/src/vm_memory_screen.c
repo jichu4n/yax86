@@ -4,9 +4,9 @@
 #include <stdint.h>
 #include <stdio.h>
 
-#include "box.h"
 #include "display.h"
-#include "list_box.h"
+#include "shared/ui/box.h"
+#include "shared/ui/list_box.h"
 #include "yax86_pico.h"
 
 static const uint16_t kPresets[] = {
@@ -53,7 +53,7 @@ ScreenResult VMMemoryScreenOpen(uint16_t* chosen) {
   return ScreenOpen(&kVMMemoryScreen);
 }
 
-static ScreenResult OnKey(SouthbridgeKeyEvent event) {
+static ScreenResult OnKey(UIKeyEvent event) {
   switch (ListBoxHandleKeyEvent(&g_list_box, event, kNumPresets)) {
     case kListBoxActionSelect:
       *g_chosen = kPresets[g_list_box.selected];

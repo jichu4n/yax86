@@ -89,6 +89,17 @@ add_library(yax86_shared_pacing STATIC
 target_include_directories(yax86_shared_pacing PUBLIC "${CMAKE_SOURCE_DIR}")
 target_link_libraries(yax86_shared_pacing PUBLIC yax86_core)
 
+add_library(yax86_shared_ui STATIC
+  ui/box.c
+  ui/list_box.c
+  ui/question_screen.c
+  ui/screen.c
+  ui/status_screen.c
+  ui/vm_speed_screen.c
+)
+target_include_directories(yax86_shared_ui PUBLIC "${CMAKE_SOURCE_DIR}")
+target_link_libraries(yax86_shared_ui PUBLIC yax86_shared_vm)
+
 add_library(yax86_shared_vm STATIC
   vm/vm_config.c
 )
@@ -141,6 +152,10 @@ gtest_discover_tests(fs_fatfs_tests)
 add_executable(pacer_tests pacing/pacer_test.cpp)
 target_link_libraries(pacer_tests PRIVATE yax86_shared_pacing gtest_main)
 gtest_discover_tests(pacer_tests)
+
+add_executable(ui_tests ui/ui_test.cpp)
+target_link_libraries(ui_tests PRIVATE yax86_shared_ui gtest_main)
+gtest_discover_tests(ui_tests)
 
 add_executable(disk_fatfs_tests
   disk/disk_fatfs_test.cpp

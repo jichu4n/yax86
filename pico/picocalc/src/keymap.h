@@ -16,6 +16,7 @@
 
 #include <stdint.h>
 
+#include "shared/ui/list_box.h"
 #include "southbridge.h"
 
 enum {
@@ -29,5 +30,8 @@ enum {
 // many there are. Keys a PC has no scancode for are dropped.
 uint8_t KeymapTranslate(
     SouthbridgeKeyEvent event, uint8_t scancodes[kKeymapMaxScancodes]);
+
+// Translate a PicoCalc keyboard event into a portable UIKeyEvent for menus.
+UIKeyEvent KeymapToUIKey(SouthbridgeKeyEvent event);
 
 #endif  // YAX86_PICOCALC_KEYMAP_H

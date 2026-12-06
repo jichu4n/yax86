@@ -11,12 +11,13 @@
 #include "display.h"
 #include "display_power.h"
 #include "hardware/watchdog.h"
+#include "keymap.h"
 #include "launcher_menu_screen.h"
 #include "launcher_status_bar.h"
 #include "pico/stdlib.h"
 #include "runtime_log.h"
-#include "screen.h"
 #include "shared/fonts/font_4x10.h"
+#include "shared/ui/screen.h"
 #include "southbridge.h"
 #include "status_bar.h"
 #include "text.h"
@@ -179,15 +180,20 @@ static __noinline bool LoadSelectedVM(uint8_t index, VMConfig* config) {
   return false;
 }
 
+static ScreenStack g_screen_stack;
+
 // Show the launcher menu. selected is the index in g_vms of the VM selected
 // when it opens, and countdown_ms how long it counts down to starting that VM
 // by itself, or 0 for no countdown. Kept out of line, so that its arguments are
 // off core 0's stack while the menu shows.
 static __noinline void OpenMenu(
     uint8_t* copy_buffer, uint8_t selected, uint32_t countdown_ms) {
-  ScreenShow(LauncherMenuScreenOpen(
-      g_vms, g_settings, copy_buffer, kCopyBufferSize, selected, countdown_ms,
-      &g_exit));
+  if (!ScreenStackShow(
+          &g_screen_stack, LauncherMenuScreenOpen(
+                               g_vms, g_settings, copy_buffer, kCopyBufferSize,
+                               selected, countdown_ms, &g_exit))) {
+    panic("no screen to show");
+  }
 }
 
 // What the start found to do.
@@ -281,7 +287,7 @@ static void Report(const DebugCommand* command) {
       Y_LOG_UINT("vms", g_vms->num_vms));
   DEBUG_COMMAND_REPLY_GROUP(
       &g_runtime_logger, command, "menu", Y_LOG_BOOL("open", true),
-      Y_LOG_STRING("page", ScreenPageName()),
+      Y_LOG_STRING("page", ScreenStackPageName(&g_screen_stack)),
       g_settings->boot_delay == kSettingsBootDelayNever
           ? Y_LOG_STRING("boot_delay", "never")
           : Y_LOG_UINT("boot_delay", g_settings->boot_delay),
@@ -317,7 +323,7 @@ static __noinline void PollCommand(void) {
 // last, and there is no guest's screen to draw under it.
 static void DrawScreen(void) {
   DisplayBox* box = DisplayBeginBox();
-  if (box != NULL && ScreenDraw(box)) {
+  if (box != NULL && ScreenStackDraw(&g_screen_stack, box)) {
     DisplayEndBox();
   }
 }
@@ -347,17 +353,26 @@ bool LauncherRun(
     SouthbridgeKeyEvent key;
     const bool was_pressed = SouthbridgePollKey(&key) || TypingNext(&key);
     if (was_pressed && !DisplayPowerConsumeWakeKey(key, true)) {
-      ScreenHandleKey(key);
+      const UIKeyEvent ui = KeymapToUIKey(key);
+      if (ui.is_pressed) {
+        StatusBarClearProblem();
+      }
+      if (!ScreenStackHandleKey(&g_screen_stack, ui)) {
+        panic("screens nested past %d", kScreenStackMax);
+      }
       DisplayPowerResetTimer();
     }
-    if (ScreenIsOpen()) {
-      ScreenTick();
+    if (ScreenStackIsOpen(&g_screen_stack)) {
+      if (!ScreenStackTick(&g_screen_stack)) {
+        panic("screens nested past %d", kScreenStackMax);
+      }
     }
     // The launcher menu closes once it has decided: a VM to start, which may
     // not load, or after USB mass storage, the card to be read again. A
     // problem it showed goes with it, as the emulator's rows have nothing to
     // clear it.
-    if (!ScreenIsOpen() && HandleMenuExit(copy_buffer, vm)) {
+    if (!ScreenStackIsOpen(&g_screen_stack) &&
+        HandleMenuExit(copy_buffer, vm)) {
       DisplayPowerResetTimer();
       DisplayPowerFlush(true);
       StatusBarClearProblem();
@@ -368,13 +383,15 @@ bool LauncherRun(
     if (DisplayPowerIsOn() &&
         (!was_display_on || was_pressed || time_reached(next_status_at))) {
       next_status_at = make_timeout_time_ms(kStatusUpdateMs);
-      LauncherStatusBarUpdate(ScreenHint());
+      LauncherStatusBarUpdate(ScreenStackHint(&g_screen_stack));
     }
     if (DisplayPowerIsOn()) {
       DrawScreen();
     }
     const bool is_exporting = UsbStorageGetStats().is_exporting;
-    if (LauncherMenuScreenIsCounting() || is_exporting) {
+    if ((ScreenStackIsOpen(&g_screen_stack) &&
+         LauncherMenuScreenIsCounting()) ||
+        is_exporting) {
       DisplayPowerResetTimer();
     }
     DisplayPowerTick(!is_exporting);

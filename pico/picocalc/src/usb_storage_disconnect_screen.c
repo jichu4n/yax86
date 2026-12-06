@@ -3,9 +3,9 @@
 #include <stddef.h>
 #include <stdint.h>
 
-#include "box.h"
 #include "display.h"
-#include "list_box.h"
+#include "shared/ui/box.h"
+#include "shared/ui/list_box.h"
 
 typedef enum StopItem {
   kStopCancel = 0,
@@ -30,7 +30,7 @@ ScreenResult USBStorageDisconnectScreenOpen(bool* is_confirmed) {
   return ScreenOpen(&kUSBStorageDisconnectScreen);
 }
 
-static ScreenResult OnKey(SouthbridgeKeyEvent event) {
+static ScreenResult OnKey(UIKeyEvent event) {
   switch (ListBoxHandleKeyEvent(&g_list_box, event, kNumStopItems)) {
     case kListBoxActionSelect:
       if (g_list_box.selected == kStopConfirm) {

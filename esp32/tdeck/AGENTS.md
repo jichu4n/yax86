@@ -3,12 +3,12 @@
 The runtime for the LilyGO T-Deck Plus (#215): an IBM PC/XT booting a VM from
 `yax86/vm` on the SD card (or the MS-DOS 3.30 floppy in flash when none is
 present), on the panel in 80 columns, typed on the T-Deck's keyboard and
-trackball, with the PC speaker, the battery on the status row and both
-backlights, and driven over USB by `tools/debug.ts`. The SD card mounts via
-FatFs R0.16 (`shared/fatfs/ffconf.h`, `shared/fs/`), reads `yax86/yax86.cfg`
-(`shared/config/`), discovers VMs and parses `vm.cfg` (`shared/vm/`), and
-attaches SD-backed floppy and 10MB hard disk images (`shared/disk/`); no
-on-device launcher or menus yet.
+trackball, with the PC speaker, the battery on the status row, both backlights,
+an in-VM menu (`shared/ui/`), and driven over USB by `tools/debug.ts`. The SD
+card mounts via FatFs R0.16 (`shared/fatfs/ffconf.h`, `shared/fs/`), reads
+`yax86/yax86.cfg` (`shared/config/`), discovers VMs and parses `vm.cfg`
+(`shared/vm/`), and attaches SD-backed floppy and 10MB hard disk images
+(`shared/disk/`); no startup VM launcher yet.
 The radio, GPS, touch panel and microphone are out of scope (#215).
 
 Like the other hosts it uses only the core's public interface. Read
@@ -196,8 +196,20 @@ export IDF_PATH=~/esp/esp-idf-v6.1.1
   `hd1`/`hd2`, `video_adapter=cga|mda`, `memory_kb`, `speed=1x|max`). If no VM
   exists or `vm.cfg` fails to parse (warned as `vm_config_problem`), it falls
   back to the built-in 360KB floppy with 640KB RAM, CGA, and 1x speed. The
-  report includes `fd1`, `fd2`, `hd1`, `hd2`, `vm`, and `speed` groups matching
-  `pico/picocalc`. Menus and launcher UI are still to come in #215 Phase 4.
+  report includes `fd1`, `fd2`, `hd1`, `hd2`, `vm`, `menu`, and `speed` groups
+  matching `pico/picocalc`.
+- **In-VM menu** (`main/emulator_menu_screen.c`, `shared/ui/`): opened and
+  closed with **Left Shift + Right Shift** (matching the PicoCalc), pausing the
+  emulator while open and drawing centered 4x9 text boxes over the guest screen
+  via `DisplayBeginBox()`/`DisplayEndBox()` (with the menu's key hint on the
+  status row). Navigate with the trackball (or `$` + trackball for Page
+  Up/Down), select with trackball click, Enter or Space, and go back or close
+  with Backspace (or `$` + trackball click for Esc). Pages compose the shared
+  screen components (`vm_speed_screen`, `status_screen`, `question_screen`):
+  `Speed` (4.77MHz / Max), live `Status` (refreshing every second), `Send
+  Ctrl+Alt+Del` (for the ghosting matrix), and `Reset` confirmation (flushes
+  open disk images before rebooting). Startup launcher and floppy browser UI
+  are still to come in #215 Phase 4.
 
 ## The battery
 

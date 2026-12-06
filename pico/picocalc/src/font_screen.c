@@ -4,12 +4,12 @@
 #include <stdint.h>
 #include <stdio.h>
 
-#include "box.h"
 #include "display.h"
-#include "list_box.h"
 #include "pico/stdlib.h"
 #include "runtime_log.h"
 #include "shared/fonts/font_4x10.h"
+#include "shared/ui/box.h"
+#include "shared/ui/list_box.h"
 #include "status_bar.h"
 #include "text.h"
 #include "vm_config.h"
@@ -45,7 +45,7 @@ static __noinline void ChooseFont(void) {
   SYSTEM_WARN("font_not_saved", Y_LOG_STRING("problem", problem));
 }
 
-static ScreenResult OnKey(SouthbridgeKeyEvent event) {
+static ScreenResult OnKey(UIKeyEvent event) {
   switch (ListBoxHandleKeyEvent(&g_list_box, event, kFont4x10NumFonts)) {
     case kListBoxActionSelect:
       ChooseFont();

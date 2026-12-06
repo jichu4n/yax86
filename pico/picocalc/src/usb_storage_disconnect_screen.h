@@ -5,7 +5,7 @@
 
 #include <stdbool.h>
 
-#include "screen.h"
+#include "shared/ui/screen.h"
 
 // Ask whether to disconnect anyway. *is_confirmed is set if so, before the
 // screen goes back; Cancel goes back leaving it as it is. is_confirmed must

@@ -6,7 +6,7 @@
 
 #include <stdint.h>
 
-#include "screen.h"
+#include "shared/ui/screen.h"
 #include "vm_manager.h"
 
 // Show the page of the VM at index in vm_manager's list, reading its vm.cfg for

@@ -4,9 +4,9 @@
 #include <stdio.h>
 #include <string.h>
 
-#include "box.h"
 #include "core/hdc.h"
-#include "list_box.h"
+#include "shared/ui/box.h"
+#include "shared/ui/list_box.h"
 #include "vm_config.h"
 
 enum {

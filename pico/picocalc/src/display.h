@@ -19,24 +19,17 @@
 #include <stdint.h>
 
 #include "core/video.h"
+#include "shared/ui/box.h"
 #include "text.h"
 
 enum {
   // The status rows: the two text rows at the bottom of the panel.
   kDisplayNumStatusRows = 2,
-  // The most rows a box can have. The tallest, the VM summary page with two
-  // machine lines and two drive lines over its four items, needs 13. A row is
-  // 160 bytes of SRAM.
-  kDisplayBoxMaxRows = 13,
+  // The most rows a box can have.
+  kDisplayBoxMaxRows = kBoxMaxRows,
 };
 
-// A row of the runtime's own text: code page 437 characters, and a CGA
-// attribute for each, the foreground in the low nibble and the background in
-// the high, as the guest's text modes have them.
-typedef struct DisplayTextRow {
-  char chars[kTextColumns];
-  uint8_t attrs[kTextColumns];
-} DisplayTextRow;
+typedef BoxTextRow DisplayTextRow;
 
 // The status rows, top to bottom: messages, and the machine's - see
 // status_bar.h.
@@ -44,17 +37,7 @@ typedef struct DisplayStatus {
   DisplayTextRow rows[kDisplayNumStatusRows];
 } DisplayStatus;
 
-// A box of text drawn over the guest's screen.
-typedef struct DisplayBox {
-  // Its top left cell, in the panel's text cells.
-  uint8_t column;
-  uint8_t row;
-  // Its size, in text cells.
-  uint8_t columns;
-  uint8_t rows;
-  // Its rows, from the top. Only the first rows of them are drawn.
-  DisplayTextRow text[kDisplayBoxMaxRows];
-} DisplayBox;
+typedef Box DisplayBox;
 
 // What drawing has cost, for the status page and the report.
 typedef struct DisplayStats {

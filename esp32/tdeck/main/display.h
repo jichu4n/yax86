@@ -21,16 +21,18 @@
 
 #include "core/video.h"
 #include "shared/fonts/font_4x9.h"
+#include "shared/ui/box.h"
 
 enum {
-  kDisplayColumns = 80,
+  kDisplayColumns = kBoxMaxColumns,
+  kDisplayBoxMaxRows = kBoxMaxRows,
 };
 
 // A row of text in the font, in CGA colors: character and attribute bytes.
-typedef struct DisplayTextRow {
-  uint8_t chars[kDisplayColumns];
-  uint8_t attrs[kDisplayColumns];
-} DisplayTextRow;
+typedef BoxTextRow DisplayTextRow;
+
+// A box of text drawn over the guest's screen.
+typedef Box DisplayBox;
 
 typedef struct DisplayStats {
   // Frames drawn and frames handed over while one was still being drawn.
@@ -58,6 +60,12 @@ bool DisplaySendFrame(YVideoState* video);
 // DisplayEndStatus() to hand it over.
 DisplayTextRow* DisplayBeginStatus(void);
 void DisplayEndStatus(void);
+
+// The overlay box to fill in, or NULL if the last is still being drawn; then
+// DisplayEndBox() to hand it over. Drawn over the guest's screen in the 4x9
+// font; closing the menu marks the guest screen dirty so it draws back over it.
+DisplayBox* DisplayBeginBox(void);
+void DisplayEndBox(void);
 
 // Turn the panel off - asleep, its backlight off - or on again. Nothing is
 // handed over while it is off: the guest's screen keeps what changed in its

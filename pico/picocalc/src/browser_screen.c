@@ -5,7 +5,7 @@
 
 #include "display.h"
 #include "floppy.h"
-#include "list_box.h"
+#include "shared/ui/list_box.h"
 
 extern const Screen kBrowserScreen;
 
@@ -58,7 +58,7 @@ static ScreenResult OpenEntry(void) {
   return ScreenBack();
 }
 
-static ScreenResult OnKey(SouthbridgeKeyEvent event) {
+static ScreenResult OnKey(UIKeyEvent event) {
   switch (ListBoxHandleKeyEvent(
       &g_list_box, event, FileBrowserNumEntries(&g_browser))) {
     case kListBoxActionMoved:
@@ -68,7 +68,7 @@ static ScreenResult OnKey(SouthbridgeKeyEvent event) {
       return OpenEntry();
     case kListBoxActionBack:
       // Backspace goes up a folder, until the card's root.
-      if (event.key == kKeyCodeBackspace && !FileBrowserIsAtRoot(&g_browser)) {
+      if (event.key == kUIKeyBackspace && !FileBrowserIsAtRoot(&g_browser)) {
         g_list_box.selected = FileBrowserUp(&g_browser);
         g_list_box.is_dirty = true;
         return ScreenStays();

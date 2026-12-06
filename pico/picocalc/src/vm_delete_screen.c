@@ -4,10 +4,10 @@
 #include <stddef.h>
 #include <stdio.h>
 
-#include "box.h"
 #include "display.h"
-#include "list_box.h"
 #include "runtime_log.h"
+#include "shared/ui/box.h"
+#include "shared/ui/list_box.h"
 
 typedef enum DeleteItem {
   kDeleteCancel = 0,
@@ -51,7 +51,7 @@ static __noinline ScreenResult Delete(void) {
   return ScreenBack();
 }
 
-static ScreenResult OnKey(SouthbridgeKeyEvent event) {
+static ScreenResult OnKey(UIKeyEvent event) {
   switch (ListBoxHandleKeyEvent(&g_list_box, event, kNumDeleteItems)) {
     case kListBoxActionSelect:
       if (g_list_box.selected == kDeleteConfirm) {

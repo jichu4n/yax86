@@ -121,6 +121,8 @@ TEST(VMConfigTest, NameAndLabelHelpers) {
   EXPECT_STREQ(VMConfigVideoAdapterLabel(Y_VIDEO_ADAPTER_MDA), "MDA");
   EXPECT_STREQ(VMConfigSpeedName(kVMSpeed1x), "1x");
   EXPECT_STREQ(VMConfigSpeedName(kVMSpeedMax), "max");
+  EXPECT_STREQ(VMConfigSpeedLabel(kVMSpeed1x), "4.77MHz");
+  EXPECT_STREQ(VMConfigSpeedLabel(kVMSpeedMax), "Max");
 }
 
 TEST(VMConfigTest, FormatSaveAndDriveSettingRoundTripThroughParser) {

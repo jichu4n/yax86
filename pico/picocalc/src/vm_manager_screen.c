@@ -3,9 +3,9 @@
 #include <stdbool.h>
 #include <stddef.h>
 
-#include "box.h"
 #include "display.h"
-#include "list_box.h"
+#include "shared/ui/box.h"
+#include "shared/ui/list_box.h"
 #include "vm_config_screen.h"
 #include "vm_manager.h"
 #include "vm_screen.h"
@@ -58,7 +58,7 @@ ScreenResult VMManagerScreenOpen(
   return ScreenOpen(&kVMManagerScreen);
 }
 
-static ScreenResult OnKey(SouthbridgeKeyEvent event) {
+static ScreenResult OnKey(UIKeyEvent event) {
   const uint8_t num_items = (uint8_t)(g_vm_manager.vms->num_vms + 1);
   switch (ListBoxHandleKeyEvent(&g_list_box, event, num_items)) {
     case kListBoxActionMoved:
