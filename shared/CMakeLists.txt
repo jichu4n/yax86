@@ -58,6 +58,14 @@ add_library(yax86_shared_debug STATIC
 target_include_directories(yax86_shared_debug PUBLIC "${CMAKE_SOURCE_DIR}")
 target_link_libraries(yax86_shared_debug PUBLIC yax86_core)
 
+add_library(yax86_shared_disk_fatfs STATIC
+  disk/disk_image_fatfs.c
+  disk/floppy_fatfs.c
+  disk/harddisk_fatfs.c
+)
+target_include_directories(yax86_shared_disk_fatfs PUBLIC "${CMAKE_SOURCE_DIR}")
+target_link_libraries(yax86_shared_disk_fatfs PUBLIC yax86_core yax86_shared_fs_path yax86_shared_fatfs)
+
 add_library(yax86_shared_fonts STATIC
   fonts/font_4x10.c
   fonts/font_4x9.c
@@ -80,6 +88,19 @@ add_library(yax86_shared_pacing STATIC
 )
 target_include_directories(yax86_shared_pacing PUBLIC "${CMAKE_SOURCE_DIR}")
 target_link_libraries(yax86_shared_pacing PUBLIC yax86_core)
+
+add_library(yax86_shared_vm STATIC
+  vm/vm_config.c
+)
+target_include_directories(yax86_shared_vm PUBLIC "${CMAKE_SOURCE_DIR}")
+target_link_libraries(yax86_shared_vm PUBLIC yax86_core yax86_shared_config yax86_shared_fs_path)
+
+add_library(yax86_shared_vm_fatfs STATIC
+  vm/vm_config_fatfs.c
+  vm/vm_list_fatfs.c
+)
+target_include_directories(yax86_shared_vm_fatfs PUBLIC "${CMAKE_SOURCE_DIR}")
+target_link_libraries(yax86_shared_vm_fatfs PUBLIC yax86_shared_vm yax86_shared_config_fatfs yax86_shared_fs_fatfs yax86_shared_fatfs)
 
 include(GoogleTest)
 
@@ -120,3 +141,21 @@ gtest_discover_tests(fs_fatfs_tests)
 add_executable(pacer_tests pacing/pacer_test.cpp)
 target_link_libraries(pacer_tests PRIVATE yax86_shared_pacing gtest_main)
 gtest_discover_tests(pacer_tests)
+
+add_executable(disk_fatfs_tests
+  disk/disk_fatfs_test.cpp
+  fs/fatfs_test_disk.cpp
+)
+target_link_libraries(disk_fatfs_tests PRIVATE yax86_shared_disk_fatfs gtest_main)
+gtest_discover_tests(disk_fatfs_tests)
+
+add_executable(vm_config_tests vm/vm_config_test.cpp)
+target_link_libraries(vm_config_tests PRIVATE yax86_shared_vm gtest_main)
+gtest_discover_tests(vm_config_tests)
+
+add_executable(vm_fatfs_tests
+  vm/vm_fatfs_test.cpp
+  fs/fatfs_test_disk.cpp
+)
+target_link_libraries(vm_fatfs_tests PRIVATE yax86_shared_vm_fatfs gtest_main)
+gtest_discover_tests(vm_fatfs_tests)

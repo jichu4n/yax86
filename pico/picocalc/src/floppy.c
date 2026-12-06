@@ -1,142 +1,59 @@
 #include "floppy.h"
 
-#include "shared/fs/fs_fatfs.h"
+#include "pico/time.h"
 // Generated into the build directory - see the floppy image section of
 // CMakeLists.txt.
 #include "generated/dos_floppy_data.h"
 
-enum {
-  // What a read from beyond the built-in floppy returns: what an undriven
-  // data bus reads.
-  kOpenBusByte = 0xFF,
-};
-
-static DiskImage g_images[kNumFloppyDrives];
-// The configured mechanism type of each drive.
-static YFDCDriveType g_drive_types[kNumFloppyDrives];
-// The format of the disk in each drive, or NULL when empty.
-static const YFDCDiskFormat* g_formats[kNumFloppyDrives];
-// The paths of the images, which the images point to.
-static char g_inserted_paths[kNumFloppyDrives][kFSMaxPath + 1];
-// Whether drive A holds the floppy built into flash.
-static bool g_is_built_in;
-
-static DiskImageStatus OpenDriveImage(FloppyDrive drive, const char* path) {
-  FSCopyPath(path, g_inserted_paths[drive]);
-  DiskImage* image = &g_images[drive];
-  const DiskImageStatus status = DiskImageOpenSizes(
-      image, g_inserted_paths[drive], YFDCFormatImageSizes, Y_FDC_NUM_FORMATS);
-  if (status != kDiskImageOpen) {
-    g_formats[drive] = NULL;
-    return status;
-  }
-  const YFDCDiskFormat* format = YFDCFindFormat(image->size);
-  if (!YFDCDoesDriveTypeSupportFormat(g_drive_types[drive], format)) {
-    DiskImageClose(image);
-    image->status = kDiskImageIncompatibleDrive;
-    g_formats[drive] = NULL;
-    return kDiskImageIncompatibleDrive;
-  }
-  g_formats[drive] = format;
-  return kDiskImageOpen;
-}
+static FloppyDrives g_floppies;
 
 void FloppyOpen(
     const char* const paths[kNumFloppyDrives],
     const YFDCDriveType drive_types[kNumFloppyDrives], bool is_built_in,
     DiskImageStatus opened[kNumFloppyDrives]) {
-  for (uint8_t drive = 0; drive < kNumFloppyDrives; ++drive) {
-    DiskImage* image = &g_images[drive];
-    g_drive_types[drive] = drive_types[drive] != Y_FDC_DRIVE_TYPE_NONE
-                               ? drive_types[drive]
-                               : Y_FDC_DRIVE_TYPE_360KB;
-    g_formats[drive] = NULL;
-    if (paths[drive] == NULL || paths[drive][0] == '\0') {
-      image->status = kDiskImageEjected;
-    } else {
-      OpenDriveImage((FloppyDrive)drive, paths[drive]);
-    }
-    opened[drive] = image->status;
-  }
-  for (uint8_t drive = 0; drive < kNumFloppyDrives; ++drive) {
-    if (g_images[drive].status != kDiskImageOpen) {
-      g_images[drive].status = kDiskImageEjected;
-    }
-  }
-  g_is_built_in = is_built_in;
-  if (is_built_in) {
-    // Why drive A has no image on the card, for the status page.
-    const DiskImageStatus card = DiskImageMountCard();
-    DiskImage* image = &g_images[kFloppyDriveA];
-    image->status = card != kDiskImageOpen ? card : kDiskImageNotFound;
-    g_formats[kFloppyDriveA] = &YFDCFormat360KB;
-    opened[kFloppyDriveA] = image->status;
-  }
+  const FloppyBuiltIn built_in = {
+      .data = kDOSFloppyData,
+      .size = kDOSFloppyDataSize,
+  };
+  FloppyDrivesOpen(
+      &g_floppies, paths, drive_types, built_in, is_built_in,
+      DiskImageMountCard(), time_us_64, opened);
 }
 
-const DiskImage* FloppyGetImage(FloppyDrive drive) { return &g_images[drive]; }
+const DiskImage* FloppyGetImage(FloppyDrive drive) {
+  return FloppyDrivesGetImage(&g_floppies, drive);
+}
 
 YFDCDriveType FloppyGetDriveType(FloppyDrive drive) {
-  return g_drive_types[drive];
+  return FloppyDrivesGetDriveType(&g_floppies, drive);
 }
 
 FloppyDrive FloppyDriveHolding(const char* path) {
-  for (uint8_t drive = 0; drive < kNumFloppyDrives; ++drive) {
-    const DiskImage* image = &g_images[drive];
-    if (image->status == kDiskImageOpen && FSIsSamePath(image->path, path)) {
-      return (FloppyDrive)drive;
-    }
-  }
-  return kNumFloppyDrives;
+  return FloppyDrivesDriveHolding(&g_floppies, path);
 }
 
 static uint8_t ReadByte(
     Y_UNUSED void* context, uint8_t drive, uint32_t offset) {
-  if (drive == kFloppyDriveA && g_is_built_in) {
-    return offset < kDOSFloppyDataSize ? kDOSFloppyData[offset] : kOpenBusByte;
-  }
-  if (drive >= kNumFloppyDrives) {
-    return kOpenBusByte;
-  }
-  return DiskImageReadByte(&g_images[drive], offset);
+  return FloppyDrivesReadByte(&g_floppies, drive, offset);
 }
 
 static void WriteByte(
     Y_UNUSED void* context, uint8_t drive, uint32_t offset, uint8_t value) {
-  if ((drive == kFloppyDriveA && g_is_built_in) || drive >= kNumFloppyDrives) {
-    return;
-  }
-  DiskImageWriteByte(&g_images[drive], offset, value);
+  FloppyDrivesWriteByte(&g_floppies, drive, offset, value);
 }
 
 void FloppyAttach(YFDCState* fdc) {
   fdc->config.read_image_byte = ReadByte;
   fdc->config.write_image_byte = WriteByte;
-  for (uint8_t drive = 0; drive < kNumFloppyDrives; ++drive) {
-    if (g_formats[drive] != NULL) {
-      YFDCInsertDisk(fdc, drive, g_formats[drive]);
-    }
-  }
+  FloppyDrivesAttachDisks(&g_floppies, fdc);
 }
 
 void FloppyEject(YFDCState* fdc, FloppyDrive drive) {
-  DiskImageClose(&g_images[drive]);
-  g_formats[drive] = NULL;
-  if (drive == kFloppyDriveA) {
-    g_is_built_in = false;
-  }
-  YFDCEjectDisk(fdc, drive);
+  FloppyDrivesEject(&g_floppies, fdc, drive);
 }
 
 DiskImageStatus FloppyInsertImage(
     YFDCState* fdc, FloppyDrive drive, const char* path) {
-  FloppyEject(fdc, drive);
-  const DiskImageStatus status = OpenDriveImage(drive, path);
-  if (status != kDiskImageOpen) {
-    // Nothing to fall back to: the drive stays empty.
-    g_images[drive].status = kDiskImageEjected;
-    return status;
-  }
-  YFDCInsertDisk(fdc, drive, g_formats[drive]);
-  return status;
+  return FloppyDrivesInsertImage(
+      &g_floppies, fdc, drive, path, DiskImageMountCard());
 }

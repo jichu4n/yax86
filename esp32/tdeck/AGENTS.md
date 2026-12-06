@@ -1,11 +1,14 @@
 # esp32/tdeck - the T-Deck runtime
 
-The runtime for the LilyGO T-Deck Plus (#215): an IBM PC/XT booting MS-DOS
-3.30 from the floppy in flash, on the panel in 80 columns, typed on the
-T-Deck's keyboard and trackball, with the PC speaker, the battery on the
-status row and both backlights, and driven over USB by `tools/debug.ts`. The
-SD card mounts via FatFs R0.16 (`shared/fatfs/ffconf.h`, `shared/fs/`) and
-reads `yax86/yax86.cfg` (`shared/config/`); no VMs or menus yet.
+The runtime for the LilyGO T-Deck Plus (#215): an IBM PC/XT booting a VM from
+`yax86/vm` on the SD card (or the MS-DOS 3.30 floppy in flash when none is
+present), on the panel in 80 columns, typed on the T-Deck's keyboard and
+trackball, with the PC speaker, the battery on the status row and both
+backlights, and driven over USB by `tools/debug.ts`. The SD card mounts via
+FatFs R0.16 (`shared/fatfs/ffconf.h`, `shared/fs/`), reads `yax86/yax86.cfg`
+(`shared/config/`), discovers VMs and parses `vm.cfg` (`shared/vm/`), and
+attaches SD-backed floppy and 10MB hard disk images (`shared/disk/`); no
+on-device launcher or menus yet.
 The radio, GPS, touch panel and microphone are out of scope (#215).
 
 Like the other hosts it uses only the core's public interface. Read
@@ -167,21 +170,34 @@ export IDF_PATH=~/esp/esp-idf-v6.1.1
   `shared/fatfs/ffconf.h` (matching `pico/picocalc`), and `SdcardStart()`
   mounts the volume and counts its root entries through `shared/fs/fs_fatfs.h`.
   The `sdcard` report group includes `fatfs` and `root_entries`. FatFs is built
-  with `FF_FS_REENTRANT 0` and is not thread-safe, so all FatFs calls must stay
-  on a single task (currently the startup task; once the emulator task opens
-  disk images, FatFs must be called only after startup hands off or from one
-  owning task).
+  with `FF_FS_REENTRANT 0` and neither FatFs nor `sdmmc_card_t` is thread-safe,
+  so card access has a single owner at all times: startup (`app_main`) performs
+  all startup FatFs calls (`SdcardStart`, `SettingsRead`, `VMListFatFsRead`,
+  `VMConfigFatFsRead`, and `OpenDrives` inside `EmulatorStart`) strictly before
+  spawning `EmulatorTask`. When a VM boots from the card, `EmulatorTask` takes
+  sole ownership of the card and `SdcardRunReadTest()` is skipped; when no VM
+  boots, `EmulatorTask` never touches the card and `app_main` runs
+  `SdcardRunReadTest()`.
 - **Settings are read from `yax86/yax86.cfg` at startup** (`main/settings.c`,
-  through `shared/config/config_file_fatfs.h`, on the startup task): `font`
-  (`ymini`, `atari800`, `miniwi`; any font name the T-Deck does not have is
-  warned as `settings_value_ignored` and skipped so the rest of `yax86.cfg`
-  still reads), `display_timeout` (0 to 3600 seconds, 120
-  without it, 0 to stay on), `display_brightness` (1 to 255, matching the
-  PicoCalc's scale so one card works on both boards, mapped onto the T-Deck's
-  16 backlight steps via `(v + 15) / 16`), and `keyboard_brightness` (0 to 255,
-  0 without it). Keys meant for other boards or later firmware are warned and
-  ignored, and a missing card or file keeps defaults. VMs, disk images and
-  menus are still to come in #215 Phase 4.
+  through `shared/config/config_file_fatfs.h`, on the startup task):
+  `boot_default` (a VM name in `yax86/vm`; cleared with `settings_problem` if
+  missing so the first VM listed boots), `font` (`ymini`, `atari800`, `miniwi`;
+  any font name the T-Deck does not have is warned as `settings_value_ignored`
+  and skipped so the rest of `yax86.cfg` still reads), `display_timeout` (0 to
+  3600 seconds, 120 without it, 0 to stay on), `display_brightness` (1 to 255,
+  matching the PicoCalc's scale so one card works on both boards, mapped onto
+  the T-Deck's 16 backlight steps via `(v + 15) / 16`), and
+  `keyboard_brightness` (0 to 255, 0 without it). Keys meant for other boards
+  or later firmware are warned and ignored, and a missing card or file keeps
+  defaults.
+- **VMs and SD disk images** (`shared/vm/`, `shared/disk/`): at startup,
+  `main/main.c` lists `yax86/vm`, selects `boot_default` (or the first VM
+  listed), and loads its `vm.cfg` (`fd1`/`fd2` + `fd1_type`/`fd2_type`,
+  `hd1`/`hd2`, `video_adapter=cga|mda`, `memory_kb`, `speed=1x|max`). If no VM
+  exists or `vm.cfg` fails to parse (warned as `vm_config_problem`), it falls
+  back to the built-in 360KB floppy with 640KB RAM, CGA, and 1x speed. The
+  report includes `fd1`, `fd2`, `hd1`, `hd2`, `vm`, and `speed` groups matching
+  `pico/picocalc`. Menus and launcher UI are still to come in #215 Phase 4.
 
 ## The battery
 
