@@ -20,6 +20,13 @@ const char* const kVMDriveLabels[kNumVMDrives] = {
     [kVMDriveHD2] = "HD2",
 };
 
+const char* const kVMDriveNames[kNumVMDrives] = {
+    [kVMDriveFD1] = "Floppy disk 1",
+    [kVMDriveFD2] = "Floppy disk 2",
+    [kVMDriveHD1] = "Hard disk 1",
+    [kVMDriveHD2] = "Hard disk 2",
+};
+
 static const char* const kDriveKeys[kNumVMDrives] = {
     [kVMDriveFD1] = "fd1",
     [kVMDriveFD2] = "fd2",

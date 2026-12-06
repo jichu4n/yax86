@@ -140,7 +140,6 @@ add_executable(yax86_picocalc
     src/display_timeout_screen.c
     src/boot_delay_screen.c
     src/system_clock_screen.c
-    src/file_list.c
     src/config_file.c
     src/settings.c
     src/settings_screen.c
@@ -167,7 +166,6 @@ add_executable(yax86_picocalc
     src/emulator_session.c
     src/text.c
     src/typing.c
-    src/file_browser.c
     src/list_box.c
     src/usb_storage_screen.c
     src/usb_storage_active_screen.c
@@ -192,10 +190,12 @@ add_executable(yax86_picocalc
     "${YAX86_ROOT}/shared/disk/floppy_fatfs.c"
     "${YAX86_ROOT}/shared/disk/harddisk_fatfs.c"
     "${YAX86_ROOT}/shared/fonts/font_4x10.c"
+    "${YAX86_ROOT}/shared/fs/file_list_fatfs.c"
     "${YAX86_ROOT}/shared/fs/fs_path.c"
     "${YAX86_ROOT}/shared/fs/fs_fatfs.c"
     "${YAX86_ROOT}/shared/pacing/pacer.c"
     "${YAX86_ROOT}/shared/ui/box.c"
+    "${YAX86_ROOT}/shared/ui/file_browser_fatfs.c"
     "${YAX86_ROOT}/shared/ui/list_box.c"
     "${YAX86_ROOT}/shared/ui/screen.c"
     "${YAX86_ROOT}/shared/vm/vm_config.c"

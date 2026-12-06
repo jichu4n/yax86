@@ -3,6 +3,7 @@
 #include <stdbool.h>
 #include <stddef.h>
 
+#include "disk_image.h"
 #include "display.h"
 #include "floppy.h"
 #include "list_box.h"
@@ -16,12 +17,17 @@ static ListBox g_list_box;
 static char* g_path;
 static uint32_t* g_size;
 
+static bool EnsureCardMounted(void) {
+  return DiskImageMountCard() == kDiskImageOpen;
+}
+
 ScreenResult BrowserScreenOpen(
     FileBrowserImages images, const char* folder, const char* current,
     const char* const in_drives[kNumFloppyDrives], char path[kFSMaxPath + 1],
     uint32_t* size) {
   g_browser.images = images;
   g_browser.current = current;
+  g_browser.ensure_mounted = EnsureCardMounted;
   for (uint8_t drive = 0; drive < kNumFloppyDrives; ++drive) {
     g_browser.in_drives[drive] = in_drives != NULL ? in_drives[drive] : NULL;
   }

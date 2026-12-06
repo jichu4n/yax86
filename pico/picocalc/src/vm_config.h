@@ -10,9 +10,6 @@
 #include "config_file.h"
 #include "shared/vm/vm_config.h"
 
-// Each drive's full name - Floppy disk 1 ... Hard disk 2 - for the menus.
-extern const char* const kVMDriveNames[kNumVMDrives];
-
 // A floppy drive type's label in the menu and on the status page (360KB,
 // 720KB, 1.2MB, 1.44MB).
 const char* VMConfigFloppyDriveTypeLabel(YFDCDriveType type);

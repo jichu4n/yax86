@@ -14,7 +14,6 @@
 // Open the VM's disk images on the startup task (before FatFs ownership hands
 // off to the emulator task) and start the emulator's task. vm may be NULL to
 // boot the built-in floppy. The console, display and keyboard must be up.
-void EmulatorStart(
-    const Settings* settings, const VMList* vms, const VMConfig* vm);
+void EmulatorStart(const Settings* settings, const VMList* vms, VMConfig* vm);
 
 #endif  // YAX86_TDECK_EMULATOR_H

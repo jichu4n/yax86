@@ -1,13 +1,17 @@
-// A folder on the SD card, read for the menu's browser: the way up, the
-// folders in it, and the disk images in it, each sorted by name. Paths are
-// as fs.h has them.
-#ifndef YAX86_PICOCALC_FILE_LIST_H
-#define YAX86_PICOCALC_FILE_LIST_H
+// A folder on a FatFs volume, read for a disk-image browser: the way up, the
+// folders in it, and the disk images in it, each sorted by name. Paths are as
+// shared/fs/fs_path.h has them.
+#ifndef YAX86_SHARED_FS_FILE_LIST_FATFS_H
+#define YAX86_SHARED_FS_FILE_LIST_FATFS_H
 
 #include <stdbool.h>
 #include <stdint.h>
 
 #include "shared/fs/fs_fatfs.h"
+
+#ifdef __cplusplus
+extern "C" {
+#endif  // __cplusplus
 
 enum {
   // The most entries a list holds. A folder with more lists the first ones
@@ -41,10 +45,12 @@ typedef struct FileList {
 } FileList;
 
 // Read the folder at path, listing the files exactly one of image_sizes long
-// as images, and every folder that is not hidden or a system folder.
-void FileListRead(
+// as images, and every folder that is not hidden or a system folder. If
+// is_volume_mounted is false, records path (and ".." when non-root) and leaves
+// is_readable false without touching FatFs.
+void FileListFatFsRead(
     FileList* list, const char* path, const uint32_t* image_sizes,
-    uint8_t num_sizes);
+    uint8_t num_sizes, bool is_volume_mounted);
 
 // The path of an entry of the list: the folder above for kFileListParent.
 // Returns false if it would not fit in kFSMaxPath.
@@ -52,4 +58,8 @@ bool FileListEntryPath(
     const FileList* list, const FileListEntry* entry,
     char path[kFSMaxPath + 1]);
 
-#endif  // YAX86_PICOCALC_FILE_LIST_H
+#ifdef __cplusplus
+}
+#endif  // __cplusplus
+
+#endif  // YAX86_SHARED_FS_FILE_LIST_FATFS_H

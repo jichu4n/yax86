@@ -10,3 +10,15 @@ bool VMConfigFatFsRead(
   return ConfigFileFatFsRead(vm->path, VMConfigTakePair, &parser, problem) ==
          kConfigFileOk;
 }
+
+bool VMConfigFatFsSaveDrive(
+    const VMConfig* config, uint8_t drive, const char* path,
+    char problem[kVMProblemLength + 1]) {
+  char value[kFSMaxPath + 2];
+  ConfigFileSetting setting;
+  if (!VMConfigFormatDriveSetting(
+          config, drive, path, value, &setting, problem)) {
+    return false;
+  }
+  return ConfigFileFatFsUpdate(config->entry.path, &setting, 1, problem);
+}

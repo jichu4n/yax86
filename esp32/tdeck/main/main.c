@@ -13,6 +13,7 @@
 #include "display.h"
 #include "driver/gpio.h"
 #include "emulator.h"
+#include "esp_attr.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "keyboard.h"
@@ -28,9 +29,9 @@ enum {
   kPowerOnSettleMs = 500,
 };
 
-// Kept off the startup task's stack.
-static VMList g_vms;
-static VMConfig g_vm;
+// Kept in PSRAM off the startup task's stack and out of scarce internal DRAM.
+EXT_RAM_BSS_ATTR static VMList g_vms;
+EXT_RAM_BSS_ATTR static VMConfig g_vm;
 
 static void PowerOn(void) {
   static const uint8_t kHighPins[] = {
@@ -108,9 +109,13 @@ void app_main(void) {
       Y_LOG_STRING("vm", has_vm ? g_vm.entry.name : ""),
       Y_LOG_BOOL("speaker", is_speaker_ok),
       Y_LOG_BOOL("battery", is_battery_ok));
-  EmulatorStart(&settings, &g_vms, has_vm ? &g_vm : NULL);
   // When no VM is using the card, run the 1MB read test while the boot draws
-  // on the shared SPI bus.
+  // on the shared SPI bus; mark it active before spawning the emulator so any
+  // menu card access waits until it finishes.
+  if (!has_vm) {
+    SdcardBeginReadTest();
+  }
+  EmulatorStart(&settings, &g_vms, has_vm ? &g_vm : NULL);
   if (!has_vm) {
     SdcardRunReadTest();
   }
