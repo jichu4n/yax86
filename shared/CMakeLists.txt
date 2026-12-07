@@ -104,6 +104,7 @@ target_link_libraries(yax86_shared_ui PUBLIC yax86_shared_vm)
 add_library(yax86_shared_ui_fatfs STATIC
   ui/browser_screen_fatfs.c
   ui/file_browser_fatfs.c
+  ui/floppy_drive_screen_fatfs.c
 )
 target_include_directories(yax86_shared_ui_fatfs PUBLIC "${CMAKE_SOURCE_DIR}")
 target_link_libraries(yax86_shared_ui_fatfs PUBLIC yax86_shared_ui yax86_shared_fs_fatfs yax86_shared_disk_fatfs yax86_shared_vm)

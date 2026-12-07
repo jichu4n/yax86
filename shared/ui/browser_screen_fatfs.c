@@ -10,21 +10,32 @@ const char kBrowserScreenDefaultHint[] =
 
 extern const Screen kBrowserScreen;
 
-// Caller-owned state and outputs for the open browser screen.
+// Caller-owned FileBrowser storage configured at startup, plus per-open state.
 static FileBrowser* g_browser;
 static const char* g_hint;
 static ListBox g_list_box;
 static char* g_path;
 static uint32_t* g_size;
 
+void BrowserScreenSetStorage(
+    FileBrowser* browser, bool (*ensure_mounted)(void)) {
+  g_browser = browser;
+  g_browser->ensure_mounted = ensure_mounted;
+}
+
+bool BrowserScreenEnsureMounted(void) {
+  if (g_browser == NULL || g_browser->ensure_mounted == NULL) {
+    return true;
+  }
+  return g_browser->ensure_mounted();
+}
+
 ScreenResult BrowserScreenOpen(const BrowserScreenConfig* config) {
-  g_browser = config->browser;
   g_hint = config->hint != NULL ? config->hint : kBrowserScreenDefaultHint;
   g_path = config->path;
   g_size = config->size;
   g_browser->images = config->images;
   g_browser->current = config->current;
-  g_browser->ensure_mounted = config->ensure_mounted;
   for (uint8_t drive = 0; drive < kNumFloppyDrives; ++drive) {
     g_browser->in_drives[drive] =
         config->in_drives != NULL ? config->in_drives[drive] : NULL;

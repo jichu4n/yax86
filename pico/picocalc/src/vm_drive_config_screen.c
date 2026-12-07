@@ -63,8 +63,7 @@ extern const Screen kVMDriveConfigScreen;
 
 // The list box: the item selected, and whether it is out of date.
 static ListBox g_list_box;
-// Shared file browser state, the drive, and the form's choice for it.
-static FileBrowser* g_browser;
+// The drive, and the form's choice for it.
 static uint8_t g_drive;
 static VMDriveChoice* g_choice;
 // Whether the screen opened over this one is the drive type choice.
@@ -130,9 +129,7 @@ static uint32_t ChoiceBlankSize(DriveItem choice) {
   }
 }
 
-ScreenResult VMDriveConfigScreenOpen(
-    FileBrowser* browser, uint8_t drive, VMDriveChoice* selected) {
-  g_browser = browser;
+ScreenResult VMDriveConfigScreenOpen(uint8_t drive, VMDriveChoice* selected) {
   g_drive = drive;
   g_choice = selected;
   g_is_choosing_type = false;
@@ -176,13 +173,11 @@ static ScreenResult OnSelect(void) {
       FSCopyPath("yax86", folder);
     }
     const BrowserScreenConfig config = {
-        .browser = g_browser,
         .images = g_drive >= kVMDriveHD1 ? kFileBrowserHardDisks
                                          : kFileBrowserFloppies,
         .folder = folder,
         .current = g_choice->path,
         .in_drives = NULL,
-        .ensure_mounted = DiskImageEnsureCardMounted,
         .hint = NULL,
         .path = g_found_path,
         .size = &g_found_size,

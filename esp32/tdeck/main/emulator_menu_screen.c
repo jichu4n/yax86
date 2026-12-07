@@ -28,6 +28,8 @@ static const Question kResetQuestion = {
 
 const char kEmulatorMenuSubmenuHint[] =
     "\x18\x19=Move  Click/Enter=Select  Bksp=Back";
+static const char kBrowserHint[] =
+    "\x18\x19=Move  Click/Enter=Open  Bksp=Up/Back";
 
 extern const Screen kEmulatorMenuScreen;
 
@@ -69,9 +71,15 @@ static ScreenResult OnKey(UIKeyEvent event) {
     case kListBoxActionSelect:
       switch (items[g_list_box.selected]) {
         case kMainFloppyA:
-          return FloppyDriveScreenOpen(&g_config->floppy, kFloppyDriveA);
-        case kMainFloppyB:
-          return FloppyDriveScreenOpen(&g_config->floppy, kFloppyDriveB);
+        case kMainFloppyB: {
+          FloppyDriveScreenConfig floppy = g_config->floppy;
+          floppy.hint = kEmulatorMenuSubmenuHint;
+          floppy.browser_hint = kBrowserHint;
+          return FloppyDriveScreenOpen(
+              &floppy, items[g_list_box.selected] == kMainFloppyA
+                           ? kFloppyDriveA
+                           : kFloppyDriveB);
+        }
         case kMainSpeed:
           g_speed_choice = *g_config->speed;
           g_is_choosing_speed = true;

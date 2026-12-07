@@ -10,6 +10,7 @@
 #include "core/hdc.h"
 #include "shared/fs/fatfs_test_disk.h"
 #include "shared/ui/browser_screen_fatfs.h"
+#include "shared/ui/floppy_drive_screen_fatfs.h"
 #include "shared/ui/list_box.h"
 
 namespace {
@@ -140,15 +141,14 @@ TEST_F(FileBrowserFatFsTest, BrowserScreenNavigatesSelectsAndReopens) {
   CreateZeroFile("DISKS/A.IMG", YFDCFormatImageSizes[0]);
 
   FileBrowser browser = {};
+  BrowserScreenSetStorage(&browser, nullptr);
   char chosen[kFSMaxPath + 1] = "stale";
   uint32_t size = 0;
   const BrowserScreenConfig config = {
-      .browser = &browser,
       .images = kFileBrowserFloppies,
       .folder = "",
       .current = nullptr,
       .in_drives = nullptr,
-      .ensure_mounted = nullptr,
       .hint = nullptr,
       .path = chosen,
       .size = &size,
@@ -185,6 +185,98 @@ TEST_F(FileBrowserFatFsTest, BrowserScreenNavigatesSelectsAndReopens) {
   // Esc closes directly even when not at root.
   ASSERT_TRUE(ScreenStackHandleKey(&stack, UIKeyEvent{kUIKeyEsc, true}));
   EXPECT_FALSE(ScreenStackIsOpen(&stack));
+}
+
+struct FakeFloppyContext {
+  DiskImage images[kNumFloppyDrives];
+  int eject_count = 0;
+  FloppyDrive last_ejected = kNumFloppyDrives;
+  int insert_count = 0;
+  FloppyDrive last_inserted_drive = kNumFloppyDrives;
+  std::string last_inserted_path;
+};
+
+const DiskImage* FakeFloppyImage(void* context, FloppyDrive drive) {
+  return &static_cast<FakeFloppyContext*>(context)->images[drive];
+}
+
+void FakeEjectFloppy(void* context, FloppyDrive drive) {
+  auto* ctx = static_cast<FakeFloppyContext*>(context);
+  ctx->images[drive].status = kDiskImageEjected;
+  ctx->images[drive].path = nullptr;
+  ++ctx->eject_count;
+  ctx->last_ejected = drive;
+}
+
+void FakeInsertFloppy(void* context, FloppyDrive drive, const char* path) {
+  auto* ctx = static_cast<FakeFloppyContext*>(context);
+  ++ctx->insert_count;
+  ctx->last_inserted_drive = drive;
+  ctx->last_inserted_path = path;
+}
+
+TEST_F(
+    FileBrowserFatFsTest, FloppyDriveScreenHandlesBuiltInEjectAndBrowseInsert) {
+  ASSERT_EQ(f_mkdir("YAX86"), FR_OK);
+  CreateZeroFile("YAX86/DOS.IMG", YFDCFormatImageSizes[0]);
+
+  FileBrowser browser = {};
+  BrowserScreenSetStorage(&browser, nullptr);
+  FakeFloppyContext ctx = {};
+  // Built-in floppy in FD1 (non-ejected, non-open), empty FD2.
+  ctx.images[kFloppyDriveA].status = kDiskImageNotFound;
+  ctx.images[kFloppyDriveB].status = kDiskImageEjected;
+
+  const FloppyDriveScreenConfig config = {
+      .context = &ctx,
+      .floppy_image = FakeFloppyImage,
+      .insert_floppy = FakeInsertFloppy,
+      .eject_floppy = FakeEjectFloppy,
+      .hint = "DriveHint",
+      .browser_hint = "BrowseHint",
+  };
+
+  ScreenStack stack = {};
+  ASSERT_TRUE(
+      ScreenStackShow(&stack, FloppyDriveScreenOpen(&config, kFloppyDriveA)));
+  EXPECT_STREQ(ScreenStackPageName(&stack), "fd1");
+  EXPECT_STREQ(ScreenStackHint(&stack), "DriveHint");
+
+  Box box = {};
+  EXPECT_TRUE(ScreenStackDraw(&stack, &box));
+  EXPECT_NE(
+      RowText(box.text[2], box.columns).find("built-in floppy"),
+      std::string::npos);
+  EXPECT_NE(
+      RowText(box.text[6], box.columns).find("Swap disk image"),
+      std::string::npos);
+  EXPECT_NE(RowText(box.text[7], box.columns).find("Eject"), std::string::npos);
+
+  // Select Eject -> stays on drive page, marks drive empty, removes Eject.
+  ASSERT_TRUE(ScreenStackHandleKey(&stack, UIKeyEvent{kUIKeyDown, true}));
+  ASSERT_TRUE(ScreenStackHandleKey(&stack, UIKeyEvent{kUIKeyEnter, true}));
+  EXPECT_TRUE(ScreenStackIsOpen(&stack));
+  EXPECT_EQ(ctx.eject_count, 1);
+  EXPECT_EQ(ctx.last_ejected, kFloppyDriveA);
+  EXPECT_TRUE(ScreenStackDraw(&stack, &box));
+  EXPECT_NE(RowText(box.text[2], box.columns).find("empty"), std::string::npos);
+  EXPECT_NE(
+      RowText(box.text[6], box.columns).find("Choose disk image"),
+      std::string::npos);
+
+  // Select Choose disk image -> opens browser in yax86 with custom hint.
+  ASSERT_TRUE(ScreenStackHandleKey(&stack, UIKeyEvent{kUIKeyEnter, true}));
+  EXPECT_STREQ(ScreenStackPageName(&stack), "browse");
+  EXPECT_STREQ(ScreenStackHint(&stack), "BrowseHint");
+  EXPECT_STREQ(browser.list.path, "yax86");
+
+  // Move past ".." to DOS.IMG and select -> calls insert_floppy and closes.
+  ASSERT_TRUE(ScreenStackHandleKey(&stack, UIKeyEvent{kUIKeyDown, true}));
+  ASSERT_TRUE(ScreenStackHandleKey(&stack, UIKeyEvent{kUIKeyEnter, true}));
+  EXPECT_FALSE(ScreenStackIsOpen(&stack));
+  EXPECT_EQ(ctx.insert_count, 1);
+  EXPECT_EQ(ctx.last_inserted_drive, kFloppyDriveA);
+  EXPECT_EQ(ctx.last_inserted_path, "yax86/DOS.IMG");
 }
 
 }  // namespace

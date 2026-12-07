@@ -17,7 +17,6 @@
 
 #include "core/fdc.h"
 #include "floppy.h"
-#include "shared/ui/file_browser_fatfs.h"
 #include "vm_config.h"
 
 typedef struct EmulatorSession {
@@ -27,8 +26,6 @@ typedef struct EmulatorSession {
   // The machine's floppy disk controller, which is told of a disk inserted
   // or ejected.
   YFDCState* fdc;
-  // Shared file browser state for floppy selection.
-  FileBrowser* browser;
   // The running VM's speed mode, and the callback emulator.c supplies to apply
   // a change made from the in-VM menu.
   const VMSpeed* speed;

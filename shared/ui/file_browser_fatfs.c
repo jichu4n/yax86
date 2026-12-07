@@ -128,6 +128,7 @@ void FileBrowserDraw(const FileBrowser* browser, Box* box, uint8_t selected) {
     *c = (char)toupper((unsigned char)*c);
   }
   const size_t length = strlen(full);
+  // Bounded memcpy avoids GCC -Wformat-truncation warnings on snprintf("..%s").
   if (length > room) {
     title[0] = '.';
     title[1] = '.';

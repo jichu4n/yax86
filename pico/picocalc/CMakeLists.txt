@@ -127,7 +127,6 @@ add_executable(yax86_picocalc
     src/emulator.c
     src/stack_usage.c
     src/emulator_menu_screen.c
-    src/floppy_drive_screen.c
     src/init.c
     src/debug_command.c
     src/disk_image.c
@@ -191,6 +190,7 @@ add_executable(yax86_picocalc
     "${YAX86_ROOT}/shared/ui/box.c"
     "${YAX86_ROOT}/shared/ui/browser_screen_fatfs.c"
     "${YAX86_ROOT}/shared/ui/file_browser_fatfs.c"
+    "${YAX86_ROOT}/shared/ui/floppy_drive_screen_fatfs.c"
     "${YAX86_ROOT}/shared/ui/list_box.c"
     "${YAX86_ROOT}/shared/ui/question_screen.c"
     "${YAX86_ROOT}/shared/ui/screen.c"

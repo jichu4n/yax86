@@ -1,16 +1,15 @@
-#include "floppy_drive_screen.h"
+#include "shared/ui/floppy_drive_screen_fatfs.h"
 
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdio.h>
 
-#include "disk_image.h"
-#include "display.h"
+#include "core/yax86_core.h"
 #include "shared/fs/fs_fatfs.h"
 #include "shared/ui/box.h"
 #include "shared/ui/browser_screen_fatfs.h"
 #include "shared/ui/list_box.h"
-#include "vm_config.h"
+#include "shared/vm/vm_config.h"
 
 typedef enum DriveItem {
   kDriveInsert = 0,
@@ -21,8 +20,9 @@ typedef enum DriveItem {
 
 extern const Screen kFloppyDriveScreen;
 
-// The caller's emulator session, and the drive whose page this is.
-static EmulatorSession* g_session;
+// The caller's callbacks and hints, copied on open, and the drive whose page
+// this is.
+static FloppyDriveScreenConfig g_config;
 static FloppyDrive g_drive;
 // The list box: the item selected, and whether it is out of date.
 static ListBox g_list_box;
@@ -33,15 +33,16 @@ static char g_found_path[kFSMaxPath + 1];
 static uint32_t g_found_size;
 
 ScreenResult FloppyDriveScreenOpen(
-    EmulatorSession* session, FloppyDrive drive) {
-  g_session = session;
+    const FloppyDriveScreenConfig* config, FloppyDrive drive) {
+  g_config = *config;
   g_drive = drive;
   g_list_box.selected = kDriveInsert;
   return ScreenOpen(&kFloppyDriveScreen);
 }
 
 static bool IsDriveEmpty(void) {
-  return FloppyGetImage(g_drive)->status == kDiskImageEjected;
+  return g_config.floppy_image(g_config.context, g_drive)->status ==
+         kDiskImageEjected;
 }
 
 static uint8_t NumItems(void) {
@@ -50,33 +51,36 @@ static uint8_t NumItems(void) {
 
 // Open the browser to find an image for the drive. It starts in the folder
 // of the image in the drive, or else of the one in the other drive, since
-// the next disk of a set is likely beside it, or else in yax86. The images
-// in the drives are marked, and the one in this drive selected. Kept out of
-// line, so that ejecting a disk does not carry its folder on the stack.
-static __noinline ScreenResult Browse(void) {
+// the next disk of a set is likely beside it, or else in yax86 (falling back
+// to the card's root if yax86 does not exist). The images in the drives are
+// marked, and the one in this drive selected. Kept out of line, so that
+// ejecting a disk does not carry its folder on the stack.
+static Y_NOINLINE ScreenResult Browse(void) {
   for (uint8_t drive = 0; drive < kNumFloppyDrives; ++drive) {
-    const DiskImage* image = FloppyGetImage((FloppyDrive)drive);
+    const DiskImage* image =
+        g_config.floppy_image(g_config.context, (FloppyDrive)drive);
     g_in_drives[drive] = image->status == kDiskImageOpen ? image->path : NULL;
   }
-  const DiskImage* image = FloppyGetImage(g_drive);
+  const DiskImage* image = g_config.floppy_image(g_config.context, g_drive);
   if (image->status != kDiskImageOpen) {
-    image = FloppyGetImage(
+    image = g_config.floppy_image(
+        g_config.context,
         g_drive == kFloppyDriveA ? kFloppyDriveB : kFloppyDriveA);
   }
   char folder[kFSMaxPath + 1];
   if (image->status == kDiskImageOpen) {
     FSFolderOf(image->path, folder);
-  } else {
+  } else if (BrowserScreenEnsureMounted() && FSExists("yax86")) {
     FSCopyPath("yax86", folder);
+  } else {
+    folder[0] = '\0';
   }
   const BrowserScreenConfig config = {
-      .browser = g_session->browser,
       .images = kFileBrowserFloppies,
       .folder = folder,
       .current = g_in_drives[g_drive],
       .in_drives = g_in_drives,
-      .ensure_mounted = DiskImageEnsureCardMounted,
-      .hint = NULL,
+      .hint = g_config.browser_hint,
       .path = g_found_path,
       .size = &g_found_size,
   };
@@ -89,7 +93,7 @@ static ScreenResult OnSelect(void) {
   if (g_list_box.selected == kDriveInsert) {
     return Browse();
   }
-  EmulatorSessionEjectFloppy(g_session, g_drive);
+  g_config.eject_floppy(g_config.context, g_drive);
   g_list_box.selected = kDriveInsert;
   g_list_box.is_dirty = true;
   return ScreenStays();
@@ -110,7 +114,7 @@ static ScreenResult OnKey(UIKeyEvent event) {
 // menu. Without one, the page shows again with the first item selected.
 static ScreenResult OnResume(void) {
   if (g_found_path[0] != '\0') {
-    EmulatorSessionInsertFloppy(g_session, g_drive, g_found_path);
+    g_config.insert_floppy(g_config.context, g_drive, g_found_path);
     return ScreenClose();
   }
   g_list_box.selected = kDriveInsert;
@@ -118,10 +122,10 @@ static ScreenResult OnResume(void) {
 }
 
 // What the drive holds, over its items.
-static void OnDraw(DisplayBox* box) {
-  const DiskImage* image = FloppyGetImage(g_drive);
+static void OnDraw(Box* box) {
+  const DiskImage* image = g_config.floppy_image(g_config.context, g_drive);
   const bool is_empty = IsDriveEmpty();
-  const char* in_drive = "the built-in boot floppy";
+  const char* in_drive = "built-in floppy";
   char name[kDiskImageNameLength + 1];
   if (image->status == kDiskImageOpen) {
     DiskImageName(image->path, name);
@@ -147,7 +151,9 @@ static void OnDraw(DisplayBox* box) {
       false);
 }
 
-static const char* Hint(void) { return kListBoxHint; }
+static const char* Hint(void) {
+  return g_config.hint != NULL ? g_config.hint : kListBoxHint;
+}
 
 static const char* PageName(void) {
   return g_drive == kFloppyDriveA ? "fd1" : "fd2";
@@ -155,6 +161,7 @@ static const char* PageName(void) {
 
 const Screen kFloppyDriveScreen = {
     .on_key = OnKey,
+    .on_tick = NULL,
     .on_draw = OnDraw,
     .on_resume = OnResume,
     .hint = Hint,

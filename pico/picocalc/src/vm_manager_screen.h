@@ -7,16 +7,14 @@
 #include <stdint.h>
 
 #include "settings.h"
-#include "shared/ui/file_browser_fatfs.h"
 #include "shared/ui/screen.h"
 #include "vm_list.h"
 
 // Show the VM manager for vms and settings, which must outlive it, and which
 // the screens under it change as they change the card. A copy goes through
-// copy_buffer, copy_buffer_size bytes of guest RAM, and disk-image browsing
-// uses browser.
+// copy_buffer, copy_buffer_size bytes of guest RAM.
 ScreenResult VMManagerScreenOpen(
     VMList* vms, Settings* settings, uint8_t* copy_buffer,
-    uint32_t copy_buffer_size, FileBrowser* browser);
+    uint32_t copy_buffer_size);
 
 #endif  // YAX86_PICOCALC_VM_MANAGER_SCREEN_H

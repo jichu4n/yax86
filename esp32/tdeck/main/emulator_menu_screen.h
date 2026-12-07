@@ -1,12 +1,12 @@
-// The T-Deck's in-VM menu main page, composing floppy_drive_screen and the
-// shared screen components in shared/ui/: Floppy disk 1/2 swapping, Speed
-// chooser, live Status page, Send Ctrl+Alt+Del, and Reset confirmation.
+// The T-Deck's in-VM menu main page, composing the shared screen components in
+// shared/ui/: Floppy disk 1/2 swapping, Speed chooser, live Status page, Send
+// Ctrl+Alt+Del, and Reset confirmation.
 #ifndef YAX86_TDECK_EMULATOR_MENU_SCREEN_H
 #define YAX86_TDECK_EMULATOR_MENU_SCREEN_H
 
 #include <stdint.h>
 
-#include "floppy_drive_screen.h"
+#include "shared/ui/floppy_drive_screen_fatfs.h"
 #include "shared/ui/screen.h"
 #include "shared/ui/status_screen.h"
 #include "shared/vm/vm_config.h"

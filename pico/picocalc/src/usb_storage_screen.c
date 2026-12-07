@@ -31,9 +31,7 @@ extern const Screen kUSBStorageScreen;
 
 // The list box: the item selected, and whether it is out of date.
 static ListBox g_list_box;
-// The parent's: shared file browser state and flag set once exporting has
-// ended.
-static FileBrowser* g_browser;
+// The parent's, set once exporting has ended.
 static bool* g_did_export;
 // Whether exporting has ended, which the active screen sets.
 static bool g_did_stop;
@@ -44,8 +42,7 @@ static uint32_t g_found_size;
 static DiskImage g_image;
 static char g_image_path[kFSMaxPath + 1];
 
-ScreenResult USBStorageScreenOpen(FileBrowser* browser, bool* did_export) {
-  g_browser = browser;
+ScreenResult USBStorageScreenOpen(bool* did_export) {
   g_did_export = did_export;
   g_list_box.selected = kUSBCard;
   return ScreenOpen(&kUSBStorageScreen);
@@ -93,12 +90,10 @@ static ScreenResult OnKey(UIKeyEvent event) {
     case kListBoxActionSelect:
       if (g_list_box.selected == kUSBImage) {
         const BrowserScreenConfig config = {
-            .browser = g_browser,
             .images = kFileBrowserEither,
             .folder = "yax86",
             .current = NULL,
             .in_drives = NULL,
-            .ensure_mounted = DiskImageEnsureCardMounted,
             .hint = NULL,
             .path = g_found_path,
             .size = &g_found_size,

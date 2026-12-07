@@ -20,10 +20,18 @@ extern "C" {
 // Default status-row key hint when BrowserScreenConfig.hint is NULL.
 extern const char kBrowserScreenDefaultHint[];
 
+// Configure the caller-owned FileBrowser storage (e.g. static SRAM or PSRAM)
+// and optional mount callback once at startup before any screen opens the
+// browser. browser must outlive any open browser screen; ensure_mounted may be
+// NULL when the volume is already mounted.
+void BrowserScreenSetStorage(
+    FileBrowser* browser, bool (*ensure_mounted)(void));
+
+// Call the mount callback configured via BrowserScreenSetStorage(), returning
+// true when no callback was set.
+bool BrowserScreenEnsureMounted(void);
+
 typedef struct BrowserScreenConfig {
-  // Caller-owned FileBrowser state (e.g. static SRAM or PSRAM). Must outlive
-  // the screen.
-  FileBrowser* browser;
   // Which images to list beside folders.
   FileBrowserImages images;
   // Folder to open in, relative to the volume root (empty or NULL for root).
@@ -35,9 +43,6 @@ typedef struct BrowserScreenConfig {
   // finding a floppy for a drive. An entry is NULL for an empty drive. Array
   // entries' strings must outlive the screen.
   const char* const* in_drives;
-  // Optional callback called before each folder read to ensure FatFs is
-  // mounted and ready. NULL means the volume is already mounted.
-  bool (*ensure_mounted)(void);
   // Status-row key hint, or NULL for kBrowserScreenDefaultHint. Must outlive
   // the screen if non-NULL.
   const char* hint;
@@ -51,6 +56,7 @@ typedef struct BrowserScreenConfig {
 
 // Open the browser screen configured by config (which may live on the stack;
 // its pointed-to buffers and strings must outlive the screen).
+// BrowserScreenSetStorage() must have been called first.
 ScreenResult BrowserScreenOpen(const BrowserScreenConfig* config);
 
 // Show the browser again as it was left, with its folder and entry selected:

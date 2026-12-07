@@ -5,8 +5,9 @@
 #include <stdio.h>
 
 #include "display.h"
-#include "floppy_drive_screen.h"
+#include "floppy.h"
 #include "shared/ui/box.h"
+#include "shared/ui/floppy_drive_screen_fatfs.h"
 #include "shared/ui/list_box.h"
 #include "shared/ui/question_screen.h"
 #include "shared/ui/vm_speed_screen.h"
@@ -104,6 +105,19 @@ static MainItem SelectedItem(void) {
                                          : kNumMainItems;
 }
 
+static const DiskImage* GetFloppyImage(
+    Y_UNUSED void* context, FloppyDrive drive) {
+  return FloppyGetImage(drive);
+}
+
+static void InsertFloppy(void* context, FloppyDrive drive, const char* path) {
+  EmulatorSessionInsertFloppy((EmulatorSession*)context, drive, path);
+}
+
+static void EjectFloppy(void* context, FloppyDrive drive) {
+  EmulatorSessionEjectFloppy((EmulatorSession*)context, drive);
+}
+
 // Open the screen of the item selected.
 static ScreenResult OnSelect(void) {
   const MainItem item = SelectedItem();
@@ -111,7 +125,13 @@ static ScreenResult OnSelect(void) {
     case kMainDriveA:
     case kMainDriveB:
       return FloppyDriveScreenOpen(
-          g_session, (FloppyDrive)(item - kMainDriveA));
+          &(FloppyDriveScreenConfig){
+              .context = g_session,
+              .floppy_image = GetFloppyImage,
+              .insert_floppy = InsertFloppy,
+              .eject_floppy = EjectFloppy,
+          },
+          (FloppyDrive)(item - kMainDriveA));
     case kMainSpeed:
       g_speed_choice = EmulatorSessionSpeed(g_session);
       g_is_choosing_speed = true;

@@ -23,7 +23,6 @@
 #include <stdint.h>
 
 #include "settings.h"
-#include "shared/ui/file_browser_fatfs.h"
 #include "shared/ui/screen.h"
 #include "vm_list.h"
 
@@ -60,8 +59,8 @@ typedef struct LauncherMenuExit {
 // When the menu closes, why is written to *exit.
 ScreenResult LauncherMenuScreenOpen(
     VMList* vms, Settings* settings, uint8_t* copy_buffer,
-    uint32_t copy_buffer_size, FileBrowser* browser, uint8_t selected,
-    uint32_t countdown_ms, LauncherMenuExit* exit);
+    uint32_t copy_buffer_size, uint8_t selected, uint32_t countdown_ms,
+    LauncherMenuExit* exit);
 
 // Whether the launcher menu is open and still counting down to starting the
 // selected VM by itself.

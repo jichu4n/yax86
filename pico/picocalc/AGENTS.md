@@ -1024,7 +1024,7 @@ PICO_SDK_PATH=/usr/share/pico-sdk ./pico/picocalc/build.sh pico2
   whether the menu shows or not.
 - **The menu is screens**, as launcher mode's pages are, through
   `shared/ui/screen.h`. `src/emulator_menu_screen.c` is the main page, and opens
-  the others: `src/floppy_drive_screen.c` for each drive,
+  the others: `shared/ui/floppy_drive_screen_fatfs.c` for each drive,
   `shared/ui/vm_speed_screen.c` for Speed, `shared/ui/status_screen.c` for
   Status, and `shared/ui/question_screen.c` for Reset and Power off. A drive's
   page opens the browser, `shared/ui/browser_screen_fatfs.c`, which launcher

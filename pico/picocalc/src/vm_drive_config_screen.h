@@ -9,7 +9,6 @@
 
 #include "core/fdc.h"
 #include "shared/fs/fs_fatfs.h"
-#include "shared/ui/file_browser_fatfs.h"
 #include "shared/ui/screen.h"
 
 // What a VM's configuration has chosen for a drive, which can be a new
@@ -27,12 +26,10 @@ typedef struct VMDriveChoice {
   bool is_present;
 } VMDriveChoice;
 
-// Show the choices for drive, one of the VM's, with what *chosen has, using
-// browser if the user picks an existing image. A choice is written to *chosen
-// before the screen goes back; an image is found in the browser first,
-// starting in the folder of the one chosen, if one is. browser and chosen must
-// outlive the screen.
-ScreenResult VMDriveConfigScreenOpen(
-    FileBrowser* browser, uint8_t drive, VMDriveChoice* chosen);
+// Show the choices for drive, one of the VM's, with what *chosen has. A
+// choice is written to *chosen before the screen goes back; an image is
+// found in the browser first, starting in the folder of the one chosen, if
+// one is. chosen must outlive the screen.
+ScreenResult VMDriveConfigScreenOpen(uint8_t drive, VMDriveChoice* chosen);
 
 #endif  // YAX86_PICOCALC_VM_DRIVE_CONFIG_SCREEN_H
