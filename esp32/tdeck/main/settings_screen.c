@@ -58,6 +58,12 @@ extern const Screen kFontScreen;
 extern const Screen kDisplayBrightnessScreen;
 extern const Screen kKeyboardBacklightScreen;
 
+typedef enum BacklightPreviewKind {
+  kBacklightPreviewNone = 0,
+  kBacklightPreviewDisplay,
+  kBacklightPreviewKeyboard,
+} BacklightPreviewKind;
+
 static SettingsScreenConfig g_config;
 static ListBox g_list_box;
 static ListBox g_sub_list_box;
@@ -66,11 +72,42 @@ static uint16_t g_timeout_choice;
 static bool g_is_choosing_timeout;
 static uint8_t g_boot_delay_choice;
 static bool g_is_choosing_boot_delay;
+static BacklightPreviewKind g_preview_kind;
+static uint8_t g_initial_backlight;
+
+#define SETTINGS_INFO(...)                                                     \
+  do {                                                                         \
+    if (g_config.logger != NULL) {                                             \
+      Y_LOG(                                                                   \
+          g_config.logger, &kRuntimeLogModule, Y_LOG_LEVEL_INFO, __VA_ARGS__); \
+    }                                                                          \
+  } while (0)
+
+#define SETTINGS_WARN(...)                                                     \
+  do {                                                                         \
+    if (g_config.logger != NULL) {                                             \
+      Y_LOG(                                                                   \
+          g_config.logger, &kRuntimeLogModule, Y_LOG_LEVEL_WARN, __VA_ARGS__); \
+    }                                                                          \
+  } while (0)
+
+static bool CanSave(void) {
+  return g_config.can_save == NULL || g_config.can_save();
+}
 
 static void ReportProblem(const char* message) {
   if (g_config.on_problem != NULL) {
     g_config.on_problem(g_config.context, message);
   }
+}
+
+void SettingsScreenCancelPreview(void) {
+  if (g_preview_kind == kBacklightPreviewDisplay) {
+    DisplayPowerSetDisplayBacklight(g_initial_backlight);
+  } else if (g_preview_kind == kBacklightPreviewKeyboard) {
+    DisplayPowerSetKeyboardBacklight(g_initial_backlight);
+  }
+  g_preview_kind = kBacklightPreviewNone;
 }
 
 static uint8_t ClosestPreset(
@@ -103,13 +140,13 @@ static ScreenResult FontOnKey(UIKeyEvent event) {
       if (font != g_config.settings->font) {
         char problem[kConfigFileProblemLength + 1];
         if (SettingsSaveFont(g_config.settings, font, problem)) {
-          STARTUP_INFO("font_saved", Y_LOG_STRING("font", Font4x9Name(font)));
+          SETTINGS_INFO("font_saved", Y_LOG_STRING("font", Font4x9Name(font)));
         } else {
           char message[kDisplayColumns + 1];
           snprintf(
               message, sizeof(message), "Could not save font: %.45s", problem);
           ReportProblem(message);
-          STARTUP_WARN("font_not_saved", Y_LOG_STRING("problem", problem));
+          SETTINGS_WARN("font_not_saved", Y_LOG_STRING("problem", problem));
         }
       }
       return ScreenBack();
@@ -153,32 +190,56 @@ const Screen kFontScreen = {
 // Display brightness chooser
 // ============================================================================
 
+static ScreenResult OpenDisplayBrightness(void) {
+  g_initial_backlight = DisplayPowerGetDisplayBacklight();
+  g_preview_kind = kBacklightPreviewDisplay;
+  g_sub_list_box.selected = ClosestPreset(
+      kDisplayBrightnessPresets, kNumDisplayBrightnessPresets,
+      g_initial_backlight);
+  return ScreenOpen(&kDisplayBrightnessScreen);
+}
+
+ScreenResult DisplayBrightnessScreenOpen(const SettingsScreenConfig* config) {
+  g_config = *config;
+  return OpenDisplayBrightness();
+}
+
 static ScreenResult DisplayBrightnessOnKey(UIKeyEvent event) {
+  const uint8_t previous = g_sub_list_box.selected;
   switch (ListBoxHandleKeyEvent(
       &g_sub_list_box, event, kNumDisplayBrightnessPresets)) {
     case kListBoxActionSelect: {
       const uint8_t level =
           kDisplayBrightnessPresets[g_sub_list_box.selected].value;
+      g_preview_kind = kBacklightPreviewNone;
       DisplayPowerSetDisplayBacklight(level);
-      if (level != g_config.settings->display_backlight) {
+      if (!CanSave()) {
+        g_config.settings->display_backlight = level;
+        g_config.settings->has_display_backlight = true;
+      } else if (level != g_config.settings->display_backlight) {
         char problem[kConfigFileProblemLength + 1];
         if (SettingsSaveDisplayBacklight(g_config.settings, level, problem)) {
-          STARTUP_INFO("display_brightness_saved", Y_LOG_UINT("level", level));
+          SETTINGS_INFO("display_brightness_saved", Y_LOG_UINT("level", level));
         } else {
           char message[kDisplayColumns + 1];
           snprintf(
               message, sizeof(message),
               "Could not save display_brightness: %.35s", problem);
           ReportProblem(message);
-          STARTUP_WARN(
+          SETTINGS_WARN(
               "display_brightness_not_saved", Y_LOG_STRING("problem", problem));
         }
       }
       return ScreenBack();
     }
     case kListBoxActionBack:
+      SettingsScreenCancelPreview();
       return ScreenBack();
     default:
+      if (g_sub_list_box.selected != previous) {
+        DisplayPowerSetDisplayBacklight(
+            kDisplayBrightnessPresets[g_sub_list_box.selected].value);
+      }
       return ScreenStays();
   }
 }
@@ -211,24 +272,44 @@ const Screen kDisplayBrightnessScreen = {
 // Keyboard backlight chooser
 // ============================================================================
 
+static ScreenResult OpenKeyboardBacklight(void) {
+  g_initial_backlight = DisplayPowerGetKeyboardBacklight();
+  g_preview_kind = kBacklightPreviewKeyboard;
+  g_sub_list_box.selected = ClosestPreset(
+      kKeyboardBacklightPresets, kNumKeyboardBacklightPresets,
+      g_initial_backlight);
+  return ScreenOpen(&kKeyboardBacklightScreen);
+}
+
+ScreenResult KeyboardBacklightScreenOpen(const SettingsScreenConfig* config) {
+  g_config = *config;
+  return OpenKeyboardBacklight();
+}
+
 static ScreenResult KeyboardBacklightOnKey(UIKeyEvent event) {
+  const uint8_t previous = g_sub_list_box.selected;
   switch (ListBoxHandleKeyEvent(
       &g_sub_list_box, event, kNumKeyboardBacklightPresets)) {
     case kListBoxActionSelect: {
       const uint8_t level =
           kKeyboardBacklightPresets[g_sub_list_box.selected].value;
+      g_preview_kind = kBacklightPreviewNone;
       DisplayPowerSetKeyboardBacklight(level);
-      if (level != g_config.settings->keyboard_backlight) {
+      if (!CanSave()) {
+        g_config.settings->keyboard_backlight = level;
+        g_config.settings->has_keyboard_backlight = true;
+      } else if (level != g_config.settings->keyboard_backlight) {
         char problem[kConfigFileProblemLength + 1];
         if (SettingsSaveKeyboardBacklight(g_config.settings, level, problem)) {
-          STARTUP_INFO("keyboard_brightness_saved", Y_LOG_UINT("level", level));
+          SETTINGS_INFO(
+              "keyboard_brightness_saved", Y_LOG_UINT("level", level));
         } else {
           char message[kDisplayColumns + 1];
           snprintf(
               message, sizeof(message),
               "Could not save keyboard_brightness: %.34s", problem);
           ReportProblem(message);
-          STARTUP_WARN(
+          SETTINGS_WARN(
               "keyboard_brightness_not_saved",
               Y_LOG_STRING("problem", problem));
         }
@@ -236,8 +317,13 @@ static ScreenResult KeyboardBacklightOnKey(UIKeyEvent event) {
       return ScreenBack();
     }
     case kListBoxActionBack:
+      SettingsScreenCancelPreview();
       return ScreenBack();
     default:
+      if (g_sub_list_box.selected != previous) {
+        DisplayPowerSetKeyboardBacklight(
+            kKeyboardBacklightPresets[g_sub_list_box.selected].value);
+      }
       return ScreenStays();
   }
 }
@@ -300,16 +386,10 @@ static ScreenResult OnKey(UIKeyEvent event) {
               .hint = kEmulatorMenuSubmenuHint,
           });
         case kSettingsItemDisplayBrightness:
-          g_sub_list_box.selected = ClosestPreset(
-              kDisplayBrightnessPresets, kNumDisplayBrightnessPresets,
-              g_config.settings->display_backlight);
-          return ScreenOpen(&kDisplayBrightnessScreen);
+          return OpenDisplayBrightness();
         case kSettingsItemKeyboardBacklight:
         default:
-          g_sub_list_box.selected = ClosestPreset(
-              kKeyboardBacklightPresets, kNumKeyboardBacklightPresets,
-              g_config.settings->keyboard_backlight);
-          return ScreenOpen(&kKeyboardBacklightScreen);
+          return OpenKeyboardBacklight();
       }
     case kListBoxActionBack:
       return ScreenBack();
@@ -326,7 +406,7 @@ static ScreenResult OnResume(void) {
       char problem[kConfigFileProblemLength + 1];
       if (SettingsSaveDisplayTimeout(
               g_config.settings, g_timeout_choice, problem)) {
-        STARTUP_INFO(
+        SETTINGS_INFO(
             "display_timeout_saved", Y_LOG_UINT("seconds", g_timeout_choice));
       } else {
         char message[kDisplayColumns + 1];
@@ -334,7 +414,7 @@ static ScreenResult OnResume(void) {
             message, sizeof(message), "Could not save display_timeout: %.38s",
             problem);
         ReportProblem(message);
-        STARTUP_WARN(
+        SETTINGS_WARN(
             "display_timeout_not_saved", Y_LOG_STRING("problem", problem));
       }
     }
@@ -345,7 +425,7 @@ static ScreenResult OnResume(void) {
       char problem[kConfigFileProblemLength + 1];
       if (SettingsSaveBootDelay(
               g_config.settings, g_boot_delay_choice, problem)) {
-        STARTUP_INFO(
+        SETTINGS_INFO(
             "boot_delay_saved", g_boot_delay_choice == kSettingsBootDelayNever
                                     ? Y_LOG_STRING("value", "never")
                                     : Y_LOG_UINT("value", g_boot_delay_choice));
@@ -355,7 +435,7 @@ static ScreenResult OnResume(void) {
             message, sizeof(message), "Could not save boot_delay: %.42s",
             problem);
         ReportProblem(message);
-        STARTUP_WARN("boot_delay_not_saved", Y_LOG_STRING("problem", problem));
+        SETTINGS_WARN("boot_delay_not_saved", Y_LOG_STRING("problem", problem));
       }
     }
   }

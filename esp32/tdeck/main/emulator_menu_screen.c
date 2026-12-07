@@ -13,6 +13,8 @@ typedef enum MainMenuItem {
   kMainFloppyA = 0,
   kMainFloppyB,
   kMainSpeed,
+  kMainDisplayBrightness,
+  kMainKeyboardBacklight,
   kMainStatus,
   kMainCtrlAltDel,
   kMainReset,
@@ -57,6 +59,8 @@ static uint8_t MainItems(MainMenuItem items[kNumMainItems]) {
     items[num_items++] = kMainFloppyB;
   }
   items[num_items++] = kMainSpeed;
+  items[num_items++] = kMainDisplayBrightness;
+  items[num_items++] = kMainKeyboardBacklight;
   items[num_items++] = kMainStatus;
   items[num_items++] = kMainCtrlAltDel;
   items[num_items++] = kMainReset;
@@ -100,6 +104,10 @@ static ScreenResult OnKey(UIKeyEvent event) {
               .chosen = &g_speed_choice,
               .hint = kEmulatorMenuSubmenuHint,
           });
+        case kMainDisplayBrightness:
+          return DisplayBrightnessScreenOpen(&g_config->settings);
+        case kMainKeyboardBacklight:
+          return KeyboardBacklightScreenOpen(&g_config->settings);
         case kMainStatus:
           return StatusScreenOpen(g_config->status);
         case kMainCtrlAltDel:
@@ -165,6 +173,12 @@ static void OnDraw(Box* box) {
         break;
       case kMainSpeed:
         items[i] = (BoxItem){speed_row, true};
+        break;
+      case kMainDisplayBrightness:
+        items[i] = (BoxItem){"Display brightness", true};
+        break;
+      case kMainKeyboardBacklight:
+        items[i] = (BoxItem){"Keyboard backlight", true};
         break;
       case kMainStatus:
         items[i] = (BoxItem){"Status", true};

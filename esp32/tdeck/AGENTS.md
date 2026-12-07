@@ -220,7 +220,10 @@ export IDF_PATH=~/esp/esp-idf-v6.1.1
   `vm_speed_screen`, `status_screen`, `question_screen`): `Floppy disk 1` /
   `Floppy disk 2` (insert/swap via the shared FatFs file browser, or eject,
   persisting to `vm.cfg` through `shared/vm/floppy_session_fatfs` when running
-  a VM), `Speed` (4.77MHz / Max), live `Status` (refreshing every second),
+  a VM), `Speed` (4.77MHz / Max), `Display brightness` and `Keyboard backlight`
+  (live-previewed as you move through presets, restored on back/close, and
+  persisted to `yax86/yax86.cfg` when a card is mounted), live `Status`
+  (refreshing every second),
   `Send Ctrl+Alt+Del` (for the ghosting matrix), `Reset` confirmation (flushes
   open disk images and leaves a restart note before rebooting), and `Power off`
   confirmation (when running a VM, flushes disks and returns to the startup

@@ -168,6 +168,8 @@ static Y_NOINLINE bool LoadSelectedVM(uint8_t index, VMConfig* vm) {
 static ScreenResult OpenSettings(Y_UNUSED void* context) {
   const SettingsScreenConfig config = {
       .settings = g_settings,
+      .logger = &g_startup_logger,
+      .can_save = NULL,
       .on_problem = SetProblemCb,
       .context = NULL,
   };

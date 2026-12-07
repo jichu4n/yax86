@@ -17,6 +17,7 @@
 #include "keymap.h"
 #include "launcher.h"
 #include "sdcard.h"
+#include "settings_screen.h"
 #include "shared/boot/boot_watcher.h"
 #include "shared/debug/debug_protocol.h"
 #include "shared/disk/floppy_fatfs.h"
@@ -106,7 +107,8 @@ typedef struct BoxShown {
 
 static ScreenStack g_screen_stack;
 static EmulatorMenuExit g_menu_exit;
-static EmulatorMenuConfig g_menu_config;
+EXT_RAM_BSS_ATTR static Settings g_settings;
+EXT_RAM_BSS_ATTR static EmulatorMenuConfig g_menu_config;
 EXT_RAM_BSS_ATTR static FileBrowser g_file_browser;
 EXT_RAM_BSS_ATTR static StatusScreenLine g_status_lines[kStatusScreenNumLines];
 static StatusScreenConfig g_status_config;
@@ -412,6 +414,14 @@ static void OpenMenu(void) {
           },
       .speed = &g_speed_mode,
       .set_speed = SetSpeedMode,
+      .settings =
+          {
+              .settings = &g_settings,
+              .logger = &g_runtime_logger,
+              .can_save = IsCardMountedForMenu,
+              .on_problem = PostStatusMessageCb,
+              .context = NULL,
+          },
       .status = &g_status_config,
       .exit = &g_menu_exit,
   };
@@ -427,6 +437,7 @@ static void OpenMenu(void) {
 }
 
 static void CloseMenu(void) {
+  SettingsScreenCancelPreview();
   if (g_menu_exit == kEmulatorMenuExitReset) {
     FlushDisksAndRestart(kStartIntentRestart);
   } else if (g_menu_exit == kEmulatorMenuExitPowerOff) {
@@ -630,9 +641,9 @@ static void SendStatus(void) {
     const uint8_t flags =
         YPlatformReadMemoryByte(&g_platform, kBIOSKeyboardFlags);
     if (flags & kFlagCapsLock) {
-      column =
-          (uint8_t)(StatusBarPutText(row, column, "CAPS", kStatusBarAttrBright) +
-                    1);
+      column = (uint8_t)(StatusBarPutText(
+                             row, column, "CAPS", kStatusBarAttrBright) +
+                         1);
     }
     if (flags & kFlagNumLock) {
       column =
@@ -640,9 +651,9 @@ static void SendStatus(void) {
                     1);
     }
     if (flags & kFlagScrollLock) {
-      column =
-          (uint8_t)(StatusBarPutText(row, column, "SCRL", kStatusBarAttrBright) +
-                    1);
+      column = (uint8_t)(StatusBarPutText(
+                             row, column, "SCRL", kStatusBarAttrBright) +
+                         1);
     }
     if (flags & kFlagInsert) {
       StatusBarPutText(row, column, "INS", kStatusBarAttrBright);
@@ -997,6 +1008,7 @@ void EmulatorStart(const Settings* settings, const VMList* vms, VMConfig* vm) {
   g_vm = vm;
   g_has_vm = vm != NULL;
   g_speed_mode = g_has_vm ? vm->speed : kVMSpeed1x;
+  g_settings = *settings;
   g_font = settings->font;
   BrowserScreenSetStorage(&g_file_browser, IsCardMountedForMenu);
   OpenDrives();
