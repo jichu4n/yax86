@@ -19,6 +19,7 @@
 #include "shared/fonts/font_4x10.h"
 #include "shared/ui/launcher_menu_screen.h"
 #include "shared/ui/screen.h"
+#include "shared/ui/vm_manager_screen_fatfs.h"
 #include "southbridge.h"
 #include "status_bar.h"
 #include "text.h"
@@ -26,7 +27,7 @@
 #include "usb_storage.h"
 #include "usb_storage_screen.h"
 #include "vm_list.h"
-#include "vm_manager_screen.h"
+#include "yax86_pico.h"
 
 enum {
   // The part of the guest's RAM a clone's files are copied through, before a
@@ -188,9 +189,54 @@ static ScreenStack g_screen_stack;
 // after which the card is read again.
 static bool g_did_export;
 
+static void RefreshVMs(VMList* vms, Y_UNUSED void* context) { VMListRead(vms); }
+
+static bool ReadVMConfig(
+    const VMEntry* vm, VMConfig* config, char problem[kVMProblemLength + 1],
+    Y_UNUSED void* context) {
+  return VMConfigRead(vm, config, problem);
+}
+
+static bool SaveVMManagerBootDefault(
+    const char* name, Y_UNUSED void* context,
+    char problem[kVMProblemLength + 1]) {
+  return SettingsSaveBootDefault(g_settings, name, problem);
+}
+
+static void SetVMManagerProblem(const char* problem, Y_UNUSED void* context) {
+  StatusBarSetProblem(problem);
+}
+
+static void DrawVMManagerProgress(
+    const char* title, const char* what, uint64_t done, uint64_t total,
+    Y_UNUSED void* context) {
+  InitClockTrialTick();
+  LauncherStatusBarUpdate("");
+  DisplayBox* box = DisplayBeginBox();
+  if (box == NULL) {
+    return;
+  }
+  VMManagerFormatProgressBox(box, title, what, done, total);
+  DisplayEndBox();
+}
+
 static ScreenResult OpenVMManager(void* context) {
-  return VMManagerScreenOpen(
-      g_vms, g_settings, (uint8_t*)context, kCopyBufferSize);
+  const VMManagerConfig config = {
+      .vms = g_vms,
+      .copy_buffer = (uint8_t*)context,
+      .copy_buffer_size = kCopyBufferSize,
+      .direct_memory_limit_bytes = kPicoGuestSRAMSize,
+      .refresh_vms = RefreshVMs,
+      .read_vm_config = ReadVMConfig,
+      .boot_default = g_settings->boot_default,
+      .save_boot_default = SaveVMManagerBootDefault,
+      .now_us = time_us_64,
+      .set_problem = SetVMManagerProblem,
+      .draw_progress = DrawVMManagerProgress,
+      .logger = &g_runtime_logger,
+      .log_module = &kSystemLogModule,
+  };
+  return VMManagerScreenOpen(&config);
 }
 
 static ScreenResult OpenUSBStorage(Y_UNUSED void* context) {

@@ -115,6 +115,10 @@ TEST(VMConfigTest, NameAndLabelHelpers) {
   EXPECT_STREQ(VMConfigFloppyDriveTypeName(Y_FDC_DRIVE_TYPE_720KB), "720k");
   EXPECT_STREQ(VMConfigFloppyDriveTypeName(Y_FDC_DRIVE_TYPE_1200KB), "1.2m");
   EXPECT_STREQ(VMConfigFloppyDriveTypeName(Y_FDC_DRIVE_TYPE_1440KB), "1.44m");
+  EXPECT_STREQ(VMConfigFloppyDriveTypeLabel(Y_FDC_DRIVE_TYPE_360KB), "360KB");
+  EXPECT_STREQ(VMConfigFloppyDriveTypeLabel(Y_FDC_DRIVE_TYPE_720KB), "720KB");
+  EXPECT_STREQ(VMConfigFloppyDriveTypeLabel(Y_FDC_DRIVE_TYPE_1200KB), "1.2MB");
+  EXPECT_STREQ(VMConfigFloppyDriveTypeLabel(Y_FDC_DRIVE_TYPE_1440KB), "1.44MB");
   EXPECT_STREQ(VMConfigVideoAdapterName(Y_VIDEO_ADAPTER_CGA), "cga");
   EXPECT_STREQ(VMConfigVideoAdapterName(Y_VIDEO_ADAPTER_MDA), "mda");
   EXPECT_STREQ(VMConfigVideoAdapterLabel(Y_VIDEO_ADAPTER_CGA), "CGA");

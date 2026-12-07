@@ -11,6 +11,20 @@ bool VMConfigFatFsRead(
          kConfigFileOk;
 }
 
+bool VMConfigFatFsSave(
+    const VMEntry* vm, const char* const drives[kNumVMDrives],
+    const YFDCDriveType floppy_types[kNumVMFloppyDrives],
+    const VMMachine* machine, char problem[kVMProblemLength + 1]) {
+  // Kept off the stack, with ConfigFileFatFsUpdate() under it.
+  static VMConfigSaveData save_data;
+  if (!VMConfigFormatSave(
+          vm, drives, floppy_types, machine, &save_data, problem)) {
+    return false;
+  }
+  return ConfigFileFatFsUpdate(
+      vm->path, save_data.settings, kVMConfigNumSaveSettings, problem);
+}
+
 bool VMConfigFatFsSaveDrive(
     const VMConfig* config, uint8_t drive, const char* path,
     char problem[kVMProblemLength + 1]) {

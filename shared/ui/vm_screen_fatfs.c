@@ -1,17 +1,16 @@
-#include "vm_screen.h"
+#include "shared/ui/vm_screen_fatfs.h"
 
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdio.h>
 
-#include "disk_image.h"
-#include "display.h"
+#include "shared/disk/disk_image_fatfs.h"
 #include "shared/ui/box.h"
 #include "shared/ui/list_box.h"
-#include "vm_config_screen.h"
-#include "vm_delete_screen.h"
-#include "vm_memory_screen.h"
-#include "vm_name_screen.h"
+#include "shared/ui/vm_config_screen_fatfs.h"
+#include "shared/ui/vm_delete_screen_fatfs.h"
+#include "shared/ui/vm_memory_screen.h"
+#include "shared/ui/vm_name_screen_fatfs.h"
 
 typedef enum VMItem {
   kVMConfigure = 0,
@@ -53,7 +52,8 @@ ScreenResult VMScreenOpen(VMManager* vm_manager, uint8_t index) {
   g_vm = index;
   VMConfig config;
   char problem[kVMProblemLength + 1];
-  g_is_readable = VMConfigRead(&vm_manager->vms->vms[index], &config, problem);
+  g_is_readable = VMManagerReadConfig(
+      vm_manager, &vm_manager->config.vms->vms[index], &config, problem);
   for (uint8_t drive = 0; drive < kNumVMDrives; ++drive) {
     g_drives[drive][0] = '\0';
     if (config.drives[drive][0] != '\0') {
@@ -116,12 +116,12 @@ static const char* DriveShown(uint8_t drive, const char* name) {
   return g_is_present[drive] ? "empty" : "disabled";
 }
 
-// The VM's memory size, its video adapter and the images in its drives, over
-// what can be done to it.
-static void OnDraw(DisplayBox* box) {
-  // The memory size and video adapter, then a line for each pair of drives -
-  // FD1 and FD2, HD1 and HD2 - that holds anything, with room for any name,
-  // which the box cuts to its width.
+// The VM's memory size, its video adapter, speed, and the images in its drives,
+// over what can be done to it.
+static void OnDraw(Box* box) {
+  // The memory size, video adapter, and speed, then a line for each pair of
+  // drives - FD1 and FD2, HD1 and HD2 - that holds anything, with room for any
+  // name, which the box cuts to its width.
   char lines[kMaxVMLines][64];
   const char* line_pointers[kMaxVMLines];
   uint8_t num_lines = 0;
@@ -130,7 +130,9 @@ static void OnDraw(DisplayBox* box) {
     num_lines = 1;
   } else {
     char memory[kVMMemoryLabelLength + 1];
-    VMMemoryFormat(g_machine.memory_kb, memory, sizeof(memory));
+    VMMemoryFormat(
+        g_machine.memory_kb, g_vm_manager->config.direct_memory_limit_bytes,
+        memory, sizeof(memory));
     snprintf(lines[num_lines], sizeof(lines[num_lines]), "Memory: %s", memory);
     line_pointers[num_lines] = lines[num_lines];
     ++num_lines;
@@ -167,11 +169,14 @@ static void OnDraw(DisplayBox* box) {
     }
   }
   ListBoxDrawItems(
-      box, g_vm_manager->vms->vms[g_vm].name, line_pointers, num_lines,
+      box, g_vm_manager->config.vms->vms[g_vm].name, line_pointers, num_lines,
       kVMItems, kNumVMItems, g_list_box.selected, true);
 }
 
-static const char* Hint(void) { return kListBoxHint; }
+static const char* Hint(void) {
+  return g_vm_manager->config.list_hint != NULL ? g_vm_manager->config.list_hint
+                                                : kListBoxHint;
+}
 
 static const char* PageName(void) { return "vm"; }
 

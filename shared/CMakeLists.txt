@@ -99,7 +99,10 @@ add_library(yax86_shared_ui STATIC
   ui/question_screen.c
   ui/screen.c
   ui/status_screen.c
+  ui/vm_floppy_type_screen.c
+  ui/vm_memory_screen.c
   ui/vm_speed_screen.c
+  ui/vm_video_adapter_screen.c
 )
 target_include_directories(yax86_shared_ui PUBLIC "${CMAKE_SOURCE_DIR}")
 target_link_libraries(yax86_shared_ui PUBLIC yax86_shared_vm)
@@ -108,9 +111,16 @@ add_library(yax86_shared_ui_fatfs STATIC
   ui/browser_screen_fatfs.c
   ui/file_browser_fatfs.c
   ui/floppy_drive_screen_fatfs.c
+  ui/vm_config_screen_fatfs.c
+  ui/vm_delete_screen_fatfs.c
+  ui/vm_drive_config_screen_fatfs.c
+  ui/vm_manager_fatfs.c
+  ui/vm_manager_screen_fatfs.c
+  ui/vm_name_screen_fatfs.c
+  ui/vm_screen_fatfs.c
 )
 target_include_directories(yax86_shared_ui_fatfs PUBLIC "${CMAKE_SOURCE_DIR}")
-target_link_libraries(yax86_shared_ui_fatfs PUBLIC yax86_shared_ui yax86_shared_fs_fatfs yax86_shared_disk_fatfs yax86_shared_vm)
+target_link_libraries(yax86_shared_ui_fatfs PUBLIC yax86_shared_ui yax86_shared_vm_fatfs yax86_shared_fs_fatfs yax86_shared_disk_fatfs yax86_shared_vm)
 
 add_library(yax86_shared_vm STATIC
   vm/vm_config.c
@@ -122,6 +132,7 @@ add_library(yax86_shared_vm_fatfs STATIC
   vm/floppy_session_fatfs.c
   vm/vm_config_fatfs.c
   vm/vm_list_fatfs.c
+  vm/vm_ops_fatfs.c
 )
 target_include_directories(yax86_shared_vm_fatfs PUBLIC "${CMAKE_SOURCE_DIR}")
 target_link_libraries(yax86_shared_vm_fatfs PUBLIC yax86_shared_vm yax86_shared_config_fatfs yax86_shared_disk_fatfs yax86_shared_fs_fatfs yax86_shared_fatfs)
@@ -173,6 +184,7 @@ gtest_discover_tests(ui_tests)
 
 add_executable(ui_fatfs_tests
   ui/file_browser_fatfs_test.cpp
+  ui/vm_manager_fatfs_test.cpp
   fs/fatfs_test_disk.cpp
 )
 target_link_libraries(ui_fatfs_tests PRIVATE yax86_shared_ui_fatfs gtest_main)

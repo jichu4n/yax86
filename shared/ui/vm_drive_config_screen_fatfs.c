@@ -1,20 +1,17 @@
-#include "vm_drive_config_screen.h"
+#include "shared/ui/vm_drive_config_screen_fatfs.h"
 
 #include <stddef.h>
 #include <stdio.h>
 
 #include "core/fdc.h"
 #include "core/hdc.h"
-#include "disk_image.h"
-#include "display.h"
 #include "ff.h"
+#include "shared/disk/disk_image_fatfs.h"
 #include "shared/ui/box.h"
 #include "shared/ui/browser_screen_fatfs.h"
 #include "shared/ui/list_box.h"
-#include "status_bar.h"
-#include "text.h"
-#include "vm_config.h"
-#include "vm_floppy_type_screen.h"
+#include "shared/ui/vm_floppy_type_screen.h"
+#include "shared/vm/vm_config.h"
 
 // A drive's choices.
 typedef enum DriveItem {
@@ -61,6 +58,7 @@ static const DriveItem kHardDiskChoices[] = {
 
 extern const Screen kVMDriveConfigScreen;
 
+static const VMManager* g_vm_manager;
 // The list box: the item selected, and whether it is out of date.
 static ListBox g_list_box;
 // The drive, and the form's choice for it.
@@ -129,24 +127,26 @@ static uint32_t ChoiceBlankSize(DriveItem choice) {
   }
 }
 
-ScreenResult VMDriveConfigScreenOpen(uint8_t drive, VMDriveChoice* selected) {
+ScreenResult VMDriveConfigScreenOpen(
+    const VMManager* vm_manager, uint8_t drive, VMDriveChoice* chosen) {
+  g_vm_manager = vm_manager;
   g_drive = drive;
-  g_choice = selected;
+  g_choice = chosen;
   g_is_choosing_type = false;
   DriveItem item = kDriveNone;
-  if (!selected->is_present) {
+  if (!chosen->is_present) {
     item = drive >= kVMDriveHD1 ? kDriveDisabled : kDriveFloppyType;
-  } else if (selected->blank_size == Y_FDC_FORMAT_360KB_IMAGE_SIZE) {
+  } else if (chosen->blank_size == Y_FDC_FORMAT_360KB_IMAGE_SIZE) {
     item = kDriveBlank360KB;
-  } else if (selected->blank_size == Y_FDC_FORMAT_720KB_IMAGE_SIZE) {
+  } else if (chosen->blank_size == Y_FDC_FORMAT_720KB_IMAGE_SIZE) {
     item = kDriveBlank720KB;
-  } else if (selected->blank_size == Y_FDC_FORMAT_1200KB_IMAGE_SIZE) {
+  } else if (chosen->blank_size == Y_FDC_FORMAT_1200KB_IMAGE_SIZE) {
     item = kDriveBlank1200KB;
-  } else if (selected->blank_size == Y_FDC_FORMAT_1440KB_IMAGE_SIZE) {
+  } else if (chosen->blank_size == Y_FDC_FORMAT_1440KB_IMAGE_SIZE) {
     item = kDriveBlank1440KB;
-  } else if (selected->blank_size == Y_HDC_GEOMETRY_10MB_IMAGE_SIZE) {
+  } else if (chosen->blank_size == Y_HDC_GEOMETRY_10MB_IMAGE_SIZE) {
     item = kDriveBlank10MB;
-  } else if (selected->path[0] != '\0') {
+  } else if (chosen->path[0] != '\0') {
     item = drive >= kVMDriveHD1 ? kDriveHardDiskImage : kDriveFloppyImage;
   }
   g_list_box.selected = ChoiceRow(item);
@@ -161,9 +161,12 @@ static ScreenResult OnSelect(void) {
   const DriveItem choice = Choices(&num_choices)[g_list_box.selected];
   if (choice == kDriveFloppyType) {
     g_is_choosing_type = true;
-    return VMFloppyTypeScreenOpen(
-        &g_choice->floppy_type,
-        g_drive == kVMDriveFD2 ? &g_choice->is_present : NULL);
+    const VMFloppyTypeScreenConfig type_config = {
+        .chosen = &g_choice->floppy_type,
+        .is_present = g_drive == kVMDriveFD2 ? &g_choice->is_present : NULL,
+        .hint = g_vm_manager->config.list_hint,
+    };
+    return VMFloppyTypeScreenOpen(&type_config);
   }
   if (choice == kDriveFloppyImage || choice == kDriveHardDiskImage) {
     char folder[kFSMaxPath + 1];
@@ -178,7 +181,7 @@ static ScreenResult OnSelect(void) {
         .folder = folder,
         .current = g_choice->path,
         .in_drives = NULL,
-        .hint = NULL,
+        .hint = g_vm_manager->config.browser_hint,
         .path = g_found_path,
         .size = &g_found_size,
     };
@@ -240,11 +243,11 @@ static ScreenResult OnResume(void) {
             g_choice->floppy_type, YFDCFindFormat(g_found_size))) {
       char name[kDiskImageNameLength + 1];
       DiskImageName(g_found_path, name);
-      char message[kTextColumns + 1];
+      char message[kBoxMaxColumns + 1];
       snprintf(
           message, sizeof(message), "%s does not fit a %s drive", name,
           VMConfigFloppyDriveTypeLabel(g_choice->floppy_type));
-      StatusBarSetProblem(message);
+      VMManagerSetProblem(g_vm_manager, message);
       return BrowserScreenReopen();
     }
     FSCopyPath(g_found_path, g_choice->path);
@@ -255,7 +258,7 @@ static ScreenResult OnResume(void) {
   return ScreenStays();
 }
 
-static void OnDraw(DisplayBox* box) {
+static void OnDraw(Box* box) {
   uint8_t num_choices = 0;
   const DriveItem* choices = Choices(&num_choices);
   char type_row[kListBoxNarrowColumns];
@@ -277,7 +280,10 @@ static void OnDraw(DisplayBox* box) {
       g_list_box.selected, true);
 }
 
-static const char* Hint(void) { return kListBoxHint; }
+static const char* Hint(void) {
+  return g_vm_manager->config.list_hint != NULL ? g_vm_manager->config.list_hint
+                                                : kListBoxHint;
+}
 
 static const char* PageName(void) { return "vm_drive_config"; }
 

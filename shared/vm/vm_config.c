@@ -45,6 +45,12 @@ static const char* const kFloppyDriveTypeNames[Y_FDC_NUM_DRIVE_TYPES] = {
     [Y_FDC_DRIVE_TYPE_1440KB] = "1.44m",
 };
 
+static const char* const kFloppyDriveTypeLabels[Y_FDC_NUM_DRIVE_TYPES] = {
+    [Y_FDC_DRIVE_TYPE_NONE] = "360KB",    [Y_FDC_DRIVE_TYPE_360KB] = "360KB",
+    [Y_FDC_DRIVE_TYPE_720KB] = "720KB",   [Y_FDC_DRIVE_TYPE_1200KB] = "1.2MB",
+    [Y_FDC_DRIVE_TYPE_1440KB] = "1.44MB",
+};
+
 static const char* const kVideoAdapterNames[Y_VIDEO_NUM_ADAPTERS] = {
     [Y_VIDEO_ADAPTER_MDA] = "mda",
     [Y_VIDEO_ADAPTER_CGA] = "cga",
@@ -67,6 +73,11 @@ static const char* const kSpeedLabels[kNumVMSpeeds] = {
 
 const char* VMConfigFloppyDriveTypeName(YFDCDriveType type) {
   return kFloppyDriveTypeNames
+      [type < Y_FDC_NUM_DRIVE_TYPES ? type : Y_FDC_DRIVE_TYPE_360KB];
+}
+
+const char* VMConfigFloppyDriveTypeLabel(YFDCDriveType type) {
+  return kFloppyDriveTypeLabels
       [type < Y_FDC_NUM_DRIVE_TYPES ? type : Y_FDC_DRIVE_TYPE_360KB];
 }
 

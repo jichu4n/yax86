@@ -11,6 +11,7 @@
 #include "shared/vm/floppy_session_fatfs.h"
 #include "shared/vm/vm_config_fatfs.h"
 #include "shared/vm/vm_list_fatfs.h"
+#include "shared/vm/vm_ops_fatfs.h"
 
 namespace {
 
@@ -211,6 +212,189 @@ TEST_F(VMFatFsTest, FloppySessionInsertsBlocksDuplicatesEjectsAndSaves) {
       std::string::npos);
   EXPECT_EQ(
       FloppyDrivesGetImage(&drives, kFloppyDriveA)->status, kDiskImageEjected);
+}
+
+struct BootDefaultStub {
+  std::string value;
+  bool should_fail = false;
+};
+
+bool SaveBootDefaultStub(
+    const char* name, void* context, char problem[kVMProblemLength + 1]) {
+  auto* stub = static_cast<BootDefaultStub*>(context);
+  if (stub->should_fail) {
+    std::snprintf(problem, kVMProblemLength + 1, "disk error");
+    return false;
+  }
+  stub->value = name;
+  return true;
+}
+
+TEST_F(VMFatFsTest, VMOpsCreateOnBlankCardAndRefusesInvalidInputs) {
+  // Remove yax86/vm and yax86 so VMOpsFatFsCreate must create parent folders.
+  ASSERT_EQ(f_unlink("yax86/vm"), FR_OK);
+  ASSERT_EQ(f_unlink("yax86"), FR_OK);
+
+  uint8_t scratch[512];
+  FSTransfer transfer = {};
+  transfer.buffer = scratch;
+  transfer.buffer_size = sizeof(scratch);
+
+  const VMOpsDrives drives = {
+      .paths = {"", nullptr, "", nullptr},
+      .blank_sizes = {Y_FDC_FORMAT_360KB_IMAGE_SIZE, 0, 0, 0},
+      .floppy_types = {Y_FDC_DRIVE_TYPE_360KB, Y_FDC_DRIVE_TYPE_NONE},
+  };
+  const VMMachine machine = {
+      .video_adapter = Y_VIDEO_ADAPTER_MDA,
+      .memory_kb = 512,
+      .speed = kVMSpeedMax,
+  };
+  VMEntry created = {};
+  char problem[kVMProblemLength + 1] = {};
+
+  // Invalid names are refused.
+  EXPECT_EQ(
+      VMOpsFatFsCreate("", &drives, &machine, &transfer, &created, problem),
+      kVMOpsRefused);
+  EXPECT_EQ(
+      VMOpsFatFsCreate("CON", &drives, &machine, &transfer, &created, problem),
+      kVMOpsRefused);
+  EXPECT_EQ(
+      VMOpsFatFsCreate(
+          "TOOLONGNAME", &drives, &machine, &transfer, &created, problem),
+      kVMOpsRefused);
+
+  // Duplicate image in two drives is refused.
+  const VMOpsDrives dup_drives = {
+      .paths = {"yax86/disk.img", "yax86/disk.img", nullptr, nullptr},
+      .blank_sizes = {0, 0, 0, 0},
+      .floppy_types = {Y_FDC_DRIVE_TYPE_360KB, Y_FDC_DRIVE_TYPE_360KB},
+  };
+  EXPECT_EQ(
+      VMOpsFatFsCreate(
+          "dos", &dup_drives, &machine, &transfer, &created, problem),
+      kVMOpsRefused);
+  EXPECT_NE(std::strstr(problem, "both FD1 and FD2"), nullptr);
+
+  // Valid creation creates yax86/vm/DOS, blank fd1.img, and vm.cfg.
+  ASSERT_EQ(
+      VMOpsFatFsCreate("dos", &drives, &machine, &transfer, &created, problem),
+      kVMOpsDone)
+      << problem;
+  EXPECT_STREQ(created.name, "DOS");
+  EXPECT_TRUE(FSExists("yax86/vm/DOS/fd1.img"));
+
+  VMConfig config = {};
+  ASSERT_TRUE(VMConfigFatFsRead(&created, &config, nullptr, nullptr, problem))
+      << problem;
+  EXPECT_STREQ(config.drives[kVMDriveFD1], "yax86/vm/DOS/fd1.img");
+  EXPECT_FALSE(config.is_present[kVMDriveFD2]);
+  EXPECT_EQ(config.video_adapter, Y_VIDEO_ADAPTER_MDA);
+  EXPECT_EQ(config.memory_kb, 512u);
+  EXPECT_EQ(config.speed, kVMSpeedMax);
+
+  // Duplicate VM name is refused.
+  EXPECT_EQ(
+      VMOpsFatFsCreate("DOS", &drives, &machine, &transfer, &created, problem),
+      kVMOpsRefused);
+}
+
+TEST_F(VMFatFsTest, VMOpsEditCloneRenameDescribeAndDelete) {
+  uint8_t scratch[512];
+  FSTransfer transfer = {};
+  transfer.buffer = scratch;
+  transfer.buffer_size = sizeof(scratch);
+
+  const VMOpsDrives initial_drives = {
+      .paths = {"", nullptr, nullptr, nullptr},
+      .blank_sizes = {1024, 0, 0, 0},
+      .floppy_types = {Y_FDC_DRIVE_TYPE_360KB, Y_FDC_DRIVE_TYPE_NONE},
+  };
+  const VMMachine initial_machine = {
+      .video_adapter = Y_VIDEO_ADAPTER_CGA,
+      .memory_kb = 640,
+      .speed = kVMSpeed1x,
+  };
+  VMEntry orig = {};
+  char problem[kVMProblemLength + 1] = {};
+  ASSERT_EQ(
+      VMOpsFatFsCreate(
+          "alpha", &initial_drives, &initial_machine, &transfer, &orig,
+          problem),
+      kVMOpsDone)
+      << problem;
+
+  // Edit: create a second blank FD1 (should allocate fd1_2.img) and update
+  // speed.
+  const VMOpsDrives edit_drives = {
+      .paths = {"", nullptr, nullptr, nullptr},
+      .blank_sizes = {2048, 0, 0, 0},
+      .floppy_types = {Y_FDC_DRIVE_TYPE_720KB, Y_FDC_DRIVE_TYPE_NONE},
+  };
+  const VMMachine edit_machine = {
+      .video_adapter = Y_VIDEO_ADAPTER_MDA,
+      .memory_kb = 384,
+      .speed = kVMSpeedMax,
+  };
+  ASSERT_EQ(
+      VMOpsFatFsEdit(&orig, &edit_drives, &edit_machine, &transfer, problem),
+      kVMOpsDone)
+      << problem;
+  EXPECT_TRUE(FSExists("yax86/vm/ALPHA/fd1_2.img"));
+  VMConfig edited = {};
+  ASSERT_TRUE(VMConfigFatFsRead(&orig, &edited, nullptr, nullptr, problem));
+  EXPECT_STREQ(edited.drives[kVMDriveFD1], "yax86/vm/ALPHA/fd1_2.img");
+  EXPECT_EQ(edited.floppy_types[0], Y_FDC_DRIVE_TYPE_720KB);
+  EXPECT_EQ(edited.memory_kb, 384u);
+
+  // Clone ALPHA -> BETA and verify its drive path is retargeted into BETA.
+  VMEntry clone = {};
+  ASSERT_EQ(
+      VMOpsFatFsClone(&orig, "beta", &transfer, &clone, problem), kVMOpsDone)
+      << problem;
+  VMConfig clone_cfg = {};
+  ASSERT_TRUE(VMConfigFatFsRead(&clone, &clone_cfg, nullptr, nullptr, problem));
+  EXPECT_STREQ(clone_cfg.drives[kVMDriveFD1], "yax86/vm/BETA/fd1_2.img");
+
+  // Make BETA also reference a file inside ALPHA so Describe & Rename test
+  // cross-VM references.
+  ASSERT_TRUE(VMConfigFatFsSaveDrive(
+      &clone_cfg, kVMDriveFD2, "yax86/vm/ALPHA/fd1.img", problem));
+
+  VMList list = {};
+  VMListFatFsRead(&list);
+  ASSERT_EQ(list.num_vms, 2u);
+
+  VMOpsContents contents = {};
+  VMOpsFatFsDescribe(&list, &orig, &contents);
+  EXPECT_EQ(contents.num_files, 2u);
+  EXPECT_EQ(contents.num_users, 1u);
+  EXPECT_STREQ(contents.users[0], "BETA");
+
+  // Rename ALPHA -> GAMMA: updates boot_default and retargets BETA's FD2.
+  BootDefaultStub boot_default = {"ALPHA", false};
+  VMOpsBootDefault hook = {
+      .current = boot_default.value.c_str(),
+      .save = SaveBootDefaultStub,
+      .context = &boot_default,
+  };
+  VMEntry renamed = {};
+  ASSERT_EQ(
+      VMOpsFatFsRename(&list, &hook, &orig, "gamma", &renamed, problem),
+      kVMOpsDone)
+      << problem;
+  EXPECT_EQ(boot_default.value, "GAMMA");
+  EXPECT_FALSE(FSExists("yax86/vm/ALPHA"));
+  EXPECT_TRUE(FSExists("yax86/vm/GAMMA/vm.cfg"));
+  ASSERT_TRUE(VMConfigFatFsRead(&clone, &clone_cfg, nullptr, nullptr, problem));
+  EXPECT_STREQ(clone_cfg.drives[kVMDriveFD2], "yax86/vm/gamma/fd1.img");
+
+  // Delete GAMMA: removes folder and clears boot_default.
+  hook.current = boot_default.value.c_str();
+  ASSERT_TRUE(VMOpsFatFsDelete(&hook, &renamed, problem)) << problem;
+  EXPECT_EQ(boot_default.value, "");
+  EXPECT_FALSE(FSExists("yax86/vm/GAMMA"));
 }
 
 }  // namespace

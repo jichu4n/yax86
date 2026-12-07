@@ -193,22 +193,32 @@ export IDF_PATH=~/esp/esp-idf-v6.1.1
   `keyboard_brightness` (0 to 255, 0 without it). Keys meant for other boards
   or later firmware are warned and ignored, and a missing card or file keeps
   defaults.
-- **Startup launcher & Settings** (`main/launcher.c`, `main/settings_screen.c`,
-  `shared/ui/launcher_menu_screen.c`): runs on the startup task before
-  `EmulatorStart()` hands FatFs ownership to `EmulatorTask`, sharing
-  `main/status_bar.c`, `main/display_power.c`, and `main/debug_command.c` with
-  `main/emulator.c`. When the card has VMs under `yax86/vm`, `LauncherRun()`
-  checks any `RTC_NOINIT_ATTR` start note left across `esp_restart()` by
-  `LauncherRestart()` on in-VM `Reset` (restarts the VM immediately) or
-  `Power off` (opens the launcher with that VM selected and no countdown). At
-  power on with VMs on the card, the default `boot_delay` is **5 seconds**, so
-  the launcher counts down before starting the default VM (set `boot_delay=0`
-  in `yax86/yax86.cfg` to boot immediately, e.g. when measuring with a VM card,
-  or `boot_delay=never` to wait for a key). The launcher lets the user pick a
-  VM or open `Settings` (4x9 `Font`, shared `Display timeout`, shared
-  `Boot delay`, `Display brightness`, and `Keyboard backlight`, persisting
-  changes to `yax86/yax86.cfg`). Without a mounted card or with no VMs yet, it
-  returns immediately to boot the built-in 360KB floppy.
+- **Startup launcher, Manage VMs & Settings** (`main/launcher.c`,
+  `main/settings_screen.c`, `shared/ui/launcher_menu_screen.c`,
+  `shared/ui/vm_manager_screen_fatfs.c`, `shared/vm/vm_ops_fatfs.c`): runs on
+  the startup task before `EmulatorStart()` hands FatFs ownership to
+  `EmulatorTask`, sharing `main/status_bar.c`, `main/display_power.c`,
+  `main/debug_command.c`, and the PSRAM `FileBrowser` (registered in
+  `main/main.c`) with `main/emulator.c`. When the card has VMs under
+  `yax86/vm`, `LauncherRun()` checks any `RTC_NOINIT_ATTR` start note left
+  across `esp_restart()` by `LauncherRestart()` on in-VM `Reset` (restarts the
+  VM immediately) or `Power off` (opens the launcher with that VM selected and
+  no countdown). At power on with VMs on the card, the default `boot_delay` is
+  **5 seconds**, so the launcher counts down before starting the default VM
+  (set `boot_delay=0` in `yax86/yax86.cfg` to boot immediately, e.g. when
+  measuring with a VM card, or `boot_delay=never` to wait for a key). The
+  launcher lets the user pick a VM, open `Manage VMs` (create new VMs with
+  blank floppy or 10MB hard disk images via `SdcardGetTransferBuffer()`'s 8KB
+  DMA-capable internal SRAM buffer, configure memory/video/speed/drives, rename,
+  clone with progress display, and delete with file and cross-VM-user warnings;
+  `KeymapToUIKey()` maps letters and `Sym` digits/`-`/`_` to `kUIKeyChar`), or
+  open `Settings` (4x9 `Font`, shared `Display timeout`, shared `Boot delay`,
+  `Display brightness`, and `Keyboard backlight`, persisting changes to
+  `yax86/yax86.cfg`). On a mounted card with no VMs yet, cold power-on and
+  `Reset` still boot the built-in 360KB floppy immediately, while in-VM `Power
+  off` opens the launcher so a user can create their first VM or configure
+  Settings on a blank SD card. Without a mounted card, `LauncherRun()` returns
+  immediately to boot the built-in floppy.
 - **In-VM menu** (`main/emulator_menu_screen.c`, `shared/ui/`): opened and
   closed with **Left Shift + Right Shift** (matching the PicoCalc), pausing the
   emulator while open and drawing centered 4x9 text boxes over the guest screen
@@ -226,11 +236,11 @@ export IDF_PATH=~/esp/esp-idf-v6.1.1
   when a card is mounted),
   `Send Ctrl+Alt+Del` (for the ghosting matrix), `Reset` confirmation (flushes
   open disk images and leaves a restart note before rebooting), and `Power off`
-  confirmation (when running a VM, flushes disks and returns to the startup
-  launcher). Brief status-row notifications confirm floppy insert/eject and
-  speed changes for four seconds (shown immediately even while the menu remains
-  open after an eject). VM management (`Manage VMs`) and native USB mass
-  storage are still to come in #215 Phase 4.
+  confirmation (whenever running a VM or with a mounted SD card, flushes disks
+  and returns to the startup launcher). Brief status-row notifications confirm
+  floppy insert/eject and speed changes for four seconds (shown immediately
+  even while the menu remains open after an eject). Native USB mass storage is
+  still to come in #215 Phase 4.
 
 ## The battery
 

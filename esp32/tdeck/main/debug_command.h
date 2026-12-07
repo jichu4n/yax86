@@ -12,7 +12,7 @@
 
 // Read available bytes from the USB console into the shared command reader.
 // Returns true once a complete command has been parsed into *command.
-bool DebugCommandPollTDeck(YLogger* logger, DebugCommand* command);
+bool DebugCommandPoll(YLogger* logger, DebugCommand* command);
 
 // Handle commands common to both launcher and emulator modes (ping, key,
 // backlight, screenshot), replying unknown_command for anything else.

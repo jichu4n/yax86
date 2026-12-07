@@ -144,8 +144,6 @@ add_executable(yax86_picocalc
     src/font_screen.c
     src/keymap.c
     src/launcher.c
-    src/vm_manager.c
-    src/vm_manager_screen.c
     src/lcd.c
     ../common/pager.c
     ../common/psram.c
@@ -161,14 +159,6 @@ add_executable(yax86_picocalc
     src/usb_storage_screen.c
     src/usb_storage_active_screen.c
     src/usb_storage_disconnect_screen.c
-    src/vm_delete_screen.c
-    src/vm_drive_config_screen.c
-    src/vm_floppy_type_screen.c
-    src/vm_video_adapter_screen.c
-    src/vm_memory_screen.c
-    src/vm_config_screen.c
-    src/vm_name_screen.c
-    src/vm_screen.c
     src/launcher_status_bar.c
     src/usb_descriptors.c
     src/usb_storage.c
@@ -195,11 +185,22 @@ add_executable(yax86_picocalc
     "${YAX86_ROOT}/shared/ui/question_screen.c"
     "${YAX86_ROOT}/shared/ui/screen.c"
     "${YAX86_ROOT}/shared/ui/status_screen.c"
+    "${YAX86_ROOT}/shared/ui/vm_config_screen_fatfs.c"
+    "${YAX86_ROOT}/shared/ui/vm_delete_screen_fatfs.c"
+    "${YAX86_ROOT}/shared/ui/vm_drive_config_screen_fatfs.c"
+    "${YAX86_ROOT}/shared/ui/vm_floppy_type_screen.c"
+    "${YAX86_ROOT}/shared/ui/vm_manager_fatfs.c"
+    "${YAX86_ROOT}/shared/ui/vm_manager_screen_fatfs.c"
+    "${YAX86_ROOT}/shared/ui/vm_memory_screen.c"
+    "${YAX86_ROOT}/shared/ui/vm_name_screen_fatfs.c"
+    "${YAX86_ROOT}/shared/ui/vm_screen_fatfs.c"
     "${YAX86_ROOT}/shared/ui/vm_speed_screen.c"
+    "${YAX86_ROOT}/shared/ui/vm_video_adapter_screen.c"
     "${YAX86_ROOT}/shared/vm/floppy_session_fatfs.c"
     "${YAX86_ROOT}/shared/vm/vm_config.c"
     "${YAX86_ROOT}/shared/vm/vm_config_fatfs.c"
     "${YAX86_ROOT}/shared/vm/vm_list_fatfs.c"
+    "${YAX86_ROOT}/shared/vm/vm_ops_fatfs.c"
     "${fatfs_dir}/ff.c"
     "${floppy_data_prefix}.c"
     "${YAX86_ROOT}/core/yax86_core.c"

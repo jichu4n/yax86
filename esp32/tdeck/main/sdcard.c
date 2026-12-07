@@ -153,6 +153,13 @@ void SdcardWaitReadTest(void) {
   }
 }
 
+uint8_t* SdcardGetTransferBuffer(uint32_t* size) {
+  if (size != NULL) {
+    *size = sizeof(g_buffer);
+  }
+  return g_buffer;
+}
+
 SdcardInfo SdcardGetInfo(void) {
   taskENTER_CRITICAL(&g_info_lock);
   const SdcardInfo info = g_info;

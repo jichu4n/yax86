@@ -19,7 +19,7 @@
 
 static DebugCommandReader g_command_reader;
 
-bool DebugCommandPollTDeck(YLogger* logger, DebugCommand* command) {
+bool DebugCommandPoll(YLogger* logger, DebugCommand* command) {
   for (;;) {
     const int byte = ConsoleReadByte();
     if (byte < 0) {

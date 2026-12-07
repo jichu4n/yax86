@@ -127,8 +127,10 @@ typedef struct VMConfigParser {
 } VMConfigParser;
 
 // A floppy drive type's name in vm.cfg and the report (360k, 720k, 1.2m,
-// 1.44m).
+// 1.44m), and its label in menus and on status pages (360KB, 720KB, 1.2MB,
+// 1.44MB).
 const char* VMConfigFloppyDriveTypeName(YFDCDriveType type);
+const char* VMConfigFloppyDriveTypeLabel(YFDCDriveType type);
 
 // The video adapter's name in vm.cfg and the report (cga, mda), and its label
 // on the status row and menus (CGA, MDA).

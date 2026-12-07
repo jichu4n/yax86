@@ -1,14 +1,13 @@
-#include "vm_manager_screen.h"
+#include "shared/ui/vm_manager_screen_fatfs.h"
 
 #include <stdbool.h>
 #include <stddef.h>
 
-#include "display.h"
+#include "core/util.h"
 #include "shared/ui/box.h"
 #include "shared/ui/list_box.h"
-#include "vm_config_screen.h"
-#include "vm_manager.h"
-#include "vm_screen.h"
+#include "shared/ui/vm_config_screen_fatfs.h"
+#include "shared/ui/vm_screen_fatfs.h"
 
 static const BoxItem kNewVMRow = {"New VM", true};
 
@@ -23,15 +22,15 @@ static uint8_t g_top;
 
 // The rows: a VM each, then New VM, after a line if there are any VMs.
 static uint8_t NumRows(void) {
-  return (uint8_t)(g_vm_manager.vms->num_vms +
-                   (g_vm_manager.vms->num_vms > 0 ? 2 : 1));
+  return (uint8_t)(g_vm_manager.config.vms->num_vms +
+                   (g_vm_manager.config.vms->num_vms > 0 ? 2 : 1));
 }
 
 // Keep the selected item among the rows.
 static void ScrollToSelected(void) {
   uint8_t row = g_list_box.selected;
-  if (g_vm_manager.vms->num_vms > 0 &&
-      g_list_box.selected >= g_vm_manager.vms->num_vms) {
+  if (g_vm_manager.config.vms->num_vms > 0 &&
+      g_list_box.selected >= g_vm_manager.config.vms->num_vms) {
     ++row;
   }
   ListBoxScrollTo(row, &g_top);
@@ -45,27 +44,22 @@ static void ShowSelected(uint8_t index) {
   ScrollToSelected();
 }
 
-ScreenResult VMManagerScreenOpen(
-    VMList* vms, Settings* settings, uint8_t* copy_buffer,
-    uint32_t copy_buffer_size) {
+ScreenResult VMManagerScreenOpen(const VMManagerConfig* config) {
   g_vm_manager = (VMManager){
-      .vms = vms,
-      .settings = settings,
-      .copy_buffer = copy_buffer,
-      .copy_buffer_size = copy_buffer_size,
+      .config = *config,
   };
   ShowSelected(0);
   return ScreenOpen(&kVMManagerScreen);
 }
 
 static ScreenResult OnKey(UIKeyEvent event) {
-  const uint8_t num_items = (uint8_t)(g_vm_manager.vms->num_vms + 1);
+  const uint8_t num_items = (uint8_t)(g_vm_manager.config.vms->num_vms + 1);
   switch (ListBoxHandleKeyEvent(&g_list_box, event, num_items)) {
     case kListBoxActionMoved:
       ScrollToSelected();
       return ScreenStays();
     case kListBoxActionSelect:
-      if (g_list_box.selected == g_vm_manager.vms->num_vms) {
+      if (g_list_box.selected == g_vm_manager.config.vms->num_vms) {
         return VMConfigScreenOpenNew(&g_vm_manager);
       }
       return VMScreenOpen(&g_vm_manager, g_list_box.selected);
@@ -82,15 +76,21 @@ static ScreenResult OnKey(UIKeyEvent event) {
 // it is not there, showing its page too if it said so. The settings are not
 // read again: what changes them, a rename or delete of the default VM,
 // updates them as it saves them.
-static __noinline ScreenResult OnResume(void) {
+static Y_NOINLINE ScreenResult OnResume(void) {
   if (!g_vm_manager.did_change) {
     ShowSelected(g_list_box.selected);
     return ScreenStays();
   }
   g_vm_manager.did_change = false;
-  VMListRead(g_vm_manager.vms);
-  const uint8_t index = VMListFind(g_vm_manager.vms, g_vm_manager.to_select);
-  const bool was_found = index < g_vm_manager.vms->num_vms;
+  if (g_vm_manager.config.refresh_vms != NULL) {
+    g_vm_manager.config.refresh_vms(
+        g_vm_manager.config.vms, g_vm_manager.config.context);
+  } else {
+    VMListFatFsRead(g_vm_manager.config.vms);
+  }
+  const uint8_t index =
+      VMListFind(g_vm_manager.config.vms, g_vm_manager.to_select);
+  const bool was_found = index < g_vm_manager.config.vms->num_vms;
   ShowSelected(was_found ? index : 0);
   if (g_vm_manager.should_show_vm && was_found) {
     return VMScreenOpen(&g_vm_manager, index);
@@ -100,12 +100,12 @@ static __noinline ScreenResult OnResume(void) {
 
 // The VMs in yax86/vm, a row each, then New VM after a line if there are
 // any, with arrows on the border where there are more above or below.
-static void OnDraw(DisplayBox* box) {
-  const VMList* vms = g_vm_manager.vms;
+static void OnDraw(Box* box) {
+  const VMList* vms = g_vm_manager.config.vms;
   BoxPlace(box, kListBoxNarrowColumns, kListBoxRows + 2);
   BoxEdgeRow(&box->text[0], box->columns, true, "Manage VMs");
   for (uint8_t i = 0; i < kListBoxRows; ++i) {
-    DisplayTextRow* row = &box->text[1 + i];
+    BoxTextRow* row = &box->text[1 + i];
     const uint8_t index = (uint8_t)(g_top + i);
     if (index >= NumRows()) {
       BoxBlankRow(row, box->columns);
@@ -123,7 +123,10 @@ static void OnDraw(DisplayBox* box) {
   ListBoxDrawScrollArrows(box, g_top, NumRows());
 }
 
-static const char* Hint(void) { return kListBoxHint; }
+static const char* Hint(void) {
+  return g_vm_manager.config.list_hint != NULL ? g_vm_manager.config.list_hint
+                                               : kListBoxHint;
+}
 
 static const char* PageName(void) { return "vm_manager"; }
 
