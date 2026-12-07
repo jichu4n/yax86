@@ -1,17 +1,21 @@
-// The file browser: the folders and disk images on the card, a page of the
-// menu for finding an image. It shows a folder, goes into folders and up out
-// of them, and says which image was selected; what to do with it is its
-// user's. Floppy drives, a new VM's drives and USB mass storage use it.
-#ifndef YAX86_PICOCALC_FILE_BROWSER_H
-#define YAX86_PICOCALC_FILE_BROWSER_H
+// The file browser: the folders and disk images on a FatFs volume, a page of
+// the menu for finding an image. It shows a folder, goes into folders and up
+// out of them, and says which image was selected; what to do with it is its
+// user's. Floppy drives, VM drive configuration and USB mass storage use it.
+#ifndef YAX86_SHARED_UI_FILE_BROWSER_FATFS_H
+#define YAX86_SHARED_UI_FILE_BROWSER_FATFS_H
 
 #include <stdbool.h>
 #include <stdint.h>
 
-#include "display.h"
-#include "file_list.h"
-#include "floppy.h"
-#include "shared/fs/fs_fatfs.h"
+#include "shared/disk/floppy_fatfs.h"
+#include "shared/fs/file_list_fatfs.h"
+#include "shared/fs/fs_path.h"
+#include "shared/ui/box.h"
+
+#ifdef __cplusplus
+extern "C" {
+#endif  // __cplusplus
 
 // The images a browser lists: a floppy drive takes a floppy, a hard disk
 // drive a hard disk, and USB either. Folders are listed whatever it is.
@@ -34,6 +38,9 @@ typedef struct FileBrowser {
   // NULL for an empty drive, or when the browser is not finding a floppy for
   // a drive.
   const char* in_drives[kNumFloppyDrives];
+  // Optional callback called before each folder read to ensure the FatFs
+  // volume is mounted and ready. NULL means the volume is already mounted.
+  bool (*ensure_mounted)(void);
 } FileBrowser;
 
 // What selecting an entry did.
@@ -72,7 +79,10 @@ void FileBrowserScrollTo(FileBrowser* browser, uint8_t selected);
 
 // The browser: the folder as the title, and a row for each entry that
 // shows, with arrows on the border where there is more above or below.
-void FileBrowserDraw(
-    const FileBrowser* browser, DisplayBox* box, uint8_t selected);
+void FileBrowserDraw(const FileBrowser* browser, Box* box, uint8_t selected);
 
-#endif  // YAX86_PICOCALC_FILE_BROWSER_H
+#ifdef __cplusplus
+}
+#endif  // __cplusplus
+
+#endif  // YAX86_SHARED_UI_FILE_BROWSER_FATFS_H

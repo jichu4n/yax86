@@ -56,9 +56,17 @@ bool SdcardIsReady(void);
 bool SdcardReadBlocks(uint32_t sector, uint8_t* buffer, uint32_t count);
 bool SdcardWriteBlocks(uint32_t sector, const uint8_t* buffer, uint32_t count);
 
+// Mark that SdcardRunReadTest() will run on the startup task so another task
+// calling SdcardWaitReadTest() waits until it finishes before touching FatFs.
+void SdcardBeginReadTest(void);
+
 // Time reading kSdcardTestBytes from a card SdcardStart() found, meant to run
 // while the display draws, and log it. Does nothing without a card.
 void SdcardRunReadTest(void);
+
+// Block until any startup read test has finished. Immediate when no read test
+// was scheduled or once it has completed.
+void SdcardWaitReadTest(void);
 
 SdcardInfo SdcardGetInfo(void);
 

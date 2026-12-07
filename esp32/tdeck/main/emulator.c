@@ -27,7 +27,9 @@
 #include "shared/disk/harddisk_fatfs.h"
 #include "shared/fs/fs_path.h"
 #include "shared/pacing/pacer.h"
+#include "shared/ui/browser_screen_fatfs.h"
 #include "shared/ui/screen.h"
+#include "shared/vm/vm_config_fatfs.h"
 #include "speaker.h"
 // Generated into the build directory - see main/CMakeLists.txt.
 #include "generated/dos_floppy_data.h"
@@ -69,10 +71,12 @@ enum {
   kBatteryReadUs = 10 * 1000 * 1000,
 
   // Status row columns reserved for the machine summary (1..19), before the
-  // layer keys start at column 21, and for menu hints (1..69), before the
-  // battery starts at column 70.
+  // layer keys start at column 21, and for menu hints or brief notifications
+  // (1..69), before the battery starts at column 70.
   kStatusMachineEndColumn = 20,
   kStatusHintEndColumn = 70,
+  // How long a status-row notification message stays visible after an action.
+  kStatusMessageUs = 4 * 1000 * 1000,
 
   // esp32/bench's run peaks under 2KB; the report gives what is left.
   kTaskStackSize = 8 * 1024,
@@ -92,7 +96,7 @@ static uint8_t g_vram[Y_VIDEO_CGA_VRAM_SIZE];
 static YPlatformState g_platform;
 
 static const VMList* g_vms;
-static const VMConfig* g_vm;
+static VMConfig* g_vm;
 static bool g_has_vm;
 static VMSpeed g_speed_mode;
 static uint32_t g_guest_ram_size = kGuestRAMSize;
@@ -139,6 +143,7 @@ typedef struct BoxShown {
 static ScreenStack g_screen_stack;
 static EmulatorMenuExit g_menu_exit;
 static EmulatorMenuConfig g_menu_config;
+EXT_RAM_BSS_ATTR static FileBrowser g_file_browser;
 EXT_RAM_BSS_ATTR static StatusScreenLine g_status_lines[kStatusScreenNumLines];
 static StatusScreenConfig g_status_config;
 static BoxShown g_box_shown;
@@ -150,6 +155,10 @@ static bool g_is_dollar_held;
 // guest as stray break codes.
 static uint64_t g_swallowed_releases;
 static int64_t g_next_paused_status_us;
+// Brief feedback message shown on the status row (e.g. after floppy swap or
+// speed change) until g_status_message_until_us.
+static char g_status_message[kDisplayColumns + 1];
+static int64_t g_status_message_until_us;
 
 static Y_NOINLINE void DescribeStatus(
     StatusScreenLine lines[kStatusScreenNumLines]);
@@ -313,11 +322,111 @@ static bool RedrawGuest(void) {
   return DisplaySendFrame(&g_platform.video);
 }
 
+static void PostStatusMessage(const char* message) {
+  snprintf(g_status_message, sizeof(g_status_message), "%s", message);
+  g_status_message_until_us = esp_timer_get_time() + kStatusMessageUs;
+  // Redraw the status row promptly even while paused inside the menu (e.g.
+  // after Eject keeps the drive page open).
+  g_next_paused_status_us = 0;
+}
+
 static void SetSpeedMode(VMSpeed speed) {
   g_speed_mode = speed;
   PacerSetMaxSpeed(&g_pacer, &g_platform, speed == kVMSpeedMax);
+  char message[kDisplayColumns + 1];
+  snprintf(
+      message, sizeof(message), "Speed set to %s", VMConfigSpeedLabel(speed));
+  PostStatusMessage(message);
   RUNTIME_INFO(
       "speed_changed", Y_LOG_STRING("speed", VMConfigSpeedName(speed)));
+}
+
+static const DiskImage* GetFloppyImage(
+    Y_UNUSED void* context, FloppyDrive drive) {
+  return FloppyDrivesGetImage(&g_floppies, drive);
+}
+
+static bool IsCardMountedForMenu(void) {
+  SdcardWaitReadTest();
+  return SdcardGetInfo().is_fatfs_mounted;
+}
+
+static const char* const kFloppyLogNames[kNumFloppyDrives] = {
+    [kFloppyDriveA] = "fd1",
+    [kFloppyDriveB] = "fd2",
+};
+
+static void SaveFloppy(FloppyDrive drive) {
+  if (!g_has_vm) {
+    return;
+  }
+  const DiskImage* image = FloppyDrivesGetImage(&g_floppies, drive);
+  const char* path = image->status == kDiskImageOpen ? image->path : "";
+  char problem[kVMProblemLength + 1];
+  if (!VMConfigFatFsSaveDrive(g_vm, kVMDriveFD1 + drive, path, problem)) {
+    char message[kDisplayColumns + 1];
+    snprintf(
+        message, sizeof(message), "Could not save %s: %.45s",
+        kVMDriveLabels[drive], problem);
+    PostStatusMessage(message);
+    RUNTIME_WARN(
+        "drive_not_saved", Y_LOG_STRING("drive", kFloppyLogNames[drive]),
+        Y_LOG_STRING("problem", problem));
+    return;
+  }
+  FSCopyPath(path, g_vm->drives[kVMDriveFD1 + drive]);
+}
+
+static void EjectFloppy(Y_UNUSED void* context, FloppyDrive drive) {
+  SdcardWaitReadTest();
+  FloppyDrivesEject(&g_floppies, &g_platform.fdc, drive);
+  char message[kDisplayColumns + 1];
+  snprintf(
+      message, sizeof(message), "Ejected the disk from %s",
+      kVMDriveLabels[drive]);
+  PostStatusMessage(message);
+  RUNTIME_INFO("ejected", Y_LOG_STRING("drive", kFloppyLogNames[drive]));
+  SaveFloppy(drive);
+}
+
+static void InsertFloppy(
+    Y_UNUSED void* context, FloppyDrive drive, const char* path) {
+  SdcardWaitReadTest();
+  char name[kDiskImageNameLength + 1];
+  DiskImageName(path, name);
+  char message[kDisplayColumns + 1];
+  const FloppyDrive holding = FloppyDrivesDriveHolding(&g_floppies, path);
+  if (holding != kNumFloppyDrives) {
+    snprintf(
+        message, sizeof(message), "%s is already in %s", name,
+        kVMDriveLabels[holding]);
+    PostStatusMessage(message);
+    RUNTIME_WARN(
+        "insert_failed", Y_LOG_STRING("drive", kFloppyLogNames[drive]),
+        Y_LOG_STRING("path", path), Y_LOG_STRING("error", "in_other_drive"));
+    return;
+  }
+  const DiskImageStatus status = FloppyDrivesInsertImage(
+      &g_floppies, &g_platform.fdc, drive, path, CardStatus());
+  if (status == kDiskImageOpen) {
+    snprintf(
+        message, sizeof(message), "Inserted %s in %s", name,
+        kVMDriveLabels[drive]);
+    RUNTIME_INFO(
+        "inserted", Y_LOG_STRING("drive", kFloppyLogNames[drive]),
+        Y_LOG_STRING("path", path));
+  } else {
+    snprintf(
+        message, sizeof(message), "Could not insert %s: %s", name,
+        DiskImageDescribeStatus(status));
+    RUNTIME_WARN(
+        "insert_failed", Y_LOG_STRING("drive", kFloppyLogNames[drive]),
+        Y_LOG_STRING("path", path),
+        Y_LOG_STRING("error", DiskImageDescribeStatus(status)));
+  }
+  PostStatusMessage(message);
+  // The drive is empty after an insert that failed.
+  SaveFloppy(drive);
 }
 
 static void SendCtrlAltDel(void) {
@@ -378,11 +487,21 @@ static void OpenMenu(void) {
       .hint = "Click/Bksp=Back",
   };
   g_menu_config = (EmulatorMenuConfig){
+      .num_floppy_drives =
+          g_has_vm && !g_vm->is_present[kVMDriveFD2] ? 1 : kNumFloppyDrives,
+      .floppy =
+          {
+              .context = NULL,
+              .floppy_image = GetFloppyImage,
+              .insert_floppy = InsertFloppy,
+              .eject_floppy = EjectFloppy,
+          },
       .speed = &g_speed_mode,
       .set_speed = SetSpeedMode,
       .status = &g_status_config,
       .exit = &g_menu_exit,
   };
+  g_status_message_until_us = 0;
   if (!ScreenStackShow(
           &g_screen_stack, EmulatorMenuScreenOpen(&g_menu_config))) {
     RUNTIME_ERROR("menu_open_failed");
@@ -601,6 +720,12 @@ static void SendStatus(void) {
     row->chars[i] = ' ';
     row->attrs[i] = kAttrNormal;
   }
+  if (esp_timer_get_time() < g_status_message_until_us) {
+    PutTextBounded(row, 1, kStatusHintEndColumn, g_status_message, kAttrBright);
+    PutBattery(row, 70);
+    DisplayEndStatus();
+    return;
+  }
   if (ScreenStackIsOpen(&g_screen_stack)) {
     PutTextBounded(
         row, 1, kStatusHintEndColumn, ScreenStackHint(&g_screen_stack),
@@ -753,7 +878,7 @@ static Y_NOINLINE void DescribeStatus(
   const DiskImage* const fd1 = FloppyDrivesGetImage(&g_floppies, kFloppyDriveA);
   const DiskImage* const fd2 = FloppyDrivesGetImage(&g_floppies, kFloppyDriveB);
   size_t flen = 0;
-  if (!g_has_vm) {
+  if (g_floppies.is_built_in) {
     flen += Filled(snprintf(lines[5].value, size, "FD1: built in  "), size);
   } else if (fd1->status != kDiskImageEjected) {
     flen += FormatDriveSummary(lines[5].value + flen, size - flen, "FD1:", fd1);
@@ -1116,8 +1241,7 @@ static void EmulatorTask(void* argument) {
   }
 }
 
-void EmulatorStart(
-    const Settings* settings, const VMList* vms, const VMConfig* vm) {
+void EmulatorStart(const Settings* settings, const VMList* vms, VMConfig* vm) {
   g_vms = vms;
   g_vm = vm;
   g_has_vm = vm != NULL;
@@ -1126,6 +1250,7 @@ void EmulatorStart(
   g_display_timeout_s = settings->display_timeout;
   g_display_backlight = settings->display_backlight;
   g_keyboard_backlight = settings->keyboard_backlight;
+  BrowserScreenSetStorage(&g_file_browser, IsCardMountedForMenu);
   OpenDrives();
   static StaticTask_t task;
   static StackType_t stack[kTaskStackSize];

@@ -35,6 +35,10 @@ DiskImageStatus DiskImageMountCard(void) {
   return g_mount_status;
 }
 
+bool DiskImageEnsureCardMounted(void) {
+  return DiskImageMountCard() == kDiskImageOpen;
+}
+
 DiskImageStatus DiskImageOpenSizes(
     DiskImage* image, const char* path, const uint32_t* sizes,
     uint8_t num_sizes) {

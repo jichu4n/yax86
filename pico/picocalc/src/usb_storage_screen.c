@@ -4,12 +4,12 @@
 #include <stdint.h>
 #include <stdio.h>
 
-#include "browser_screen.h"
 #include "disk_image.h"
 #include "display.h"
 #include "runtime_log.h"
 #include "shared/fs/fs_fatfs.h"
 #include "shared/ui/box.h"
+#include "shared/ui/browser_screen_fatfs.h"
 #include "shared/ui/list_box.h"
 #include "status_bar.h"
 #include "text.h"
@@ -89,9 +89,16 @@ static ScreenResult OnKey(UIKeyEvent event) {
   switch (ListBoxHandleKeyEvent(&g_list_box, event, kNumUSBItems)) {
     case kListBoxActionSelect:
       if (g_list_box.selected == kUSBImage) {
-        return BrowserScreenOpen(
-            kFileBrowserEither, "yax86", NULL, NULL, g_found_path,
-            &g_found_size);
+        const BrowserScreenConfig config = {
+            .images = kFileBrowserEither,
+            .folder = "yax86",
+            .current = NULL,
+            .in_drives = NULL,
+            .hint = NULL,
+            .path = g_found_path,
+            .size = &g_found_size,
+        };
+        return BrowserScreenOpen(&config);
       }
       return ShareCard();
     case kListBoxActionBack:

@@ -1,13 +1,13 @@
-#include "file_browser.h"
+#include "shared/ui/file_browser_fatfs.h"
 
 #include <ctype.h>
 #include <stdio.h>
 #include <string.h>
 
+#include "core/fdc.h"
 #include "core/hdc.h"
-#include "shared/ui/box.h"
 #include "shared/ui/list_box.h"
-#include "vm_config.h"
+#include "shared/vm/vm_config.h"
 
 enum {
   // Where an entry's note starts on its row: a folder's <DIR>, and which
@@ -28,7 +28,9 @@ uint8_t FileBrowserOpen(FileBrowser* browser, const char* folder) {
   if (browser->images != kFileBrowserFloppies) {
     sizes[num_sizes++] = Y_HDC_GEOMETRY_10MB_IMAGE_SIZE;
   }
-  FileListRead(&browser->list, folder, sizes, num_sizes);
+  const bool is_mounted =
+      browser->ensure_mounted == NULL || browser->ensure_mounted();
+  FileListFatFsRead(&browser->list, folder, sizes, num_sizes, is_mounted);
   browser->top = 0;
   uint8_t selected = 0;
   // The image to select: the one in the drive, or selected for the new VM's.
@@ -114,8 +116,7 @@ static const char* BrowseEmpty(const FileBrowser* browser) {
   return "No folders or floppy images";
 }
 
-void FileBrowserDraw(
-    const FileBrowser* browser, DisplayBox* box, uint8_t selected) {
+void FileBrowserDraw(const FileBrowser* browser, Box* box, uint8_t selected) {
   const FileList* list = &browser->list;
   BoxPlace(box, kListBoxNarrowColumns, kListBoxRows + 2);
   // The folder, from the card's root, keeping its end if it is too long.
@@ -127,14 +128,18 @@ void FileBrowserDraw(
     *c = (char)toupper((unsigned char)*c);
   }
   const size_t length = strlen(full);
+  // Bounded memcpy avoids GCC -Wformat-truncation warnings on snprintf("..%s").
   if (length > room) {
-    snprintf(title, sizeof(title), "..%s", &full[length - room + 2]);
+    title[0] = '.';
+    title[1] = '.';
+    memcpy(&title[2], &full[length - (room - 2)], room - 2);
+    title[room] = '\0';
   } else {
-    snprintf(title, sizeof(title), "%s", full);
+    memcpy(title, full, length + 1);
   }
   BoxEdgeRow(&box->text[0], box->columns, true, title);
   for (uint8_t i = 0; i < kListBoxRows; ++i) {
-    DisplayTextRow* row = &box->text[1 + i];
+    BoxTextRow* row = &box->text[1 + i];
     const uint8_t index = (uint8_t)(browser->top + i);
     if (index >= list->num_entries) {
       BoxBlankRow(row, box->columns);

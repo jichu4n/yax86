@@ -3,14 +3,13 @@
 #include <stddef.h>
 #include <stdio.h>
 
-#include "browser_screen.h"
 #include "core/fdc.h"
 #include "core/hdc.h"
 #include "disk_image.h"
 #include "display.h"
 #include "ff.h"
-#include "file_browser.h"
 #include "shared/ui/box.h"
+#include "shared/ui/browser_screen_fatfs.h"
 #include "shared/ui/list_box.h"
 #include "status_bar.h"
 #include "text.h"
@@ -173,9 +172,17 @@ static ScreenResult OnSelect(void) {
     } else {
       FSCopyPath("yax86", folder);
     }
-    return BrowserScreenOpen(
-        g_drive >= kVMDriveHD1 ? kFileBrowserHardDisks : kFileBrowserFloppies,
-        folder, g_choice->path, NULL, g_found_path, &g_found_size);
+    const BrowserScreenConfig config = {
+        .images = g_drive >= kVMDriveHD1 ? kFileBrowserHardDisks
+                                         : kFileBrowserFloppies,
+        .folder = folder,
+        .current = g_choice->path,
+        .in_drives = NULL,
+        .hint = NULL,
+        .path = g_found_path,
+        .size = &g_found_size,
+    };
+    return BrowserScreenOpen(&config);
   }
   g_choice->path[0] = '\0';
   g_choice->blank_size = ChoiceBlankSize(choice);

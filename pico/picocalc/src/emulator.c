@@ -14,7 +14,6 @@
 #include "emulator_menu_screen.h"
 #include "emulator_session.h"
 #include "emulator_status_bar.h"
-#include "file_list.h"
 #include "floppy.h"
 #include "harddisk.h"
 #include "hardware/clocks.h"
