@@ -156,9 +156,6 @@ add_executable(yax86_picocalc
     src/emulator_session.c
     src/text.c
     src/typing.c
-    src/usb_storage_screen.c
-    src/usb_storage_active_screen.c
-    src/usb_storage_disconnect_screen.c
     src/launcher_status_bar.c
     src/usb_descriptors.c
     src/usb_storage.c
@@ -186,6 +183,7 @@ add_executable(yax86_picocalc
     "${YAX86_ROOT}/shared/ui/screen.c"
     "${YAX86_ROOT}/shared/ui/status_screen.c"
     "${YAX86_ROOT}/shared/ui/ui_hints.c"
+    "${YAX86_ROOT}/shared/ui/usb_storage_screen_fatfs.c"
     "${YAX86_ROOT}/shared/ui/vm_config_screen_fatfs.c"
     "${YAX86_ROOT}/shared/ui/vm_delete_screen_fatfs.c"
     "${YAX86_ROOT}/shared/ui/vm_drive_config_screen_fatfs.c"

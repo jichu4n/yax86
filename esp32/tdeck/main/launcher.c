@@ -24,9 +24,11 @@
 #include "shared/ui/box.h"
 #include "shared/ui/launcher_menu_screen.h"
 #include "shared/ui/screen.h"
+#include "shared/ui/usb_storage_screen_fatfs.h"
 #include "shared/ui/vm_manager_screen_fatfs.h"
 #include "shared/vm/vm_config_fatfs.h"
 #include "status_bar.h"
+#include "usb_storage.h"
 
 enum {
   // Written to g_start_note.marker across esp_restart().
@@ -220,6 +222,54 @@ static ScreenResult OpenVMManager(Y_UNUSED void* context) {
   return VMManagerScreenOpen(&config);
 }
 
+static bool g_did_export;
+EXT_RAM_BSS_ATTR static USBStorageScreenState g_usb_storage_state;
+
+static void UnmountCardForUSB(Y_UNUSED void* context) { SdcardUnmount(); }
+
+static uint32_t CardNumBlocksForUSB(Y_UNUSED void* context) {
+  return SdcardGetInfo().num_sectors;
+}
+
+static bool ExportCardForUSB(Y_UNUSED void* context) {
+  if (!UsbStorageExportCard()) {
+    SdcardRemount();
+    return false;
+  }
+  return true;
+}
+
+static bool ExportImageForUSB(DiskImage* image, Y_UNUSED void* context) {
+  return UsbStorageExportImage(image);
+}
+
+static void StopExportingForUSB(Y_UNUSED void* context) {
+  UsbStorageStopExporting();
+}
+
+static USBStorageStats GetUSBStats(Y_UNUSED void* context) {
+  return UsbStorageGetStats();
+}
+
+static ScreenResult OpenUSBStorage(Y_UNUSED void* context) {
+  const USBStorageScreenConfig config = {
+      .state = &g_usb_storage_state,
+      .unmount_card = UnmountCardForUSB,
+      .card_num_blocks = CardNumBlocksForUSB,
+      .export_card = ExportCardForUSB,
+      .export_image = ExportImageForUSB,
+      .stop_exporting = StopExportingForUSB,
+      .get_stats = GetUSBStats,
+      .now_us = NowUs,
+      .set_problem = SetVMManagerProblem,
+      .logger = &g_startup_logger,
+      .log_module = &kRuntimeLogModule,
+      .context = NULL,
+      .did_export = &g_did_export,
+  };
+  return USBStorageScreenOpen(&config);
+}
+
 static ScreenResult OpenSettings(Y_UNUSED void* context) {
   const SettingsScreenConfig config = {
       .settings = g_settings,
@@ -232,8 +282,18 @@ static ScreenResult OpenSettings(Y_UNUSED void* context) {
   return SettingsScreenOpen(&config);
 }
 
+static bool ShouldCloseOnActionResume(
+    Y_UNUSED void* context, Y_UNUSED uint8_t action) {
+  if (g_did_export) {
+    g_did_export = false;
+    return true;
+  }
+  return false;
+}
+
 static const LauncherMenuAction kLauncherActions[] = {
     {"Manage VMs", OpenVMManager},
+    {"USB mass storage", OpenUSBStorage},
     {"Settings", OpenSettings},
 };
 
@@ -243,7 +303,7 @@ static Y_NOINLINE void OpenMenu(uint8_t selected, uint32_t countdown_ms) {
       .actions = kLauncherActions,
       .num_actions = sizeof(kLauncherActions) / sizeof(kLauncherActions[0]),
       .context = NULL,
-      .should_close_on_resume = NULL,
+      .should_close_on_resume = ShouldCloseOnActionResume,
       .selected = selected,
       .countdown_ms = countdown_ms,
       .now_us = NowUs,
@@ -277,6 +337,18 @@ static Y_NOINLINE void RunReport(const DebugCommand* command) {
   DebugCommandReportPeripherals(
       &g_startup_logger, command, StatusBarGetBattery());
   DebugCommandReportSdcard(&g_startup_logger, command, false);
+  const USBStorageStats usb = UsbStorageGetStats();
+  DEBUG_COMMAND_REPLY_GROUP(
+      &g_startup_logger, command, "usb",
+      Y_LOG_BOOL("exporting", usb.is_exporting),
+      Y_LOG_STRING("image", usb.image_path != NULL ? usb.image_path : ""),
+      Y_LOG_BOOL("connected", usb.is_connected),
+      Y_LOG_BOOL("host_seen", usb.was_seen),
+      Y_LOG_BOOL("ejected", usb.was_ejected),
+      Y_LOG_UINT("blocks_read", usb.num_blocks_read),
+      Y_LOG_UINT("blocks_written", usb.num_blocks_written),
+      Y_LOG_UINT("read_us", usb.read_us), Y_LOG_UINT("write_us", usb.write_us),
+      Y_LOG_UINT("errors", usb.num_errors));
   DEBUG_COMMAND_REPLY_GROUP(
       &g_startup_logger, command, "vm", Y_LOG_STRING("name", ""),
       Y_LOG_UINT("vms", g_vms->num_vms));
@@ -421,7 +493,34 @@ bool LauncherRun(
         DisplayClear();
         return true;
       }
-      OpenMenu(g_exit.vm, 0);
+      uint8_t next_selected = g_exit.vm;
+      if (g_exit.reason == kLauncherMenuExitAction) {
+        SdcardRemount();
+        char reload_problem[kConfigFileProblemLength + 1];
+        const bool ok = SettingsRead(g_settings, reload_problem);
+        DisplayPowerApplySettings(g_settings);
+        DisplaySetFont(g_settings->font);
+        if (g_settings->has_display_backlight) {
+          DisplayPowerSetDisplayBacklight(g_settings->display_backlight);
+        }
+        if (g_settings->has_keyboard_backlight) {
+          DisplayPowerSetKeyboardBacklight(g_settings->keyboard_backlight);
+        }
+        if (!ok && reload_problem[0] != '\0') {
+          char message[kDisplayColumns + 1];
+          snprintf(message, sizeof(message), "YAX86.CFG: %s", reload_problem);
+          SetProblem(message);
+        }
+        VMListFatFsRead(g_vms);
+        next_selected = 0;
+        if (ok && g_settings->boot_default[0] != '\0') {
+          const uint8_t found = VMListFind(g_vms, g_settings->boot_default);
+          if (found < g_vms->num_vms) {
+            next_selected = found;
+          }
+        }
+      }
+      OpenMenu(next_selected, 0);
     }
     if (DisplayPowerIsOn() && (!was_display_on || did_take_key ||
                                esp_timer_get_time() >= next_status_us)) {
@@ -434,6 +533,10 @@ bool LauncherRun(
     const bool is_counting_now =
         ScreenStackIsOpen(&g_screen_stack) && LauncherMenuScreenIsCounting();
     DisplayPowerTick(!is_counting_now, &g_startup_logger);
-    vTaskDelay(pdMS_TO_TICKS(kPollMs));
+    if (UsbStorageIsExporting()) {
+      UsbStoragePoll(kPollMs);
+    } else {
+      vTaskDelay(pdMS_TO_TICKS(kPollMs));
+    }
   }
 }

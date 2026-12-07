@@ -112,6 +112,7 @@ add_library(yax86_shared_ui_fatfs STATIC
   ui/browser_screen_fatfs.c
   ui/file_browser_fatfs.c
   ui/floppy_drive_screen_fatfs.c
+  ui/usb_storage_screen_fatfs.c
   ui/vm_config_screen_fatfs.c
   ui/vm_delete_screen_fatfs.c
   ui/vm_drive_config_screen_fatfs.c
@@ -185,6 +186,7 @@ gtest_discover_tests(ui_tests)
 
 add_executable(ui_fatfs_tests
   ui/file_browser_fatfs_test.cpp
+  ui/usb_storage_screen_fatfs_test.cpp
   ui/vm_manager_fatfs_test.cpp
   fs/fatfs_test_disk.cpp
 )

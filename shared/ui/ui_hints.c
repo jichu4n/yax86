@@ -23,6 +23,7 @@ static const char* const kDefaultHints[kNumUIHints] = {
     [kUIHintFormName] = "Type name  \x18\x19=Move  Backspace=Erase  Esc=Cancel",
     [kUIHintRename] = "Enter=Rename  Backspace=Erase  Esc=Cancel",
     [kUIHintClone] = "Enter=Clone  Backspace=Erase  Esc=Cancel",
+    [kUIHintDisconnect] = "Enter=Disconnect",
 };
 
 static const UIHints* g_hints;
@@ -71,6 +72,9 @@ void UIHintsSetKeyNames(const UIKeyNames* names, UIHints* storage) {
   snprintf(
       storage->text[kUIHintClone], sizeof(storage->text[kUIHintClone]),
       "%s=Clone  %s=Erase  %s=Cancel", confirm, erase, cancel);
+  snprintf(
+      storage->text[kUIHintDisconnect],
+      sizeof(storage->text[kUIHintDisconnect]), "%s=Disconnect", select);
 
   g_hints = storage;
 }

@@ -15,17 +15,18 @@
 #include "launcher_status_bar.h"
 #include "pico/stdlib.h"
 #include "runtime_log.h"
+#include "sdcard.h"
 #include "settings_screen.h"
 #include "shared/fonts/font_4x10.h"
 #include "shared/ui/launcher_menu_screen.h"
 #include "shared/ui/screen.h"
+#include "shared/ui/usb_storage_screen_fatfs.h"
 #include "shared/ui/vm_manager_screen_fatfs.h"
 #include "southbridge.h"
 #include "status_bar.h"
 #include "text.h"
 #include "typing.h"
 #include "usb_storage.h"
-#include "usb_storage_screen.h"
 #include "vm_list.h"
 #include "yax86_pico.h"
 
@@ -232,8 +233,51 @@ static ScreenResult OpenVMManager(void* context) {
   return VMManagerScreenOpen(&config);
 }
 
+static USBStorageScreenState g_usb_storage_state;
+
+static void UnmountCardForUSB(Y_UNUSED void* context) {
+  DiskImageUnmountCard();
+}
+
+static uint32_t CardNumBlocksForUSB(Y_UNUSED void* context) {
+  return SdcardGetNumBlocks();
+}
+
+static bool ExportCardForUSB(Y_UNUSED void* context) {
+  UsbStorageExportCard();
+  return true;
+}
+
+static bool ExportImageForUSB(DiskImage* image, Y_UNUSED void* context) {
+  UsbStorageExportImage(image);
+  return true;
+}
+
+static void StopExportingForUSB(Y_UNUSED void* context) {
+  UsbStorageStopExporting();
+}
+
+static USBStorageStats GetUSBStats(Y_UNUSED void* context) {
+  return UsbStorageGetStats();
+}
+
 static ScreenResult OpenUSBStorage(Y_UNUSED void* context) {
-  return USBStorageScreenOpen(&g_did_export);
+  const USBStorageScreenConfig config = {
+      .state = &g_usb_storage_state,
+      .unmount_card = UnmountCardForUSB,
+      .card_num_blocks = CardNumBlocksForUSB,
+      .export_card = ExportCardForUSB,
+      .export_image = ExportImageForUSB,
+      .stop_exporting = StopExportingForUSB,
+      .get_stats = GetUSBStats,
+      .now_us = time_us_64,
+      .set_problem = SetVMManagerProblem,
+      .logger = &g_runtime_logger,
+      .log_module = &kSystemLogModule,
+      .context = NULL,
+      .did_export = &g_did_export,
+  };
+  return USBStorageScreenOpen(&config);
 }
 
 static ScreenResult OpenSettings(Y_UNUSED void* context) {

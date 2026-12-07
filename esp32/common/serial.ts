@@ -24,9 +24,11 @@ export interface Esp32Board {
   port: string | null;
 }
 
-// The S3's USB Serial/JTAG, the same in the ROM bootloader and in the app.
+// The S3's USB Serial/JTAG (in the ROM bootloader and normal runtime) and the
+// T-Deck's USB OTG composite CDC+MSC mode (active during USB mass storage).
 const kVendorEspressif = 0x303a;
 const kProductUSBSerialJTAG = 0x1001;
+const kProductUSBStorageCDC = 0x4005;
 // How long to wait for the port to appear after a flash or a reset, how
 // often to look, and how long to let it settle once it has.
 const kPortWaitMs = 20000;
@@ -79,7 +81,10 @@ export async function listBoards(): Promise<Esp32Board[]> {
       };
       const vid = Number(find(/"idVendor"\s*=\s*(0x[0-9a-fA-F]+|\d+)/));
       const pid = Number(find(/"idProduct"\s*=\s*(0x[0-9a-fA-F]+|\d+)/));
-      if (vid !== kVendorEspressif || pid !== kProductUSBSerialJTAG) {
+      if (
+        vid !== kVendorEspressif ||
+        (pid !== kProductUSBSerialJTAG && pid !== kProductUSBStorageCDC)
+      ) {
         continue;
       }
       boards.push({
@@ -98,7 +103,10 @@ export async function listBoards(): Promise<Esp32Board[]> {
   }
   const boards: Esp32Board[] = [];
   for (const name of names) {
-    if (!name.startsWith('usb-Espressif_USB_JTAG')) {
+    if (
+      !name.startsWith('usb-Espressif_USB_JTAG') &&
+      !name.startsWith('usb-yax86_T-Deck_')
+    ) {
       continue;
     }
     // A board re-enumerating after a flash or reset can go between the

@@ -296,12 +296,25 @@ TEST(UIHintsTest, FormatsCustomKeyNamesFallsBackAndRestoresDefaults) {
       UIHintText(kUIHintRename), "Enter=Rename  Bksp=Erase  $+Click=Cancel");
   EXPECT_STREQ(
       UIHintText(kUIHintClone), "Enter=Clone  Bksp=Erase  $+Click=Cancel");
+  EXPECT_STREQ(UIHintText(kUIHintDisconnect), "Click/Enter=Disconnect");
   EXPECT_NE(UIHintText(kUIHintList), UIHintText(kUIHintMenu));
 
-  // Passing NULL restores built-in defaults.
+  // Passing NULL restores built-in defaults, and formatting with all-NULL key
+  // names produces identical text to the built-in defaults for every UIHint.
   UIHintsSetKeyNames(nullptr, nullptr);
   EXPECT_STREQ(
       UIHintText(kUIHintList), "\x18\x19=Move  Enter=Select  Esc=Back");
+  EXPECT_STREQ(UIHintText(kUIHintDisconnect), "Enter=Disconnect");
+  std::string defaults[kNumUIHints];
+  for (int i = 0; i < kNumUIHints; ++i) {
+    defaults[i] = UIHintText(static_cast<UIHint>(i));
+  }
+  const UIKeyNames empty = {};
+  UIHintsSetKeyNames(&empty, &storage);
+  for (int i = 0; i < kNumUIHints; ++i) {
+    EXPECT_EQ(UIHintText(static_cast<UIHint>(i)), defaults[i]);
+  }
+  UIHintsSetKeyNames(nullptr, nullptr);
 }
 
 TEST(UIQuestionScreenTest, DefaultsToCancelAndConfirmsOnAction) {

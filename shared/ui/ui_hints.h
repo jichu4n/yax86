@@ -52,6 +52,7 @@ typedef enum UIHint {
   kUIHintFormName,
   kUIHintRename,
   kUIHintClone,
+  kUIHintDisconnect,
   kNumUIHints,
 } UIHint;
 
