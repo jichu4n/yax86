@@ -91,7 +91,10 @@ target_include_directories(yax86_shared_pacing PUBLIC "${CMAKE_SOURCE_DIR}")
 target_link_libraries(yax86_shared_pacing PUBLIC yax86_core)
 
 add_library(yax86_shared_ui STATIC
+  ui/boot_delay_screen.c
   ui/box.c
+  ui/display_timeout_screen.c
+  ui/launcher_menu_screen.c
   ui/list_box.c
   ui/question_screen.c
   ui/screen.c
@@ -116,11 +119,12 @@ target_include_directories(yax86_shared_vm PUBLIC "${CMAKE_SOURCE_DIR}")
 target_link_libraries(yax86_shared_vm PUBLIC yax86_core yax86_shared_config yax86_shared_fs_path)
 
 add_library(yax86_shared_vm_fatfs STATIC
+  vm/floppy_session_fatfs.c
   vm/vm_config_fatfs.c
   vm/vm_list_fatfs.c
 )
 target_include_directories(yax86_shared_vm_fatfs PUBLIC "${CMAKE_SOURCE_DIR}")
-target_link_libraries(yax86_shared_vm_fatfs PUBLIC yax86_shared_vm yax86_shared_config_fatfs yax86_shared_fs_fatfs yax86_shared_fatfs)
+target_link_libraries(yax86_shared_vm_fatfs PUBLIC yax86_shared_vm yax86_shared_config_fatfs yax86_shared_disk_fatfs yax86_shared_fs_fatfs yax86_shared_fatfs)
 
 include(GoogleTest)
 

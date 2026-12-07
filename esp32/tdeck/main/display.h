@@ -67,6 +67,11 @@ void DisplayEndStatus(void);
 DisplayBox* DisplayBeginBox(void);
 void DisplayEndBox(void);
 
+// Clear the area above the status row to black on the display task, before any
+// queued box is drawn. Used by the launcher when a box shrinks or before
+// handing off to the emulator.
+void DisplayClear(void);
+
 // Turn the panel off - asleep, its backlight off - or on again. Nothing is
 // handed over while it is off: the guest's screen keeps what changed in its
 // live state, and the next frame draws it.

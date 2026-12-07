@@ -36,6 +36,7 @@ static DisplayTextRow g_status;
 static volatile bool g_is_status_busy;
 EXT_RAM_BSS_ATTR static DisplayBox g_box;
 static volatile bool g_is_box_busy;
+static volatile bool g_should_clear;
 // The panel's power, as asked for and as it is: the display task brings the
 // one in line with the other.
 static volatile bool g_should_be_on = true;
@@ -258,6 +259,16 @@ static void DisplayTask(void* argument) {
     const bool has_box = __atomic_load_n(&g_is_box_busy, __ATOMIC_ACQUIRE);
     const bool has_status =
         __atomic_load_n(&g_is_status_busy, __ATOMIC_ACQUIRE);
+    if (__atomic_load_n(&g_should_clear, __ATOMIC_ACQUIRE) &&
+        __atomic_exchange_n(&g_should_clear, false, __ATOMIC_ACQ_REL)) {
+      for (uint16_t y = 0; y < kStatusSeparatorY; ++y) {
+        for (uint16_t x = 0; x < kLcdWidth; ++x) {
+          g_frame_buffer[y][x] = 0;
+        }
+      }
+      g_frame_height = 0;
+      MarkDirty(0, kStatusSeparatorY);
+    }
     if (has_frame) {
       DrawFrame();
     }
@@ -363,6 +374,8 @@ DisplayBox* DisplayBeginBox(void) {
 }
 
 void DisplayEndBox(void) { HandOver(&g_is_box_busy); }
+
+void DisplayClear(void) { HandOver(&g_should_clear); }
 
 bool DisplaySendScreenshot(uint32_t id) {
   if (__atomic_load_n(&g_is_screenshot_busy, __ATOMIC_ACQUIRE)) {

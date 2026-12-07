@@ -12,18 +12,21 @@
 #include "display_power.h"
 #include "hardware/watchdog.h"
 #include "keymap.h"
-#include "launcher_menu_screen.h"
 #include "launcher_status_bar.h"
 #include "pico/stdlib.h"
 #include "runtime_log.h"
+#include "settings_screen.h"
 #include "shared/fonts/font_4x10.h"
+#include "shared/ui/launcher_menu_screen.h"
 #include "shared/ui/screen.h"
 #include "southbridge.h"
 #include "status_bar.h"
 #include "text.h"
 #include "typing.h"
 #include "usb_storage.h"
+#include "usb_storage_screen.h"
 #include "vm_list.h"
+#include "vm_manager_screen.h"
 
 enum {
   // The part of the guest's RAM a clone's files are copied through, before a
@@ -181,6 +184,37 @@ static __noinline bool LoadSelectedVM(uint8_t index, VMConfig* config) {
 }
 
 static ScreenStack g_screen_stack;
+// Set by USB mass storage once it has given the card or an image to the host,
+// after which the card is read again.
+static bool g_did_export;
+
+static ScreenResult OpenVMManager(void* context) {
+  return VMManagerScreenOpen(
+      g_vms, g_settings, (uint8_t*)context, kCopyBufferSize);
+}
+
+static ScreenResult OpenUSBStorage(Y_UNUSED void* context) {
+  return USBStorageScreenOpen(&g_did_export);
+}
+
+static ScreenResult OpenSettings(Y_UNUSED void* context) {
+  return SettingsScreenOpen(g_settings);
+}
+
+static bool ShouldCloseOnActionResume(
+    Y_UNUSED void* context, Y_UNUSED uint8_t action) {
+  if (g_did_export) {
+    g_did_export = false;
+    return true;
+  }
+  return false;
+}
+
+static const LauncherMenuAction kLauncherActions[] = {
+    {"Manage VMs", OpenVMManager},
+    {"USB mass storage", OpenUSBStorage},
+    {"Settings", OpenSettings},
+};
 
 // Show the launcher menu. selected is the index in g_vms of the VM selected
 // when it opens, and countdown_ms how long it counts down to starting that VM
@@ -188,10 +222,19 @@ static ScreenStack g_screen_stack;
 // off core 0's stack while the menu shows.
 static __noinline void OpenMenu(
     uint8_t* copy_buffer, uint8_t selected, uint32_t countdown_ms) {
-  if (!ScreenStackShow(
-          &g_screen_stack, LauncherMenuScreenOpen(
-                               g_vms, g_settings, copy_buffer, kCopyBufferSize,
-                               selected, countdown_ms, &g_exit))) {
+  const LauncherMenuScreenConfig config = {
+      .vms = g_vms,
+      .actions = kLauncherActions,
+      .num_actions = sizeof(kLauncherActions) / sizeof(kLauncherActions[0]),
+      .context = copy_buffer,
+      .should_close_on_resume = ShouldCloseOnActionResume,
+      .selected = selected,
+      .countdown_ms = countdown_ms,
+      .now_us = time_us_64,
+      .hint = NULL,
+      .exit = &g_exit,
+  };
+  if (!ScreenStackShow(&g_screen_stack, LauncherMenuScreenOpen(&config))) {
     panic("no screen to show");
   }
 }
@@ -262,7 +305,7 @@ static __noinline StartResult Start(uint8_t* copy_buffer, VMConfig* vm) {
 // problem shown and it still selected.
 static __noinline bool HandleMenuExit(uint8_t* copy_buffer, VMConfig* vm) {
   uint8_t selected = g_exit.vm;
-  if (g_exit.reason == kLauncherMenuExitReadCard) {
+  if (g_exit.reason == kLauncherMenuExitAction) {
     // The host may have added VMs, removed them, or changed the settings.
     VMListRead(g_vms);
     ReadSettings(&selected);

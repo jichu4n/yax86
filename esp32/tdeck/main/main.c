@@ -17,9 +17,10 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "keyboard.h"
+#include "launcher.h"
 #include "sdcard.h"
 #include "settings.h"
-#include "shared/vm/vm_config_fatfs.h"
+#include "shared/vm/vm_config.h"
 #include "shared/vm/vm_list_fatfs.h"
 #include "speaker.h"
 
@@ -43,44 +44,6 @@ static void PowerOn(void) {
   vTaskDelay(pdMS_TO_TICKS(kPowerOnSettleMs));
 }
 
-static void LogIgnoredVMKey(const char* path, const char* key, void* context) {
-  (void)context;
-  STARTUP_WARN(
-      "vm_config_key_ignored", Y_LOG_STRING("path", path),
-      Y_LOG_STRING("key", key));
-}
-
-// Discover VMs on the mounted SD card and load the selected VM's vm.cfg
-// (settings->boot_default if present, otherwise the first VM listed). Returns
-// true if g_vm is populated and ready to boot.
-static bool SelectVM(const SdcardInfo* sd, const Settings* settings) {
-  g_vms.num_vms = 0;
-  g_vms.is_truncated = false;
-  if (!sd->is_fatfs_mounted) {
-    return false;
-  }
-  VMListFatFsRead(&g_vms);
-  if (g_vms.num_vms == 0) {
-    return false;
-  }
-  uint8_t selected = 0;
-  if (settings->boot_default[0] != '\0') {
-    const uint8_t found = VMListFind(&g_vms, settings->boot_default);
-    if (found < g_vms.num_vms) {
-      selected = found;
-    }
-  }
-  char problem[kVMProblemLength + 1];
-  if (!VMConfigFatFsRead(
-          &g_vms.vms[selected], &g_vm, LogIgnoredVMKey, NULL, problem)) {
-    STARTUP_WARN(
-        "vm_config_problem", Y_LOG_STRING("vm", g_vms.vms[selected].name),
-        Y_LOG_STRING("problem", problem));
-    return false;
-  }
-  return true;
-}
-
 void app_main(void) {
   ConsoleInit();
   PowerOn();
@@ -89,8 +52,7 @@ void app_main(void) {
   const SdcardInfo sd = SdcardStart();
   Settings settings;
   char settings_problem[kConfigFileProblemLength + 1];
-  SettingsRead(&settings, settings_problem);
-  const bool has_vm = SelectVM(&sd, &settings);
+  const bool were_settings_read = SettingsRead(&settings, settings_problem);
   DisplaySetFont(settings.font);
   if (settings.has_display_backlight) {
     DisplaySetBacklight(settings.display_backlight);
@@ -101,6 +63,8 @@ void app_main(void) {
   if (settings.has_keyboard_backlight) {
     KeyboardSetBacklight(settings.keyboard_backlight);
   }
+  const bool has_vm = LauncherRun(
+      &sd, &g_vms, &settings, were_settings_read, settings_problem, &g_vm);
   STARTUP_INFO(
       "start", Y_LOG_STRING("font", Font4x9Name(settings.font)),
       Y_LOG_UINT("display_timeout", settings.display_timeout),

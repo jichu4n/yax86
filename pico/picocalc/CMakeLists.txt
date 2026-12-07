@@ -133,8 +133,6 @@ add_executable(yax86_picocalc
     src/diskio.c
     src/display.c
     src/display_power.c
-    src/display_timeout_screen.c
-    src/boot_delay_screen.c
     src/system_clock_screen.c
     src/config_file.c
     src/settings.c
@@ -146,7 +144,6 @@ add_executable(yax86_picocalc
     src/font_screen.c
     src/keymap.c
     src/launcher.c
-    src/launcher_menu_screen.c
     src/vm_manager.c
     src/vm_manager_screen.c
     src/lcd.c
@@ -187,15 +184,19 @@ add_executable(yax86_picocalc
     "${YAX86_ROOT}/shared/fs/fs_path.c"
     "${YAX86_ROOT}/shared/fs/fs_fatfs.c"
     "${YAX86_ROOT}/shared/pacing/pacer.c"
+    "${YAX86_ROOT}/shared/ui/boot_delay_screen.c"
     "${YAX86_ROOT}/shared/ui/box.c"
     "${YAX86_ROOT}/shared/ui/browser_screen_fatfs.c"
+    "${YAX86_ROOT}/shared/ui/display_timeout_screen.c"
     "${YAX86_ROOT}/shared/ui/file_browser_fatfs.c"
     "${YAX86_ROOT}/shared/ui/floppy_drive_screen_fatfs.c"
+    "${YAX86_ROOT}/shared/ui/launcher_menu_screen.c"
     "${YAX86_ROOT}/shared/ui/list_box.c"
     "${YAX86_ROOT}/shared/ui/question_screen.c"
     "${YAX86_ROOT}/shared/ui/screen.c"
     "${YAX86_ROOT}/shared/ui/status_screen.c"
     "${YAX86_ROOT}/shared/ui/vm_speed_screen.c"
+    "${YAX86_ROOT}/shared/vm/floppy_session_fatfs.c"
     "${YAX86_ROOT}/shared/vm/vm_config.c"
     "${YAX86_ROOT}/shared/vm/vm_config_fatfs.c"
     "${YAX86_ROOT}/shared/vm/vm_list_fatfs.c"

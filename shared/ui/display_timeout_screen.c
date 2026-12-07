@@ -1,17 +1,11 @@
-#include "display_timeout_screen.h"
+#include "shared/ui/display_timeout_screen.h"
 
 #include <stdbool.h>
+#include <stddef.h>
 #include <stdint.h>
-#include <stdio.h>
 
-#include "display.h"
-#include "pico/stdlib.h"
-#include "runtime_log.h"
 #include "shared/ui/box.h"
 #include "shared/ui/list_box.h"
-#include "status_bar.h"
-#include "text.h"
-#include "vm_config.h"
 
 typedef struct TimeoutPreset {
   const char* label;
@@ -30,8 +24,8 @@ enum {
 
 extern const Screen kDisplayTimeoutScreen;
 
-static Settings* g_settings;
-// The list box: the item selected, and whether it is out of date.
+static uint16_t* g_chosen;
+static const char* g_hint;
 static ListBox g_list_box;
 
 // Index of the preset matching seconds, or the closest non-zero preset for a
@@ -57,36 +51,18 @@ static uint8_t PresetForSeconds(uint16_t seconds) {
   return best;
 }
 
-ScreenResult DisplayTimeoutScreenOpen(Settings* settings) {
-  g_settings = settings;
-  g_list_box.selected = PresetForSeconds(settings->display_timeout);
+ScreenResult DisplayTimeoutScreenOpen(
+    const DisplayTimeoutScreenConfig* config) {
+  g_chosen = config->chosen;
+  g_hint = config->hint != NULL ? config->hint : kListBoxHint;
+  g_list_box.selected = PresetForSeconds(*g_chosen);
   return ScreenOpen(&kDisplayTimeoutScreen);
-}
-
-// Use the timeout chosen, and save it if it changed. Kept out of line, so that
-// its message is on core 0's stack only while it runs.
-static __noinline void ChooseDisplayTimeout(void) {
-  const uint16_t seconds = kPresets[g_list_box.selected].seconds;
-  if (seconds == g_settings->display_timeout) {
-    return;
-  }
-  char problem[kVMProblemLength + 1];
-  if (SettingsSaveDisplayTimeout(g_settings, seconds, problem)) {
-    SYSTEM_INFO("display_timeout_saved", Y_LOG_UINT("seconds", seconds));
-    return;
-  }
-  char message[kTextColumns + 1];
-  snprintf(
-      message, sizeof(message), "Could not save display_timeout: %.48s",
-      problem);
-  StatusBarSetProblem(message);
-  SYSTEM_WARN("display_timeout_not_saved", Y_LOG_STRING("problem", problem));
 }
 
 static ScreenResult OnKey(UIKeyEvent event) {
   switch (ListBoxHandleKeyEvent(&g_list_box, event, kNumPresets)) {
     case kListBoxActionSelect:
-      ChooseDisplayTimeout();
+      *g_chosen = kPresets[g_list_box.selected].seconds;
       return ScreenBack();
     case kListBoxActionBack:
       return ScreenBack();
@@ -95,7 +71,7 @@ static ScreenResult OnKey(UIKeyEvent event) {
   }
 }
 
-static void OnDraw(DisplayBox* box) {
+static void OnDraw(Box* box) {
   BoxItem items[kNumPresets];
   for (uint8_t i = 0; i < kNumPresets; ++i) {
     items[i] = (BoxItem){kPresets[i].label, false};
@@ -105,13 +81,15 @@ static void OnDraw(DisplayBox* box) {
       true);
 }
 
-static const char* Hint(void) { return kListBoxHint; }
+static const char* Hint(void) { return g_hint; }
 
 static const char* PageName(void) { return "display_timeout"; }
 
 const Screen kDisplayTimeoutScreen = {
     .on_key = OnKey,
+    .on_tick = NULL,
     .on_draw = OnDraw,
+    .on_resume = NULL,
     .hint = Hint,
     .page_name = PageName,
     .is_dirty = &g_list_box.is_dirty,

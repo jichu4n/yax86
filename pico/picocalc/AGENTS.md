@@ -503,7 +503,7 @@ PICO_SDK_PATH=/usr/share/pico-sdk ./pico/picocalc/build.sh pico2
   with what was read. A `boot_default` naming no VM is one, and the
   first VM listed is the default instead, so a mistyped name still
   boots. Unless `boot_delay` is `never`, the countdown is what lets a board
-  left alone, or a host measuring the boot, still boot. `src/launcher_menu_screen.c` is
+  left alone, or a host measuring the boot, still boot. `shared/ui/launcher_menu_screen.c` is
   the launcher menu, a screen like any other, and only chooses: it counts
   down, and opens the screen of each row itself, but a VM chosen, or the
   card given to the host by USB mass storage, closes it with why, in a
@@ -561,11 +561,11 @@ PICO_SDK_PATH=/usr/share/pico-sdk ./pico/picocalc/build.sh pico2
   asks the launcher for them back. Settings, System clock, Font, Display timeout
   and Boot delay are screens, in `src/settings_screen.c`,
   `src/system_clock_screen.c`, `src/font_screen.c`,
-  `src/display_timeout_screen.c` and `src/boot_delay_screen.c`, and so are USB
+  `shared/ui/display_timeout_screen.c` and `shared/ui/boot_delay_screen.c`, and so are USB
   mass storage, the page while it exports, and the question before an unsafe
   disconnect, in `src/usb_storage*_screen.c`; and Manage VMs and every page
   under it, in `src/vm_manager_screen.c` and `src/vm_*screen.c`; and the list
-  itself, in `src/launcher_menu_screen.c`.
+  itself, in `shared/ui/launcher_menu_screen.c`.
 - **An `on_resume` returns a result, as a key does**, so a parent can act on
   what its child left: the USB page, finding exporting ended, goes back too,
   and the list, told through `g_did_export`, reads the card again.
@@ -1032,9 +1032,9 @@ PICO_SDK_PATH=/usr/share/pico-sdk ./pico/picocalc/build.sh pico2
 - **The menu works on the emulator session**, `src/emulator_session.c`,
   which is how its pages see and change the emulator. `src/emulator.c`
   holds it, and each page passes it to the pages it opens, as the
-  launcher's Manage VMs pages pass the `VMManager`. The session changes the
-  VM's floppy disks, says so on the status rows, and saves the drive to
-  `vm.cfg`. Inserting a disk closes the menu.
+  launcher's Manage VMs pages pass the `VMManager`. The session delegates
+  floppy disk insert, eject, and `vm.cfg` persistence to
+  `shared/vm/floppy_session_fatfs.c`. Inserting a disk closes the menu.
 - **Reset and Power off only decide**: a question answered yes closes the
   menu with an `EmulatorMenuExit`, and `src/emulator.c` carries it out.
 - **The status page's lines are the emulator's**: `src/emulator.c` passes a

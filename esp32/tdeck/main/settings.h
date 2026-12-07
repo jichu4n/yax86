@@ -2,6 +2,7 @@
 // PicoCalc:
 //
 //   boot_default=DOS330
+//   boot_delay=5
 //   font=ymini
 //   display_timeout=120
 //   display_brightness=255
@@ -25,6 +26,13 @@
 #include "shared/vm/vm_config.h"
 
 enum {
+  // How long the launcher list waits for a key before starting the default VM,
+  // in seconds, without settings, and at most; kSettingsBootDelayNever waits
+  // with no countdown.
+  kSettingsDefaultBootDelay = 5,
+  kSettingsMaxBootDelay = 60,
+  kSettingsBootDelayNever = UINT8_MAX,
+
   // How long the display stays on with no key pressed, in seconds, without
   // settings, and at most; 0 keeps it on.
   kSettingsDefaultDisplayTimeout = 120,
@@ -41,6 +49,7 @@ enum {
 typedef struct Settings {
   // The VM to boot automatically, or empty for the first VM listed.
   char boot_default[kVMNameLength + 1];
+  uint8_t boot_delay;
   Font4x9 font;
   uint16_t display_timeout;
   // T-Deck display backlight level, 1 to kLcdMaxBacklight.
@@ -57,5 +66,28 @@ typedef struct Settings {
 // read or has a bad line or value.
 bool SettingsRead(
     Settings* settings, char problem[kConfigFileProblemLength + 1]);
+
+// Save each setting to `yax86/yax86.cfg` on the startup task through
+// ConfigFileFatFsUpdate(). SettingsSaveBootDefault() updates settings only on
+// success; the rest update settings immediately because the change is already
+// active in memory.
+bool SettingsSaveBootDefault(
+    Settings* settings, const char* name,
+    char problem[kConfigFileProblemLength + 1]);
+bool SettingsSaveBootDelay(
+    Settings* settings, uint8_t boot_delay,
+    char problem[kConfigFileProblemLength + 1]);
+bool SettingsSaveFont(
+    Settings* settings, Font4x9 font,
+    char problem[kConfigFileProblemLength + 1]);
+bool SettingsSaveDisplayTimeout(
+    Settings* settings, uint16_t seconds,
+    char problem[kConfigFileProblemLength + 1]);
+bool SettingsSaveDisplayBacklight(
+    Settings* settings, uint8_t level,
+    char problem[kConfigFileProblemLength + 1]);
+bool SettingsSaveKeyboardBacklight(
+    Settings* settings, uint8_t level,
+    char problem[kConfigFileProblemLength + 1]);
 
 #endif  // YAX86_TDECK_SETTINGS_H

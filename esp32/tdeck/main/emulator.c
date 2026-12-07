@@ -18,6 +18,7 @@
 #include "freertos/task.h"
 #include "keyboard.h"
 #include "keymap.h"
+#include "launcher.h"
 #include "lcd.h"
 #include "sdcard.h"
 #include "sdkconfig.h"
@@ -29,7 +30,7 @@
 #include "shared/pacing/pacer.h"
 #include "shared/ui/browser_screen_fatfs.h"
 #include "shared/ui/screen.h"
-#include "shared/vm/vm_config_fatfs.h"
+#include "shared/vm/floppy_session_fatfs.h"
 #include "speaker.h"
 // Generated into the build directory - see main/CMakeLists.txt.
 #include "generated/dos_floppy_data.h"
@@ -351,82 +352,38 @@ static bool IsCardMountedForMenu(void) {
   return SdcardGetInfo().is_fatfs_mounted;
 }
 
-static const char* const kFloppyLogNames[kNumFloppyDrives] = {
-    [kFloppyDriveA] = "fd1",
-    [kFloppyDriveB] = "fd2",
-};
+static DiskImageStatus CardStatusForMenu(Y_UNUSED void* context) {
+  SdcardWaitReadTest();
+  return CardStatus();
+}
 
-static void SaveFloppy(FloppyDrive drive) {
-  if (!g_has_vm) {
-    return;
-  }
-  const DiskImage* image = FloppyDrivesGetImage(&g_floppies, drive);
-  const char* path = image->status == kDiskImageOpen ? image->path : "";
-  char problem[kVMProblemLength + 1];
-  if (!VMConfigFatFsSaveDrive(g_vm, kVMDriveFD1 + drive, path, problem)) {
-    char message[kDisplayColumns + 1];
-    snprintf(
-        message, sizeof(message), "Could not save %s: %.45s",
-        kVMDriveLabels[drive], problem);
-    PostStatusMessage(message);
-    RUNTIME_WARN(
-        "drive_not_saved", Y_LOG_STRING("drive", kFloppyLogNames[drive]),
-        Y_LOG_STRING("problem", problem));
-    return;
-  }
-  FSCopyPath(path, g_vm->drives[kVMDriveFD1 + drive]);
+static void PostStatusMessageCb(Y_UNUSED void* context, const char* message) {
+  PostStatusMessage(message);
+}
+
+static FloppySession MakeFloppySession(void) {
+  return (FloppySession){
+      .drives = &g_floppies,
+      .fdc = &g_platform.fdc,
+      .vm = g_has_vm ? g_vm : NULL,
+      .context = NULL,
+      .card_status = CardStatusForMenu,
+      .post_message = PostStatusMessageCb,
+      .logger = &g_runtime_logger,
+      .disk_log_module = &kRuntimeLogModule,
+      .system_log_module = &kRuntimeLogModule,
+  };
 }
 
 static void EjectFloppy(Y_UNUSED void* context, FloppyDrive drive) {
-  SdcardWaitReadTest();
-  FloppyDrivesEject(&g_floppies, &g_platform.fdc, drive);
-  char message[kDisplayColumns + 1];
-  snprintf(
-      message, sizeof(message), "Ejected the disk from %s",
-      kVMDriveLabels[drive]);
-  PostStatusMessage(message);
-  RUNTIME_INFO("ejected", Y_LOG_STRING("drive", kFloppyLogNames[drive]));
-  SaveFloppy(drive);
+  FloppySession session = MakeFloppySession();
+  FloppySessionEject(&session, drive);
 }
 
 static void InsertFloppy(
     Y_UNUSED void* context, FloppyDrive drive, const char* path) {
-  SdcardWaitReadTest();
-  char name[kDiskImageNameLength + 1];
-  DiskImageName(path, name);
-  char message[kDisplayColumns + 1];
-  const FloppyDrive holding = FloppyDrivesDriveHolding(&g_floppies, path);
-  if (holding != kNumFloppyDrives) {
-    snprintf(
-        message, sizeof(message), "%s is already in %s", name,
-        kVMDriveLabels[holding]);
-    PostStatusMessage(message);
-    RUNTIME_WARN(
-        "insert_failed", Y_LOG_STRING("drive", kFloppyLogNames[drive]),
-        Y_LOG_STRING("path", path), Y_LOG_STRING("error", "in_other_drive"));
-    return;
-  }
-  const DiskImageStatus status = FloppyDrivesInsertImage(
-      &g_floppies, &g_platform.fdc, drive, path, CardStatus());
-  if (status == kDiskImageOpen) {
-    snprintf(
-        message, sizeof(message), "Inserted %s in %s", name,
-        kVMDriveLabels[drive]);
-    RUNTIME_INFO(
-        "inserted", Y_LOG_STRING("drive", kFloppyLogNames[drive]),
-        Y_LOG_STRING("path", path));
-  } else {
-    snprintf(
-        message, sizeof(message), "Could not insert %s: %s", name,
-        DiskImageDescribeStatus(status));
-    RUNTIME_WARN(
-        "insert_failed", Y_LOG_STRING("drive", kFloppyLogNames[drive]),
-        Y_LOG_STRING("path", path),
-        Y_LOG_STRING("error", DiskImageDescribeStatus(status)));
-  }
-  PostStatusMessage(message);
-  // The drive is empty after an insert that failed.
-  SaveFloppy(drive);
+  FloppySession session = MakeFloppySession();
+  FloppySessionInsert(&session, drive, path);
 }
 
 static void SendCtrlAltDel(void) {
@@ -443,15 +400,15 @@ static void SendCtrlAltDel(void) {
   }
 }
 
-static void FlushDisksAndRestart(void) {
+static void FlushDisksAndLeaveNote(StartIntent intent) {
   for (uint8_t drive = 0; drive < kNumFloppyDrives; ++drive) {
     DiskImageClose(&g_floppies.images[drive]);
   }
   for (uint8_t drive = 0; drive < kNumHardDisks; ++drive) {
     DiskImageClose(&g_harddisks.images[drive]);
   }
-  RUNTIME_INFO("reset");
-  esp_restart();
+  RUNTIME_INFO(intent == kStartIntentRestart ? "reset" : "power_off");
+  LauncherLeaveStartNote(intent, g_has_vm ? g_vm->entry.name : "");
 }
 
 // Track both Shift keys and return true when both are held and the second was
@@ -489,6 +446,7 @@ static void OpenMenu(void) {
   g_menu_config = (EmulatorMenuConfig){
       .num_floppy_drives =
           g_has_vm && !g_vm->is_present[kVMDriveFD2] ? 1 : kNumFloppyDrives,
+      .can_power_off = g_has_vm,
       .floppy =
           {
               .context = NULL,
@@ -514,7 +472,9 @@ static void OpenMenu(void) {
 
 static void CloseMenu(void) {
   if (g_menu_exit == kEmulatorMenuExitReset) {
-    FlushDisksAndRestart();
+    FlushDisksAndLeaveNote(kStartIntentRestart);
+  } else if (g_menu_exit == kEmulatorMenuExitPowerOff) {
+    FlushDisksAndLeaveNote(kStartIntentMenu);
   }
   if (g_is_left_shift_held) {
     g_swallowed_releases |= 1ull << kKeyLeftShift;
