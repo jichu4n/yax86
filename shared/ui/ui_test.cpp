@@ -4,7 +4,10 @@
 #include <cstring>
 #include <string>
 
+#include "shared/ui/boot_delay_screen.h"
 #include "shared/ui/box.h"
+#include "shared/ui/display_timeout_screen.h"
+#include "shared/ui/launcher_menu_screen.h"
 #include "shared/ui/list_box.h"
 #include "shared/ui/question_screen.h"
 #include "shared/ui/screen.h"
@@ -381,6 +384,169 @@ TEST(UIStatusScreenTest, DrawsLazilyRefreshesEverySecondAndClosesOnKey) {
   EXPECT_TRUE(ScreenStackHandleKey(
       &stack, UIKeyEvent{.key = kUIKeyBackspace, .is_pressed = true}));
   EXPECT_FALSE(ScreenStackIsOpen(&stack));
+}
+
+TEST(UIDisplayTimeoutScreenTest, MatchesClosestPresetAndWritesChoice) {
+  // Hand-edited 250s selects closest preset (5 minutes = 300s).
+  uint16_t seconds = 250;
+  ScreenStack stack = {};
+  const DisplayTimeoutScreenConfig cfg = {
+      .chosen = &seconds,
+      .hint = nullptr,
+  };
+  ASSERT_TRUE(ScreenStackShow(&stack, DisplayTimeoutScreenOpen(&cfg)));
+  EXPECT_STREQ(ScreenStackPageName(&stack), "display_timeout");
+  EXPECT_STREQ(ScreenStackHint(&stack), kListBoxHint);
+
+  Box box = {};
+  EXPECT_TRUE(ScreenStackDraw(&stack, &box));
+  // Selecting current item writes 300.
+  EXPECT_TRUE(ScreenStackHandleKey(
+      &stack, UIKeyEvent{.key = kUIKeyEnter, .is_pressed = true}));
+  EXPECT_FALSE(ScreenStackIsOpen(&stack));
+  EXPECT_EQ(seconds, 300u);
+
+  // Backspace leaves value unchanged.
+  seconds = 0;
+  ASSERT_TRUE(ScreenStackShow(&stack, DisplayTimeoutScreenOpen(&cfg)));
+  EXPECT_TRUE(ScreenStackHandleKey(
+      &stack, UIKeyEvent{.key = kUIKeyUp, .is_pressed = true}));
+  EXPECT_TRUE(ScreenStackHandleKey(
+      &stack, UIKeyEvent{.key = kUIKeyBackspace, .is_pressed = true}));
+  EXPECT_FALSE(ScreenStackIsOpen(&stack));
+  EXPECT_EQ(seconds, 0u);
+}
+
+TEST(UIBootDelayScreenTest, MatchesClosestPresetAndNever) {
+  uint8_t delay = kBootDelayNever;
+  ScreenStack stack = {};
+  const BootDelayScreenConfig cfg = {
+      .chosen = &delay,
+      .hint = "CustomHint",
+  };
+  ASSERT_TRUE(ScreenStackShow(&stack, BootDelayScreenOpen(&cfg)));
+  EXPECT_STREQ(ScreenStackPageName(&stack), "boot_delay");
+  EXPECT_STREQ(ScreenStackHint(&stack), "CustomHint");
+
+  // Move up one from Never to 1 minute (60) and select.
+  EXPECT_TRUE(ScreenStackHandleKey(
+      &stack, UIKeyEvent{.key = kUIKeyUp, .is_pressed = true}));
+  EXPECT_TRUE(ScreenStackHandleKey(
+      &stack, UIKeyEvent{.key = kUIKeyEnter, .is_pressed = true}));
+  EXPECT_FALSE(ScreenStackIsOpen(&stack));
+  EXPECT_EQ(delay, 60u);
+
+  // Hand-edited 4s maps to 3s or 5s; 2s maps to 1s (first closest).
+  delay = 2;
+  ASSERT_TRUE(ScreenStackShow(&stack, BootDelayScreenOpen(&cfg)));
+  EXPECT_TRUE(ScreenStackHandleKey(
+      &stack, UIKeyEvent{.key = kUIKeyEnter, .is_pressed = true}));
+  EXPECT_EQ(delay, 1u);
+}
+
+struct LauncherTestContext {
+  bool should_close_on_resume = false;
+  uint8_t last_resumed_action = UINT8_MAX;
+  uint8_t delay_choice = 5;
+};
+
+ScreenResult OpenTestAction(void* context) {
+  auto* ctx = static_cast<LauncherTestContext*>(context);
+  const BootDelayScreenConfig cfg = {
+      .chosen = &ctx->delay_choice,
+      .hint = nullptr,
+  };
+  return BootDelayScreenOpen(&cfg);
+}
+
+bool TestShouldCloseOnResume(void* context, uint8_t action_index) {
+  auto* ctx = static_cast<LauncherTestContext*>(context);
+  ctx->last_resumed_action = action_index;
+  return ctx->should_close_on_resume;
+}
+
+TEST(UILauncherMenuScreenTest, CountsDownCancelsOnKeyAndRunsActions) {
+  VMList vms = {};
+  vms.num_vms = 2;
+  std::strcpy(vms.vms[0].name, "ALPHA");
+  std::strcpy(vms.vms[1].name, "BETA");
+
+  LauncherTestContext ctx = {};
+  const LauncherMenuAction actions[] = {
+      {"Settings", OpenTestAction},
+  };
+  LauncherMenuExit exit = {};
+  g_fake_now_us = 1000000;
+  const LauncherMenuScreenConfig cfg = {
+      .vms = &vms,
+      .actions = actions,
+      .num_actions = 1,
+      .context = &ctx,
+      .should_close_on_resume = TestShouldCloseOnResume,
+      .selected = 1,
+      .countdown_ms = 3000,
+      .now_us = FakeNowUs,
+      .hint = nullptr,
+      .exit = &exit,
+  };
+
+  // Auto-boot countdown fires when time reaches start_at.
+  ScreenStack stack = {};
+  ASSERT_TRUE(ScreenStackShow(&stack, LauncherMenuScreenOpen(&cfg)));
+  EXPECT_STREQ(ScreenStackPageName(&stack), "vms");
+  EXPECT_TRUE(LauncherMenuScreenIsCounting());
+  Box box = {};
+  EXPECT_TRUE(ScreenStackDraw(&stack, &box));
+  EXPECT_NE(
+      RowChars(box.text[box.rows - 1], box.columns).find("starting in 3 s"),
+      std::string::npos);
+
+  g_fake_now_us = 2500000;
+  EXPECT_TRUE(ScreenStackTick(&stack));
+  EXPECT_TRUE(ScreenStackDraw(&stack, &box));
+  EXPECT_NE(
+      RowChars(box.text[box.rows - 1], box.columns).find("starting in 2 s"),
+      std::string::npos);
+
+  g_fake_now_us = 4000000;
+  EXPECT_TRUE(ScreenStackTick(&stack));
+  EXPECT_FALSE(ScreenStackIsOpen(&stack));
+  EXPECT_FALSE(LauncherMenuScreenIsCounting());
+  EXPECT_EQ(exit.reason, kLauncherMenuExitStartVM);
+  EXPECT_EQ(exit.vm, 1u);
+
+  // Any key stops countdown; Esc/Backspace do not close launcher; action opens
+  // sub-screen and resumes cleanly.
+  g_fake_now_us = 1000000;
+  ASSERT_TRUE(ScreenStackShow(&stack, LauncherMenuScreenOpen(&cfg)));
+  EXPECT_TRUE(LauncherMenuScreenIsCounting());
+  EXPECT_TRUE(ScreenStackHandleKey(
+      &stack, UIKeyEvent{.key = kUIKeyEsc, .is_pressed = true}));
+  EXPECT_TRUE(ScreenStackIsOpen(&stack));
+  EXPECT_FALSE(LauncherMenuScreenIsCounting());
+
+  // Move from BETA (index 1) down to Settings (action 0) and open it.
+  EXPECT_TRUE(ScreenStackHandleKey(
+      &stack, UIKeyEvent{.key = kUIKeyDown, .is_pressed = true}));
+  EXPECT_TRUE(ScreenStackHandleKey(
+      &stack, UIKeyEvent{.key = kUIKeyEnter, .is_pressed = true}));
+  EXPECT_STREQ(ScreenStackPageName(&stack), "boot_delay");
+
+  // Back returns to launcher and calls on_action_resume.
+  EXPECT_TRUE(ScreenStackHandleKey(
+      &stack, UIKeyEvent{.key = kUIKeyBackspace, .is_pressed = true}));
+  EXPECT_STREQ(ScreenStackPageName(&stack), "vms");
+  EXPECT_EQ(ctx.last_resumed_action, 0u);
+
+  // When on_action_resume returns ScreenClose(), launcher exits with action.
+  ctx.should_close_on_resume = true;
+  EXPECT_TRUE(ScreenStackHandleKey(
+      &stack, UIKeyEvent{.key = kUIKeyEnter, .is_pressed = true}));
+  EXPECT_TRUE(ScreenStackHandleKey(
+      &stack, UIKeyEvent{.key = kUIKeyBackspace, .is_pressed = true}));
+  EXPECT_FALSE(ScreenStackIsOpen(&stack));
+  EXPECT_EQ(exit.reason, kLauncherMenuExitAction);
+  EXPECT_EQ(exit.action, 0u);
 }
 
 }  // namespace

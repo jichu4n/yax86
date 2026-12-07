@@ -14,8 +14,11 @@ typedef enum MainMenuItem {
   kMainFloppyB,
   kMainSpeed,
   kMainStatus,
+  kMainDisplayBrightness,
+  kMainKeyboardBacklight,
   kMainCtrlAltDel,
   kMainReset,
+  kMainPowerOff,
   kNumMainItems,
 } MainMenuItem;
 
@@ -24,6 +27,13 @@ static const Question kResetQuestion = {
     .question = "Reset the VM?",
     .action = "Reset",
     .page_name = "reset",
+};
+
+static const Question kPowerOffQuestion = {
+    .title = "Power off",
+    .question = "Power off the VM?",
+    .action = "Power off",
+    .page_name = "power_off",
 };
 
 const char kEmulatorMenuSubmenuHint[] =
@@ -38,9 +48,10 @@ static ListBox g_list_box;
 static VMSpeed g_speed_choice;
 static bool g_is_choosing_speed;
 static bool g_is_reset_confirmed;
+static bool g_is_power_off_confirmed;
 
 // Visible main-menu items in order: Floppy disk 2 is omitted when the VM has
-// only one floppy drive.
+// only one floppy drive, and Power off when running without a VM.
 static uint8_t MainItems(MainMenuItem items[kNumMainItems]) {
   uint8_t num_items = 0;
   items[num_items++] = kMainFloppyA;
@@ -49,8 +60,13 @@ static uint8_t MainItems(MainMenuItem items[kNumMainItems]) {
   }
   items[num_items++] = kMainSpeed;
   items[num_items++] = kMainStatus;
+  items[num_items++] = kMainDisplayBrightness;
+  items[num_items++] = kMainKeyboardBacklight;
   items[num_items++] = kMainCtrlAltDel;
   items[num_items++] = kMainReset;
+  if (g_config->can_power_off) {
+    items[num_items++] = kMainPowerOff;
+  }
   return num_items;
 }
 
@@ -59,6 +75,7 @@ ScreenResult EmulatorMenuScreenOpen(const EmulatorMenuConfig* config) {
   *g_config->exit = kEmulatorMenuExitResume;
   g_is_choosing_speed = false;
   g_is_reset_confirmed = false;
+  g_is_power_off_confirmed = false;
   g_speed_choice = *g_config->speed;
   g_list_box.selected = 0;
   return ScreenOpen(&kEmulatorMenuScreen);
@@ -87,6 +104,10 @@ static ScreenResult OnKey(UIKeyEvent event) {
               .chosen = &g_speed_choice,
               .hint = kEmulatorMenuSubmenuHint,
           });
+        case kMainDisplayBrightness:
+          return DisplayBrightnessScreenOpen(&g_config->settings);
+        case kMainKeyboardBacklight:
+          return KeyboardBacklightScreenOpen(&g_config->settings);
         case kMainStatus:
           return StatusScreenOpen(g_config->status);
         case kMainCtrlAltDel:
@@ -97,6 +118,12 @@ static ScreenResult OnKey(UIKeyEvent event) {
               .question = &kResetQuestion,
               .hint = kEmulatorMenuSubmenuHint,
               .is_confirmed = &g_is_reset_confirmed,
+          });
+        case kMainPowerOff:
+          return QuestionScreenOpen(&(QuestionScreenConfig){
+              .question = &kPowerOffQuestion,
+              .hint = kEmulatorMenuSubmenuHint,
+              .is_confirmed = &g_is_power_off_confirmed,
           });
         default:
           return ScreenStays();
@@ -121,6 +148,10 @@ static ScreenResult OnResume(void) {
     *g_config->exit = kEmulatorMenuExitReset;
     return ScreenClose();
   }
+  if (g_is_power_off_confirmed) {
+    *g_config->exit = kEmulatorMenuExitPowerOff;
+    return ScreenClose();
+  }
   return ScreenStays();
 }
 
@@ -143,6 +174,12 @@ static void OnDraw(Box* box) {
       case kMainSpeed:
         items[i] = (BoxItem){speed_row, true};
         break;
+      case kMainDisplayBrightness:
+        items[i] = (BoxItem){"Display brightness", true};
+        break;
+      case kMainKeyboardBacklight:
+        items[i] = (BoxItem){"Keyboard backlight", true};
+        break;
       case kMainStatus:
         items[i] = (BoxItem){"Status", true};
         break;
@@ -151,6 +188,9 @@ static void OnDraw(Box* box) {
         break;
       case kMainReset:
         items[i] = (BoxItem){"Reset", false};
+        break;
+      case kMainPowerOff:
+        items[i] = (BoxItem){"Power off", false};
         break;
       default:
         items[i] = (BoxItem){"", false};

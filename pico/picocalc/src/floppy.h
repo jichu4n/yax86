@@ -17,21 +17,13 @@ void FloppyOpen(
 // Hand the drives to the floppy controller, with their disks in.
 void FloppyAttach(YFDCState* fdc);
 
+// The board's two floppy drives, for shared/vm/floppy_session_fatfs.h.
+FloppyDrives* FloppyGetDrives(void);
+
 // A drive's image on the card: whether it is open, and what it has cost.
 const DiskImage* FloppyGetImage(FloppyDrive drive);
 
 // The drive's mechanism type (360KB, 720KB, 1.2MB or 1.44MB).
 YFDCDriveType FloppyGetDriveType(FloppyDrive drive);
-
-// The drive whose image is the one at path, or kNumFloppyDrives if none is.
-FloppyDrive FloppyDriveHolding(const char* path);
-
-// Take the disk out of a drive, writing back what the guest was part way
-// through writing.
-void FloppyEject(YFDCState* fdc, FloppyDrive drive);
-
-// Put the image at path on the card in a drive, in place of what was there.
-DiskImageStatus FloppyInsertImage(
-    YFDCState* fdc, FloppyDrive drive, const char* path);
 
 #endif  // YAX86_PICOCALC_FLOPPY_H

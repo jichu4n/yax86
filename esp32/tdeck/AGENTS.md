@@ -180,10 +180,11 @@ export IDF_PATH=~/esp/esp-idf-v6.1.1
   spawning `EmulatorTask` and runs `SdcardRunReadTest()`, and any menu card
   access calls `SdcardWaitReadTest()` first so FatFs and `sdmmc_card_t` remain
   single-owner at all times.
-- **Settings are read from `yax86/yax86.cfg` at startup** (`main/settings.c`,
+- **Settings are read from and saved to `yax86/yax86.cfg`** (`main/settings.c`,
   through `shared/config/config_file_fatfs.h`, on the startup task):
   `boot_default` (a VM name in `yax86/vm`; cleared with `settings_problem` if
-  missing so the first VM listed boots), `font` (`ymini`, `atari800`, `miniwi`;
+  missing so the first VM listed boots), `boot_delay` (0 to 60 seconds or
+  `never`, 5 without it), `font` (`ymini`, `atari800`, `miniwi`;
   any font name the T-Deck does not have is warned as `settings_value_ignored`
   and skipped so the rest of `yax86.cfg` still reads), `display_timeout` (0 to
   3600 seconds, 120 without it, 0 to stay on), `display_brightness` (1 to 255,
@@ -192,14 +193,22 @@ export IDF_PATH=~/esp/esp-idf-v6.1.1
   `keyboard_brightness` (0 to 255, 0 without it). Keys meant for other boards
   or later firmware are warned and ignored, and a missing card or file keeps
   defaults.
-- **VMs and SD disk images** (`shared/vm/`, `shared/disk/`): at startup,
-  `main/main.c` lists `yax86/vm`, selects `boot_default` (or the first VM
-  listed), and loads its `vm.cfg` (`fd1`/`fd2` + `fd1_type`/`fd2_type`,
-  `hd1`/`hd2`, `video_adapter=cga|mda`, `memory_kb`, `speed=1x|max`). If no VM
-  exists or `vm.cfg` fails to parse (warned as `vm_config_problem`), it falls
-  back to the built-in 360KB floppy with 640KB RAM, CGA, and 1x speed. The
-  report includes `fd1`, `fd2`, `hd1`, `hd2`, `vm`, `menu`, and `speed` groups
-  matching `pico/picocalc`.
+- **Startup launcher & Settings** (`main/launcher.c`, `main/settings_screen.c`,
+  `shared/ui/launcher_menu_screen.c`): runs on the startup task before
+  `EmulatorStart()` hands FatFs ownership to `EmulatorTask`, sharing
+  `main/status_bar.c`, `main/display_power.c`, and `main/debug_command.c` with
+  `main/emulator.c`. When the card has VMs under `yax86/vm`, `LauncherRun()`
+  checks any `RTC_NOINIT_ATTR` start note left across `esp_restart()` by
+  `LauncherRestart()` on in-VM `Reset` (restarts the VM immediately) or
+  `Power off` (opens the launcher with that VM selected and no countdown). At
+  power on with VMs on the card, the default `boot_delay` is **5 seconds**, so
+  the launcher counts down before starting the default VM (set `boot_delay=0`
+  in `yax86/yax86.cfg` to boot immediately, e.g. when measuring with a VM card,
+  or `boot_delay=never` to wait for a key). The launcher lets the user pick a
+  VM or open `Settings` (4x9 `Font`, shared `Display timeout`, shared
+  `Boot delay`, `Display brightness`, and `Keyboard backlight`, persisting
+  changes to `yax86/yax86.cfg`). Without a mounted card or with no VMs yet, it
+  returns immediately to boot the built-in 360KB floppy.
 - **In-VM menu** (`main/emulator_menu_screen.c`, `shared/ui/`): opened and
   closed with **Left Shift + Right Shift** (matching the PicoCalc), pausing the
   emulator while open and drawing centered 4x9 text boxes over the guest screen
@@ -210,13 +219,18 @@ export IDF_PATH=~/esp/esp-idf-v6.1.1
   screen components (`floppy_drive_screen_fatfs`, `browser_screen_fatfs`,
   `vm_speed_screen`, `status_screen`, `question_screen`): `Floppy disk 1` /
   `Floppy disk 2` (insert/swap via the shared FatFs file browser, or eject,
-  persisting to `vm.cfg` when running a VM), `Speed` (4.77MHz / Max), live
-  `Status` (refreshing every second), `Send Ctrl+Alt+Del` (for the ghosting
-  matrix), and `Reset` confirmation (flushes open disk images before
-  rebooting). Brief status-row notifications confirm floppy insert/eject and
+  persisting to `vm.cfg` through `shared/vm/floppy_session_fatfs` when running
+  a VM), `Speed` (4.77MHz / Max), live `Status` (refreshing every second),
+  `Display brightness` and `Keyboard backlight` (live-previewed as you move
+  through presets, restored on back/close, and persisted to `yax86/yax86.cfg`
+  when a card is mounted),
+  `Send Ctrl+Alt+Del` (for the ghosting matrix), `Reset` confirmation (flushes
+  open disk images and leaves a restart note before rebooting), and `Power off`
+  confirmation (when running a VM, flushes disks and returns to the startup
+  launcher). Brief status-row notifications confirm floppy insert/eject and
   speed changes for four seconds (shown immediately even while the menu remains
-  open after an eject). Startup launcher and VM management UI are still to come
-  in #215 Phase 4.
+  open after an eject). VM management (`Manage VMs`) and native USB mass
+  storage are still to come in #215 Phase 4.
 
 ## The battery
 

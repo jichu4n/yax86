@@ -12,7 +12,7 @@
 // then the launcher's, and screen, with no_guest, as no guest runs yet. The
 // others are common to every mode.
 //
-// The launcher menu (launcher_menu_screen.c) only decides what to do.
+// The launcher menu (shared/ui/launcher_menu_screen.c) only decides what to do.
 // Everything done with the card is here: loading the VM selected, which
 // makes it the default, and reading the card again after USB mass storage
 // has given it to the host.

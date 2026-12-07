@@ -449,6 +449,14 @@ For how to emulate a component, read these, all under `.cache`:
 8086tiny (`.cache/8086tiny`), 86Box (`.cache/86Box`) and MartyPC
 (`.cache/martypc`).
 
+## Pull request screenshots
+
+Whenever a PR adds or changes UI on a board, capture live screenshots with
+`tools/debug.ts screenshot`, commit them to the `pr-assets` branch under
+`pr-<number>/<name>.png` (using a separate worktree so the PR branch stays
+clean), push `origin/pr-assets`, and embed them in the PR description via
+`https://raw.githubusercontent.com/jichu4n/yax86/<sha>/pr-<number>/<name>.png`.
+
 ## Pull request reviews
 
 Several coding agents review and answer PRs under the maintainer's GitHub

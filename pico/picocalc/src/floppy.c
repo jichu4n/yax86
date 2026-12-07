@@ -20,16 +20,14 @@ void FloppyOpen(
       DiskImageMountCard(), time_us_64, opened);
 }
 
+FloppyDrives* FloppyGetDrives(void) { return &g_floppies; }
+
 const DiskImage* FloppyGetImage(FloppyDrive drive) {
   return FloppyDrivesGetImage(&g_floppies, drive);
 }
 
 YFDCDriveType FloppyGetDriveType(FloppyDrive drive) {
   return FloppyDrivesGetDriveType(&g_floppies, drive);
-}
-
-FloppyDrive FloppyDriveHolding(const char* path) {
-  return FloppyDrivesDriveHolding(&g_floppies, path);
 }
 
 static uint8_t ReadByte(
@@ -46,14 +44,4 @@ void FloppyAttach(YFDCState* fdc) {
   fdc->config.read_image_byte = ReadByte;
   fdc->config.write_image_byte = WriteByte;
   FloppyDrivesAttachDisks(&g_floppies, fdc);
-}
-
-void FloppyEject(YFDCState* fdc, FloppyDrive drive) {
-  FloppyDrivesEject(&g_floppies, fdc, drive);
-}
-
-DiskImageStatus FloppyInsertImage(
-    YFDCState* fdc, FloppyDrive drive, const char* path) {
-  return FloppyDrivesInsertImage(
-      &g_floppies, fdc, drive, path, DiskImageMountCard());
 }

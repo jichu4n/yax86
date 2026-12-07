@@ -42,3 +42,7 @@ CONFIG_LOG_DEFAULT_LEVEL_WARN=y
 # A tick a millisecond, so the emulator's task sleeps to within one when it is
 # ahead of real time.
 CONFIG_FREERTOS_HZ=1000
+
+# Launcher mode and FatFs run on the main task before handing off to the
+# emulator task (whose stack is freed once app_main() returns).
+CONFIG_ESP_MAIN_TASK_STACK_SIZE=6144

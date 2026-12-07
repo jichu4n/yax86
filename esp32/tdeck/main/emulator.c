@@ -2,25 +2,22 @@
 
 #include <stdio.h>
 
-#include "battery.h"
 #include "console.h"
 #include "core/platform.h"
 #include "core/video.h"
+#include "debug_command.h"
 #include "display.h"
+#include "display_power.h"
 #include "emulator_menu_screen.h"
 #include "esp_attr.h"
-#include "esp_heap_caps.h"
-#include "esp_idf_version.h"
-#include "esp_psram.h"
-#include "esp_system.h"
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "keyboard.h"
 #include "keymap.h"
-#include "lcd.h"
+#include "launcher.h"
 #include "sdcard.h"
-#include "sdkconfig.h"
+#include "settings_screen.h"
 #include "shared/boot/boot_watcher.h"
 #include "shared/debug/debug_protocol.h"
 #include "shared/disk/floppy_fatfs.h"
@@ -29,8 +26,9 @@
 #include "shared/pacing/pacer.h"
 #include "shared/ui/browser_screen_fatfs.h"
 #include "shared/ui/screen.h"
-#include "shared/vm/vm_config_fatfs.h"
+#include "shared/vm/floppy_session_fatfs.h"
 #include "speaker.h"
+#include "status_bar.h"
 // Generated into the build directory - see main/CMakeLists.txt.
 #include "generated/dos_floppy_data.h"
 
@@ -66,29 +64,15 @@ enum {
   kScanDelete = 0x53,
   kScanBreakBit = 0x80,
 
-  // How often the battery is read, in real time: its voltage moves slowly,
-  // and each read is a few hundred microseconds on the emulator's core.
-  kBatteryReadUs = 10 * 1000 * 1000,
-
   // Status row columns reserved for the machine summary (1..19), before the
-  // layer keys start at column 21, and for menu hints or brief notifications
-  // (1..69), before the battery starts at column 70.
+  // layer keys start at column 21.
   kStatusMachineEndColumn = 20,
-  kStatusHintEndColumn = 70,
   // How long a status-row notification message stays visible after an action.
   kStatusMessageUs = 4 * 1000 * 1000,
 
   // esp32/bench's run peaks under 2KB; the report gives what is left.
   kTaskStackSize = 8 * 1024,
   kTaskCore = 1,
-};
-
-// Text attributes for the status row.
-enum {
-  kAttrDim = 0x08,
-  kAttrNormal = 0x07,
-  kAttrBright = 0x0F,
-  kAttrHeld = 0x1F,
 };
 
 EXT_RAM_BSS_ATTR static uint8_t g_guest_ram[kGuestRAMSize];
@@ -109,29 +93,10 @@ static uint64_t g_boot_instructions;
 static uint64_t g_boot_cycles;
 static uint64_t g_boot_busy_us;
 
-static DebugCommandReader g_command_reader;
-
 static Pacer g_pacer;
 static uint64_t g_command_us;
 
-// The panel's power, and the keys whose press woke it. A waking press is
-// swallowed, with its repeats and release, so waking never types into a
-// screen nobody could see; a release of a key held from before the panel went
-// off still reaches the guest.
 static Font4x9 g_font = kFont4x9Default;
-static uint16_t g_display_timeout_s = kSettingsDefaultDisplayTimeout;
-static bool g_is_display_on = true;
-static int64_t g_last_key_us;
-static uint64_t g_waking_keys;
-
-// The backlights' levels: the display's, 1 to kLcdMaxBacklight, and the
-// keyboard's, 0 to 255, off by default as on the PicoCalc. Both go dark with
-// the panel and come back with it.
-static uint8_t g_display_backlight = kLcdMaxBacklight;
-static uint8_t g_keyboard_backlight;
-
-static BatteryReading g_battery;
-static int64_t g_next_battery_us;
 
 // In-VM menu state and hotkey tracking.
 typedef struct BoxShown {
@@ -142,7 +107,8 @@ typedef struct BoxShown {
 
 static ScreenStack g_screen_stack;
 static EmulatorMenuExit g_menu_exit;
-static EmulatorMenuConfig g_menu_config;
+EXT_RAM_BSS_ATTR static Settings g_settings;
+EXT_RAM_BSS_ATTR static EmulatorMenuConfig g_menu_config;
 EXT_RAM_BSS_ATTR static FileBrowser g_file_browser;
 EXT_RAM_BSS_ATTR static StatusScreenLine g_status_lines[kStatusScreenNumLines];
 static StatusScreenConfig g_status_config;
@@ -310,13 +276,6 @@ static void SendScancodes(KeymapOutput out) {
   }
 }
 
-static void SetDisplayOn(bool is_on) {
-  g_is_display_on = is_on;
-  DisplaySetPower(is_on);
-  KeyboardSetBacklight(is_on ? g_keyboard_backlight : 0);
-  RUNTIME_INFO(is_on ? "display_on" : "display_off");
-}
-
 static bool RedrawGuest(void) {
   g_platform.video.dirty_state.status = Y_VIDEO_FULL_REDRAW;
   return DisplaySendFrame(&g_platform.video);
@@ -351,82 +310,38 @@ static bool IsCardMountedForMenu(void) {
   return SdcardGetInfo().is_fatfs_mounted;
 }
 
-static const char* const kFloppyLogNames[kNumFloppyDrives] = {
-    [kFloppyDriveA] = "fd1",
-    [kFloppyDriveB] = "fd2",
-};
+static DiskImageStatus CardStatusForMenu(Y_UNUSED void* context) {
+  SdcardWaitReadTest();
+  return CardStatus();
+}
 
-static void SaveFloppy(FloppyDrive drive) {
-  if (!g_has_vm) {
-    return;
-  }
-  const DiskImage* image = FloppyDrivesGetImage(&g_floppies, drive);
-  const char* path = image->status == kDiskImageOpen ? image->path : "";
-  char problem[kVMProblemLength + 1];
-  if (!VMConfigFatFsSaveDrive(g_vm, kVMDriveFD1 + drive, path, problem)) {
-    char message[kDisplayColumns + 1];
-    snprintf(
-        message, sizeof(message), "Could not save %s: %.45s",
-        kVMDriveLabels[drive], problem);
-    PostStatusMessage(message);
-    RUNTIME_WARN(
-        "drive_not_saved", Y_LOG_STRING("drive", kFloppyLogNames[drive]),
-        Y_LOG_STRING("problem", problem));
-    return;
-  }
-  FSCopyPath(path, g_vm->drives[kVMDriveFD1 + drive]);
+static void PostStatusMessageCb(Y_UNUSED void* context, const char* message) {
+  PostStatusMessage(message);
+}
+
+static FloppySession MakeFloppySession(void) {
+  return (FloppySession){
+      .drives = &g_floppies,
+      .fdc = &g_platform.fdc,
+      .vm = g_has_vm ? g_vm : NULL,
+      .context = NULL,
+      .card_status = CardStatusForMenu,
+      .post_message = PostStatusMessageCb,
+      .logger = &g_runtime_logger,
+      .disk_log_module = &kRuntimeLogModule,
+      .system_log_module = &kRuntimeLogModule,
+  };
 }
 
 static void EjectFloppy(Y_UNUSED void* context, FloppyDrive drive) {
-  SdcardWaitReadTest();
-  FloppyDrivesEject(&g_floppies, &g_platform.fdc, drive);
-  char message[kDisplayColumns + 1];
-  snprintf(
-      message, sizeof(message), "Ejected the disk from %s",
-      kVMDriveLabels[drive]);
-  PostStatusMessage(message);
-  RUNTIME_INFO("ejected", Y_LOG_STRING("drive", kFloppyLogNames[drive]));
-  SaveFloppy(drive);
+  FloppySession session = MakeFloppySession();
+  FloppySessionEject(&session, drive);
 }
 
 static void InsertFloppy(
     Y_UNUSED void* context, FloppyDrive drive, const char* path) {
-  SdcardWaitReadTest();
-  char name[kDiskImageNameLength + 1];
-  DiskImageName(path, name);
-  char message[kDisplayColumns + 1];
-  const FloppyDrive holding = FloppyDrivesDriveHolding(&g_floppies, path);
-  if (holding != kNumFloppyDrives) {
-    snprintf(
-        message, sizeof(message), "%s is already in %s", name,
-        kVMDriveLabels[holding]);
-    PostStatusMessage(message);
-    RUNTIME_WARN(
-        "insert_failed", Y_LOG_STRING("drive", kFloppyLogNames[drive]),
-        Y_LOG_STRING("path", path), Y_LOG_STRING("error", "in_other_drive"));
-    return;
-  }
-  const DiskImageStatus status = FloppyDrivesInsertImage(
-      &g_floppies, &g_platform.fdc, drive, path, CardStatus());
-  if (status == kDiskImageOpen) {
-    snprintf(
-        message, sizeof(message), "Inserted %s in %s", name,
-        kVMDriveLabels[drive]);
-    RUNTIME_INFO(
-        "inserted", Y_LOG_STRING("drive", kFloppyLogNames[drive]),
-        Y_LOG_STRING("path", path));
-  } else {
-    snprintf(
-        message, sizeof(message), "Could not insert %s: %s", name,
-        DiskImageDescribeStatus(status));
-    RUNTIME_WARN(
-        "insert_failed", Y_LOG_STRING("drive", kFloppyLogNames[drive]),
-        Y_LOG_STRING("path", path),
-        Y_LOG_STRING("error", DiskImageDescribeStatus(status)));
-  }
-  PostStatusMessage(message);
-  // The drive is empty after an insert that failed.
-  SaveFloppy(drive);
+  FloppySession session = MakeFloppySession();
+  FloppySessionInsert(&session, drive, path);
 }
 
 static void SendCtrlAltDel(void) {
@@ -443,15 +358,15 @@ static void SendCtrlAltDel(void) {
   }
 }
 
-static void FlushDisksAndRestart(void) {
+static void FlushDisksAndRestart(StartIntent intent) {
   for (uint8_t drive = 0; drive < kNumFloppyDrives; ++drive) {
     DiskImageClose(&g_floppies.images[drive]);
   }
   for (uint8_t drive = 0; drive < kNumHardDisks; ++drive) {
     DiskImageClose(&g_harddisks.images[drive]);
   }
-  RUNTIME_INFO("reset");
-  esp_restart();
+  RUNTIME_INFO(intent == kStartIntentRestart ? "reset" : "power_off");
+  LauncherRestart(intent, g_has_vm ? g_vm->entry.name : "");
 }
 
 // Track both Shift keys and return true when both are held and the second was
@@ -489,6 +404,7 @@ static void OpenMenu(void) {
   g_menu_config = (EmulatorMenuConfig){
       .num_floppy_drives =
           g_has_vm && !g_vm->is_present[kVMDriveFD2] ? 1 : kNumFloppyDrives,
+      .can_power_off = g_has_vm,
       .floppy =
           {
               .context = NULL,
@@ -498,6 +414,15 @@ static void OpenMenu(void) {
           },
       .speed = &g_speed_mode,
       .set_speed = SetSpeedMode,
+      .settings =
+          {
+              .settings = &g_settings,
+              .logger = &g_runtime_logger,
+              .can_save = IsCardMountedForMenu,
+              .is_list_sized = false,
+              .on_problem = PostStatusMessageCb,
+              .context = NULL,
+          },
       .status = &g_status_config,
       .exit = &g_menu_exit,
   };
@@ -513,8 +438,11 @@ static void OpenMenu(void) {
 }
 
 static void CloseMenu(void) {
+  SettingsScreenCancelPreview();
   if (g_menu_exit == kEmulatorMenuExitReset) {
-    FlushDisksAndRestart();
+    FlushDisksAndRestart(kStartIntentRestart);
+  } else if (g_menu_exit == kEmulatorMenuExitPowerOff) {
+    FlushDisksAndRestart(kStartIntentMenu);
   }
   if (g_is_left_shift_held) {
     g_swallowed_releases |= 1ull << kKeyLeftShift;
@@ -534,18 +462,10 @@ static void CloseMenu(void) {
 // A key event, from the keyboard or a host alike, through the display's
 // timeout, the menu hotkey, and on to either the menu or the keymap.
 static void TakeKey(KeyboardEvent event) {
-  const uint64_t bit = 1ull << event.key;
-  if (event.is_pressed) {
-    g_last_key_us = esp_timer_get_time();
-    if (!g_is_display_on) {
-      g_waking_keys |= bit;
-      SetDisplayOn(true);
-      return;
-    }
-  } else if (g_waking_keys & bit) {
-    g_waking_keys &= ~bit;
+  if (DisplayPowerConsumeWakeKey(event, &g_runtime_logger)) {
     return;
   }
+  const uint64_t bit = 1ull << event.key;
   if (event.key == kKeyDollar) {
     g_is_dollar_held = event.is_pressed;
   }
@@ -596,11 +516,7 @@ static void TakeKeys(void) {
   if (!ScreenStackIsOpen(&g_screen_stack)) {
     SendScancodes(KeymapTick(NowMs()));
   }
-  if (g_is_display_on && g_display_timeout_s > 0 &&
-      esp_timer_get_time() - g_last_key_us >
-          (int64_t)g_display_timeout_s * 1000000) {
-    SetDisplayOn(false);
-  }
+  DisplayPowerTick(true, &g_runtime_logger);
 }
 
 static void LogSpeedChange(const PacerSpeedChange* change) {
@@ -659,54 +575,6 @@ static void PollBoot(void) {
 // The status row
 // ============================================================================
 
-static uint8_t PutTextBounded(
-    DisplayTextRow* row, uint8_t column, uint8_t end_column, const char* text,
-    uint8_t attr) {
-  for (; *text != '\0' && column < end_column; ++text, ++column) {
-    row->chars[column] = (uint8_t)*text;
-    row->attrs[column] = attr;
-  }
-  return column;
-}
-
-static uint8_t PutText(
-    DisplayTextRow* row, uint8_t column, const char* text, uint8_t attr) {
-  return PutTextBounded(row, column, kDisplayColumns, text, attr);
-}
-
-// The battery as five cells, a fifth of a charge each and a cell for each
-// fifth begun, then the percentage, as the PicoCalc shows it: green, yellow
-// below half and red below a fifth. Code page 437's left half block, which
-// leaves a column between cells.
-static void PutBattery(DisplayTextRow* row, uint8_t column) {
-  enum {
-    kNumCells = 5,
-    kCell = 0xDD,
-    kAttrGreen = 0x0A,
-    kAttrYellow = 0x0E,
-    kAttrRed = 0x0C,
-  };
-  if (!g_battery.is_ok) {
-    return;
-  }
-  if (g_battery.is_external) {
-    PutText(row, (uint8_t)(column + kNumCells + 1), " USB", kAttrNormal);
-    return;
-  }
-  const uint8_t percent = g_battery.percent;
-  const uint8_t attr = percent < 20   ? kAttrRed
-                       : percent < 50 ? kAttrYellow
-                                      : kAttrGreen;
-  const uint8_t num_full = (uint8_t)((percent + 19) / 20);
-  for (uint8_t i = 0; i < kNumCells; ++i) {
-    row->chars[column + i] = kCell;
-    row->attrs[column + i] = i < num_full ? attr : kAttrDim;
-  }
-  char text[5];
-  snprintf(text, sizeof(text), "%3u%%", percent);
-  PutText(row, (uint8_t)(column + kNumCells + 1), text, kAttrNormal);
-}
-
 // The status row: the machine, columns 1 to 19; the layer keys and modifiers
 // held, which a T-Deck has no lights for, 21 to 51; the guest's locks while
 // on, or that it is booting, 53 to 69; and the battery, 70 to 79. None runs
@@ -716,75 +584,83 @@ static void SendStatus(void) {
   if (row == NULL) {
     return;
   }
-  for (uint8_t i = 0; i < kDisplayColumns; ++i) {
-    row->chars[i] = ' ';
-    row->attrs[i] = kAttrNormal;
-  }
+  StatusBarClear(row);
   if (esp_timer_get_time() < g_status_message_until_us) {
-    PutTextBounded(row, 1, kStatusHintEndColumn, g_status_message, kAttrBright);
-    PutBattery(row, 70);
+    StatusBarPutTextBounded(
+        row, 1, kStatusBarHintEndColumn, g_status_message,
+        kStatusBarAttrBright);
+    StatusBarPutBattery(row, kStatusBarBatteryColumn, StatusBarGetBattery());
     DisplayEndStatus();
     return;
   }
   if (ScreenStackIsOpen(&g_screen_stack)) {
-    PutTextBounded(
-        row, 1, kStatusHintEndColumn, ScreenStackHint(&g_screen_stack),
-        kAttrNormal);
-    PutBattery(row, 70);
+    StatusBarPutTextBounded(
+        row, 1, kStatusBarHintEndColumn, ScreenStackHint(&g_screen_stack),
+        kStatusBarAttrNormal);
+    StatusBarPutBattery(row, kStatusBarBatteryColumn, StatusBarGetBattery());
     DisplayEndStatus();
     return;
   }
   const char* label = g_has_vm ? g_vm->entry.name : "yax86";
-  uint8_t column =
-      PutTextBounded(row, 1, kStatusMachineEndColumn, label, kAttrBright);
+  uint8_t column = StatusBarPutTextBounded(
+      row, 1, kStatusMachineEndColumn, label, kStatusBarAttrBright);
   char summary[20];
   snprintf(
       summary, sizeof(summary), "%uK %s%s", (unsigned)(g_guest_ram_size / 1024),
       VMConfigVideoAdapterLabel(VideoAdapter()), g_has_vm ? "" : " FD1");
-  PutTextBounded(
+  StatusBarPutTextBounded(
       row, (uint8_t)(column + 1), kStatusMachineEndColumn, summary,
-      kAttrNormal);
+      kStatusBarAttrNormal);
 
   const KeymapHeld held = KeymapGetHeld();
   column = 21;
-  column =
-      (uint8_t)(PutText(
-                    row, column, " Sym ", held.is_sym ? kAttrHeld : kAttrDim) +
-                1);
-  column =
-      (uint8_t)(PutText(
-                    row, column, " Fn ", held.is_fn ? kAttrHeld : kAttrDim) +
-                1);
-  column = (uint8_t)(PutText(
-                         row, column, " Ctrl ",
-                         held.is_ctrl ? kAttrHeld : kAttrDim) +
+  column = (uint8_t)(StatusBarPutText(
+                         row, column, " Sym ",
+                         held.is_sym ? kStatusBarAttrHeld : kStatusBarAttrDim) +
+                     1);
+  column = (uint8_t)(StatusBarPutText(
+                         row, column, " Fn ",
+                         held.is_fn ? kStatusBarAttrHeld : kStatusBarAttrDim) +
                      1);
   column =
-      (uint8_t)(PutText(
-                    row, column, " Alt ", held.is_alt ? kAttrHeld : kAttrDim) +
+      (uint8_t)(StatusBarPutText(
+                    row, column, " Ctrl ",
+                    held.is_ctrl ? kStatusBarAttrHeld : kStatusBarAttrDim) +
                 1);
-  PutText(row, column, " Shift ", held.is_shift ? kAttrHeld : kAttrDim);
+  column = (uint8_t)(StatusBarPutText(
+                         row, column, " Alt ",
+                         held.is_alt ? kStatusBarAttrHeld : kStatusBarAttrDim) +
+                     1);
+  StatusBarPutText(
+      row, column, " Shift ",
+      held.is_shift ? kStatusBarAttrHeld : kStatusBarAttrDim);
 
   column = 53;
   if (g_boot_watcher.stage != kBootStagePrompt) {
-    PutText(row, column, "Booting", kAttrDim);
+    StatusBarPutText(row, column, "Booting", kStatusBarAttrDim);
   } else {
     const uint8_t flags =
         YPlatformReadMemoryByte(&g_platform, kBIOSKeyboardFlags);
     if (flags & kFlagCapsLock) {
-      column = (uint8_t)(PutText(row, column, "CAPS", kAttrBright) + 1);
+      column =
+          (uint8_t)(StatusBarPutText(row, column, "CAPS", kStatusBarAttrBright) +
+                    1);
     }
     if (flags & kFlagNumLock) {
-      column = (uint8_t)(PutText(row, column, "NUM", kAttrBright) + 1);
+      column =
+          (uint8_t)(StatusBarPutText(row, column, "NUM", kStatusBarAttrBright) +
+                    1);
     }
     if (flags & kFlagScrollLock) {
-      column = (uint8_t)(PutText(row, column, "SCRL", kAttrBright) + 1);
+      column =
+          (uint8_t)(StatusBarPutText(row, column, "SCRL", kStatusBarAttrBright) +
+                    1);
     }
     if (flags & kFlagInsert) {
-      PutText(row, column, "INS", kAttrBright);
+      StatusBarPutText(row, column, "INS", kStatusBarAttrBright);
     }
   }
-  PutBattery(row, 70);
+  StatusBarPutBattery(row, kStatusBarBatteryColumn, StatusBarGetBattery());
   DisplayEndStatus();
 }
 
@@ -957,14 +833,7 @@ static void ReplyDiskImage(
 }
 
 static Y_NOINLINE void ReportSystemAndPeripherals(const DebugCommand* command) {
-  DEBUG_COMMAND_REPLY_GROUP(
-      &g_runtime_logger, command, "system",
-      Y_LOG_STRING("runtime", "yax86 tdeck"),
-      Y_LOG_UINT("sys_clk_khz", CONFIG_ESP_DEFAULT_CPU_FREQ_MHZ * 1000),
-      Y_LOG_STRING("idf", esp_get_idf_version()),
-      Y_LOG_UINT("psram_bytes", esp_psram_get_size()),
-      Y_LOG_UINT("internal_free", heap_caps_get_free_size(MALLOC_CAP_INTERNAL)),
-      Y_LOG_UINT("stack_free", uxTaskGetStackHighWaterMark(NULL)));
+  DebugCommandReportSystem(&g_runtime_logger, command);
   DEBUG_COMMAND_REPLY_GROUP(
       &g_runtime_logger, command, "boot",
       Y_LOG_STRING("stage", BootWatcherStageName(g_boot_watcher.stage)),
@@ -975,8 +844,8 @@ static Y_NOINLINE void ReportSystemAndPeripherals(const DebugCommand* command) {
   DEBUG_COMMAND_REPLY_GROUP(
       &g_runtime_logger, command, "display",
       Y_LOG_STRING("video_adapter", VMConfigVideoAdapterName(VideoAdapter())),
-      Y_LOG_BOOL("on", g_is_display_on),
-      Y_LOG_UINT("timeout_s", g_display_timeout_s),
+      Y_LOG_BOOL("on", DisplayPowerIsOn()),
+      Y_LOG_UINT("timeout_s", DisplayPowerGetTimeout()),
       Y_LOG_STRING("font", Font4x9Name(g_font)),
       Y_LOG_UINT("blanks", display.num_blanks),
       Y_LOG_UINT("frames", display.num_frames_drawn),
@@ -984,51 +853,12 @@ static Y_NOINLINE void ReportSystemAndPeripherals(const DebugCommand* command) {
       Y_LOG_UINT("render_us", display.render_us),
       Y_LOG_UINT("send_us", display.send_us),
       Y_LOG_UINT("rows_sent", display.num_rows_sent));
-  DEBUG_COMMAND_REPLY_GROUP(
-      &g_runtime_logger, command, "backlight",
-      Y_LOG_UINT("display", g_display_backlight),
-      Y_LOG_UINT("display_max", kLcdMaxBacklight),
-      Y_LOG_UINT("keyboard", g_keyboard_backlight));
-  const KeyboardStats keyboard = KeyboardGetStats();
-  DEBUG_COMMAND_REPLY_GROUP(
-      &g_runtime_logger, command, "keyboard",
-      Y_LOG_BOOL("raw_mode", keyboard.is_raw_mode),
-      Y_LOG_UINT("scans", keyboard.num_scans),
-      Y_LOG_UINT("read_errors", keyboard.num_read_errors),
-      Y_LOG_UINT("ghost_holds", keyboard.num_ghost_holds),
-      Y_LOG_UINT("events", keyboard.num_events),
-      Y_LOG_UINT("dropped", keyboard.num_dropped),
-      Y_LOG_UINT("backlight_sent", keyboard.backlight));
-  const SpeakerStats speaker = SpeakerGetStats();
-  DEBUG_COMMAND_REPLY_GROUP(
-      &g_runtime_logger, command, "speaker", Y_LOG_BOOL("ok", speaker.is_ok),
-      Y_LOG_UINT("frequency_hz", speaker.frequency_hz),
-      Y_LOG_UINT("output_hz", speaker.output_hz),
-      Y_LOG_UINT("changes", speaker.num_changes));
-  DEBUG_COMMAND_REPLY_GROUP(
-      &g_runtime_logger, command, "battery", Y_LOG_BOOL("ok", g_battery.is_ok),
-      Y_LOG_UINT("millivolts", g_battery.millivolts),
-      Y_LOG_BOOL("external", g_battery.is_external),
-      Y_LOG_UINT("percent", g_battery.percent),
-      Y_LOG_UINT("min_mv", BatteryGetRange().min_millivolts),
-      Y_LOG_UINT("max_mv", BatteryGetRange().max_millivolts),
-      Y_LOG_UINT("readings", BatteryGetRange().num_readings));
+  DebugCommandReportPeripherals(
+      &g_runtime_logger, command, StatusBarGetBattery());
 }
 
 static Y_NOINLINE void ReportDrivesAndVM(const DebugCommand* command) {
-  const SdcardInfo sd = SdcardGetInfo();
-  DEBUG_COMMAND_REPLY_GROUP(
-      &g_runtime_logger, command, "sdcard",
-      Y_LOG_STRING("state", SdcardStateName(sd.state)),
-      Y_LOG_STRING("name", sd.name), Y_LOG_BOOL("sdhc", sd.is_sdhc),
-      Y_LOG_UINT("sectors", sd.num_sectors),
-      Y_LOG_UINT("clock_khz", sd.clock_khz),
-      Y_LOG_BOOL("boot_signature", sd.has_boot_signature),
-      Y_LOG_BOOL("fatfs", sd.is_fatfs_mounted),
-      Y_LOG_UINT("root_entries", sd.num_root_entries),
-      Y_LOG_UINT("test_bytes", kSdcardTestBytes),
-      Y_LOG_UINT("test_read_us", sd.test_read_us),
-      Y_LOG_UINT("test_frames_drawn", sd.test_frames_drawn));
+  DebugCommandReportSdcard(&g_runtime_logger, command, true);
   ReplyDiskImage(
       command, "fd1", FloppyDrivesGetImage(&g_floppies, kFloppyDriveA));
   ReplyDiskImage(
@@ -1078,87 +908,23 @@ static void RunReport(const DebugCommand* command) {
   DebugCommandReplyOk(&g_runtime_logger, command);
 }
 
-static DebugKeyResult HandleDebugKey(
-    void* context, const char* name, DebugKeyAction action) {
-  (void)context;
-  const KeymapTypingAction keymap_action =
-      action == kDebugKeyPress     ? kKeymapPress
-      : action == kDebugKeyRelease ? kKeymapRelease
-                                   : kKeymapTap;
-  switch (KeymapQueueTyping(name, keymap_action)) {
-    case kKeymapQueued:
-      return kDebugKeyQueued;
-    case kKeymapUnknownKey:
-      return kDebugKeyUnknown;
-    case kKeymapQueueFull:
-      return kDebugKeyQueueFull;
-  }
-  return kDebugKeyUnknown;
-}
-
-// Set the backlights: display=1 to kLcdMaxBacklight, keyboard=0 to 255,
-// either or both, until there is a setting for them.
-static void RunBacklight(const DebugCommand* command) {
-  const char* display = DebugCommandArgument(command, "display");
-  const char* keyboard = DebugCommandArgument(command, "keyboard");
-  uint64_t display_level = 0;
-  uint64_t keyboard_level = 0;
-  if ((display == NULL && keyboard == NULL) ||
-      (display != NULL &&
-       (!YLogfmtParseUInt(display, &display_level) || display_level < 1 ||
-        display_level > kLcdMaxBacklight)) ||
-      (keyboard != NULL && (!YLogfmtParseUInt(keyboard, &keyboard_level) ||
-                            keyboard_level > UINT8_MAX))) {
-    DebugCommandReplyError(&g_runtime_logger, command, "bad_level");
-    return;
-  }
-  if (display != NULL) {
-    g_display_backlight = (uint8_t)display_level;
-    DisplaySetBacklight(g_display_backlight);
-  }
-  if (keyboard != NULL) {
-    g_keyboard_backlight = (uint8_t)keyboard_level;
-    if (g_is_display_on) {
-      KeyboardSetBacklight(g_keyboard_backlight);
-    }
-  }
-  DebugCommandReplyOk(&g_runtime_logger, command);
-}
-
 static void RunCommand(const DebugCommand* command) {
-  if (DebugCommandIs(command, "ping")) {
-    DebugCommandReplyOk(&g_runtime_logger, command);
-  } else if (DebugCommandIs(command, "report")) {
+  if (DebugCommandIs(command, "report")) {
     RunReport(command);
   } else if (DebugCommandIs(command, "screen")) {
     DebugCommandRunScreen(&g_runtime_logger, command, &g_platform.video);
-  } else if (DebugCommandIs(command, "key")) {
-    DebugCommandRunKey(&g_runtime_logger, command, HandleDebugKey, NULL);
-  } else if (DebugCommandIs(command, "backlight")) {
-    RunBacklight(command);
-  } else if (DebugCommandIs(command, "screenshot")) {
-    if (!DisplaySendScreenshot(command->id)) {
-      DebugCommandReplyError(&g_runtime_logger, command, "busy");
-    }
   } else {
-    DebugCommandReplyError(&g_runtime_logger, command, "unknown_command");
+    DebugCommandRunCommon(&g_runtime_logger, command);
   }
 }
 
 static void TakeCommands(void) {
   const int64_t start_us = esp_timer_get_time();
   bool did_run = false;
-  for (;;) {
-    const int byte = ConsoleReadByte();
-    if (byte < 0) {
-      break;
-    }
-    DebugCommand command;
-    if (DebugCommandFeedByte(
-            &g_command_reader, (uint8_t)byte, &g_runtime_logger, &command)) {
-      RunCommand(&command);
-      did_run = true;
-    }
+  DebugCommand command;
+  while (DebugCommandPollTDeck(&g_runtime_logger, &command)) {
+    RunCommand(&command);
+    did_run = true;
   }
   if (did_run) {
     g_command_us += (uint64_t)(esp_timer_get_time() - start_us);
@@ -1179,7 +945,7 @@ static void EmulatorTask(void* argument) {
   const int64_t start_us = esp_timer_get_time();
   PacerInit(
       &g_pacer, &g_platform, (uint64_t)start_us, g_speed_mode == kVMSpeedMax);
-  g_last_key_us = start_us;
+  DisplayPowerResetTimer();
   uint64_t next_frame = kCyclesPerFrame;
   uint64_t next_status = 0;
   for (;;) {
@@ -1187,13 +953,10 @@ static void EmulatorTask(void* argument) {
     const uint64_t cmd_start_us = g_command_us;
     TakeCommands();
     TakeKeys();
-    if (esp_timer_get_time() >= g_next_battery_us) {
-      g_next_battery_us = esp_timer_get_time() + kBatteryReadUs;
-      g_battery = BatteryRead();
-    }
+    StatusBarPollBattery();
     if (ScreenStackIsOpen(&g_screen_stack)) {
       TickMenu();
-      if (ScreenStackIsOpen(&g_screen_stack) && g_is_display_on) {
+      if (ScreenStackIsOpen(&g_screen_stack) && DisplayPowerIsOn()) {
         DrawMenu();
         if (esp_timer_get_time() >= g_next_paused_status_us) {
           g_next_paused_status_us = esp_timer_get_time() + kPausedStatusUs;
@@ -1211,7 +974,7 @@ static void EmulatorTask(void* argument) {
       do {
         next_frame += kCyclesPerFrame;
       } while (next_frame <= g_pacer.guest_cycles);
-      if (g_is_display_on) {
+      if (DisplayPowerIsOn()) {
         DisplaySendFrame(&g_platform.video);
       }
     }
@@ -1219,7 +982,7 @@ static void EmulatorTask(void* argument) {
       do {
         next_status += kCyclesPerStatus;
       } while (next_status <= g_pacer.guest_cycles);
-      if (g_is_display_on) {
+      if (DisplayPowerIsOn()) {
         SendStatus();
       }
     }
@@ -1246,10 +1009,8 @@ void EmulatorStart(const Settings* settings, const VMList* vms, VMConfig* vm) {
   g_vm = vm;
   g_has_vm = vm != NULL;
   g_speed_mode = g_has_vm ? vm->speed : kVMSpeed1x;
+  g_settings = *settings;
   g_font = settings->font;
-  g_display_timeout_s = settings->display_timeout;
-  g_display_backlight = settings->display_backlight;
-  g_keyboard_backlight = settings->keyboard_backlight;
   BrowserScreenSetStorage(&g_file_browser, IsCardMountedForMenu);
   OpenDrives();
   static StaticTask_t task;
