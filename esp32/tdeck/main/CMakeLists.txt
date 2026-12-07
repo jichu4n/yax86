@@ -33,8 +33,10 @@ idf_component_register(
     SRCS
         "battery.c"
         "console.c"
+        "debug_command.c"
         "diskio.c"
         "display.c"
+        "display_power.c"
         "emulator.c"
         "emulator_menu_screen.c"
         "keyboard.c"
@@ -46,6 +48,7 @@ idf_component_register(
         "settings.c"
         "settings_screen.c"
         "speaker.c"
+        "status_bar.c"
         ${fatfs_srcs}
         "${YAX86_ROOT}/shared/boot/boot_watcher.c"
         "${YAX86_ROOT}/shared/config/config_file.c"

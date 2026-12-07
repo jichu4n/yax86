@@ -7,10 +7,16 @@
 #include "shared/vm/vm_config_fatfs.h"
 
 enum {
-  // Fits on both the 80-column PicoCalc status bar and the T-Deck's 69-column
-  // status message area before the battery indicator.
+  // Fits on an 80-column status row with a terminating NUL byte.
   kMessageBufferSize = 81,
 };
+
+#define SESSION_LOG(session, module, level, ...)                \
+  do {                                                          \
+    if ((session)->logger != NULL && (module) != NULL) {        \
+      Y_LOG((session)->logger, (module), (level), __VA_ARGS__); \
+    }                                                           \
+  } while (0)
 
 // Each floppy drive's name in the logs.
 static const char* const kDriveLogNames[kNumFloppyDrives] = {
@@ -53,21 +59,16 @@ static void SaveFloppy(
         message, sizeof(message), "Could not save %s: %.45s",
         kVMDriveLabels[drive], problem);
     PostMessage(session, message);
-    if (session->logger != NULL && session->system_log_module != NULL) {
-      Y_LOG(
-          session->logger, session->system_log_module, Y_LOG_LEVEL_WARN,
-          "drive_not_saved", Y_LOG_STRING("drive", kDriveLogNames[drive]),
-          Y_LOG_STRING("problem", problem));
-    }
+    SESSION_LOG(
+        session, session->system_log_module, Y_LOG_LEVEL_WARN,
+        "drive_not_saved", Y_LOG_STRING("drive", kDriveLogNames[drive]),
+        Y_LOG_STRING("problem", problem));
     return;
   }
   FSCopyPath(path, session->vm->drives[kVMDriveFD1 + drive]);
-  if (session->logger != NULL && session->system_log_module != NULL) {
-    Y_LOG(
-        session->logger, session->system_log_module, Y_LOG_LEVEL_INFO,
-        "drive_saved", Y_LOG_STRING("drive", kDriveLogNames[drive]),
-        Y_LOG_STRING("path", path));
-  }
+  SESSION_LOG(
+      session, session->system_log_module, Y_LOG_LEVEL_INFO, "drive_saved",
+      Y_LOG_STRING("drive", kDriveLogNames[drive]), Y_LOG_STRING("path", path));
 }
 
 void FloppySessionEject(FloppySession* session, FloppyDrive drive) {
@@ -78,11 +79,9 @@ void FloppySessionEject(FloppySession* session, FloppyDrive drive) {
       message, sizeof(message), "Ejected the disk from %s",
       kVMDriveLabels[drive]);
   PostMessage(session, message);
-  if (session->logger != NULL && session->disk_log_module != NULL) {
-    Y_LOG(
-        session->logger, session->disk_log_module, Y_LOG_LEVEL_INFO, "ejected",
-        Y_LOG_STRING("drive", kDriveLogNames[drive]));
-  }
+  SESSION_LOG(
+      session, session->disk_log_module, Y_LOG_LEVEL_INFO, "ejected",
+      Y_LOG_STRING("drive", kDriveLogNames[drive]));
   SaveFloppy(session, drive, card_status);
 }
 
@@ -98,12 +97,10 @@ void FloppySessionInsert(
         message, sizeof(message), "%s is already in %s", name,
         kVMDriveLabels[holding]);
     PostMessage(session, message);
-    if (session->logger != NULL && session->disk_log_module != NULL) {
-      Y_LOG(
-          session->logger, session->disk_log_module, Y_LOG_LEVEL_WARN,
-          "insert_failed", Y_LOG_STRING("drive", kDriveLogNames[drive]),
-          Y_LOG_STRING("path", path), Y_LOG_STRING("error", "in_other_drive"));
-    }
+    SESSION_LOG(
+        session, session->disk_log_module, Y_LOG_LEVEL_WARN, "insert_failed",
+        Y_LOG_STRING("drive", kDriveLogNames[drive]),
+        Y_LOG_STRING("path", path), Y_LOG_STRING("error", "in_other_drive"));
     return;
   }
   const DiskImageStatus status = FloppyDrivesInsertImage(
@@ -112,23 +109,19 @@ void FloppySessionInsert(
     snprintf(
         message, sizeof(message), "Inserted %s in %s", name,
         kVMDriveLabels[drive]);
-    if (session->logger != NULL && session->disk_log_module != NULL) {
-      Y_LOG(
-          session->logger, session->disk_log_module, Y_LOG_LEVEL_INFO,
-          "inserted", Y_LOG_STRING("drive", kDriveLogNames[drive]),
-          Y_LOG_STRING("path", path));
-    }
+    SESSION_LOG(
+        session, session->disk_log_module, Y_LOG_LEVEL_INFO, "inserted",
+        Y_LOG_STRING("drive", kDriveLogNames[drive]),
+        Y_LOG_STRING("path", path));
   } else {
     snprintf(
         message, sizeof(message), "Could not insert %s: %s", name,
         DiskImageDescribeStatus(status));
-    if (session->logger != NULL && session->disk_log_module != NULL) {
-      Y_LOG(
-          session->logger, session->disk_log_module, Y_LOG_LEVEL_WARN,
-          "insert_failed", Y_LOG_STRING("drive", kDriveLogNames[drive]),
-          Y_LOG_STRING("path", path),
-          Y_LOG_STRING("error", DiskImageDescribeStatus(status)));
-    }
+    SESSION_LOG(
+        session, session->disk_log_module, Y_LOG_LEVEL_WARN, "insert_failed",
+        Y_LOG_STRING("drive", kDriveLogNames[drive]),
+        Y_LOG_STRING("path", path),
+        Y_LOG_STRING("error", DiskImageDescribeStatus(status)));
   }
   PostMessage(session, message);
   // The drive is empty after an insert that failed.

@@ -32,8 +32,8 @@ bool LauncherRun(
     const SdcardInfo* sd, VMList* vms, Settings* settings,
     bool were_settings_read, const char* settings_problem, VMConfig* vm);
 
-// Restart the board, leaving a start note in RTC NOINIT RAM for the next boot.
-// name may be empty when restarting the built-in floppy.
-void LauncherLeaveStartNote(StartIntent intent, const char* name);
+// Restart the board via esp_restart(), leaving a start note in RTC NOINIT RAM
+// for the next boot. name may be empty when restarting the built-in floppy.
+void LauncherRestart(StartIntent intent, const char* name);
 
 #endif  // YAX86_TDECK_LAUNCHER_H

@@ -11,6 +11,7 @@
 #include "board.h"
 #include "console.h"
 #include "display.h"
+#include "display_power.h"
 #include "driver/gpio.h"
 #include "emulator.h"
 #include "esp_attr.h"
@@ -53,6 +54,7 @@ void app_main(void) {
   Settings settings;
   char settings_problem[kConfigFileProblemLength + 1];
   const bool were_settings_read = SettingsRead(&settings, settings_problem);
+  DisplayPowerApplySettings(&settings);
   DisplaySetFont(settings.font);
   if (settings.has_display_backlight) {
     DisplaySetBacklight(settings.display_backlight);

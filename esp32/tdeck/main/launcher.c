@@ -7,21 +7,17 @@
 #include <string.h>
 #include <strings.h>
 
-#include "battery.h"
 #include "console.h"
+#include "debug_command.h"
 #include "display.h"
+#include "display_power.h"
 #include "esp_attr.h"
-#include "esp_heap_caps.h"
-#include "esp_idf_version.h"
-#include "esp_psram.h"
 #include "esp_system.h"
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "keyboard.h"
 #include "keymap.h"
-#include "lcd.h"
-#include "sdkconfig.h"
 #include "settings_screen.h"
 #include "shared/debug/debug_protocol.h"
 #include "shared/fonts/font_4x9.h"
@@ -29,7 +25,7 @@
 #include "shared/ui/launcher_menu_screen.h"
 #include "shared/ui/screen.h"
 #include "shared/vm/vm_config_fatfs.h"
-#include "speaker.h"
+#include "status_bar.h"
 
 enum {
   // Written to g_start_note.marker across esp_restart().
@@ -38,17 +34,10 @@ enum {
   // Poll and refresh cadences while the launcher menu is open.
   kPollMs = 10,
   kStatusUpdateUs = 100 * 1000,
-  kBatteryReadUs = 10 * 1000 * 1000,
   kProblemShownMs = 4000,
   kProblemPollMs = 100,
 
-  kStatusHintEndColumn = 70,
   kMillisecondsPerSecond = 1000,
-
-  // Text attributes for the status row.
-  kAttrDim = 0x08,
-  kAttrNormal = 0x07,
-  kAttrBright = 0x0F,
 };
 
 typedef struct StartNote {
@@ -67,15 +56,8 @@ static VMList* g_vms;
 static Settings* g_settings;
 static ScreenStack g_screen_stack;
 static LauncherMenuExit g_exit;
-static DebugCommandReader g_command_reader;
 
-static bool g_is_display_on = true;
-static int64_t g_last_key_us;
-static uint64_t g_waking_keys;
 static bool g_is_dollar_held;
-static BatteryReading g_battery;
-static int64_t g_next_battery_us;
-
 static uint8_t g_shown_columns;
 static uint8_t g_shown_rows;
 static bool g_has_shown_box;
@@ -83,7 +65,7 @@ static char g_problem[kDisplayColumns + 1];
 
 static uint64_t NowUs(void) { return (uint64_t)esp_timer_get_time(); }
 
-void LauncherLeaveStartNote(StartIntent intent, const char* name) {
+void LauncherRestart(StartIntent intent, const char* name) {
   g_start_note.intent = intent;
   snprintf(
       g_start_note.name, sizeof(g_start_note.name), "%s",
@@ -113,73 +95,21 @@ static void SetProblemCb(Y_UNUSED void* context, const char* message) {
 
 static void ClearProblem(void) { g_problem[0] = '\0'; }
 
-static void SetDisplayOn(bool is_on) {
-  g_is_display_on = is_on;
-  DisplaySetPower(is_on);
-  KeyboardSetBacklight(is_on ? g_settings->keyboard_backlight : 0);
-  STARTUP_INFO(is_on ? "display_on" : "display_off");
-}
-
-static uint8_t PutTextBounded(
-    DisplayTextRow* row, uint8_t column, uint8_t end_column, const char* text,
-    uint8_t attr) {
-  for (; *text != '\0' && column < end_column; ++text, ++column) {
-    row->chars[column] = (uint8_t)*text;
-    row->attrs[column] = attr;
-  }
-  return column;
-}
-
-static void PutBattery(DisplayTextRow* row, uint8_t column) {
-  enum {
-    kNumCells = 5,
-    kCell = 0xDD,
-    kAttrGreen = 0x0A,
-    kAttrYellow = 0x0E,
-    kAttrRed = 0x0C,
-  };
-  if (!g_battery.is_ok) {
-    return;
-  }
-  if (g_battery.is_external) {
-    PutTextBounded(
-        row, (uint8_t)(column + kNumCells + 1), kDisplayColumns, " USB",
-        kAttrNormal);
-    return;
-  }
-  const uint8_t percent = g_battery.percent;
-  const uint8_t attr = percent < 20   ? kAttrRed
-                       : percent < 50 ? kAttrYellow
-                                      : kAttrGreen;
-  const uint8_t num_full = (uint8_t)((percent + 19) / 20);
-  for (uint8_t i = 0; i < kNumCells; ++i) {
-    row->chars[column + i] = kCell;
-    row->attrs[column + i] = i < num_full ? attr : kAttrDim;
-  }
-  char text[5];
-  snprintf(text, sizeof(text), "%3u%%", percent);
-  PutTextBounded(
-      row, (uint8_t)(column + kNumCells + 1), kDisplayColumns, text,
-      kAttrNormal);
-}
-
 static void SendStatus(void) {
   DisplayTextRow* row = DisplayBeginStatus();
   if (row == NULL) {
     return;
   }
-  for (uint8_t i = 0; i < kDisplayColumns; ++i) {
-    row->chars[i] = ' ';
-    row->attrs[i] = kAttrNormal;
-  }
+  StatusBarClear(row);
   if (g_problem[0] != '\0') {
-    PutTextBounded(row, 1, kStatusHintEndColumn, g_problem, kAttrBright);
+    StatusBarPutTextBounded(
+        row, 1, kStatusBarHintEndColumn, g_problem, kStatusBarAttrBright);
   } else {
-    PutTextBounded(
-        row, 1, kStatusHintEndColumn, ScreenStackHint(&g_screen_stack),
-        kAttrNormal);
+    StatusBarPutTextBounded(
+        row, 1, kStatusBarHintEndColumn, ScreenStackHint(&g_screen_stack),
+        kStatusBarAttrNormal);
   }
-  PutBattery(row, 70);
+  StatusBarPutBattery(row, kStatusBarBatteryColumn, StatusBarGetBattery());
   DisplayEndStatus();
 }
 
@@ -284,64 +214,18 @@ static void DrawScreen(void) {
   g_has_shown_box = true;
 }
 
-// ============================================================================
-// Debug commands in launcher mode
-// ============================================================================
-
 static Y_NOINLINE void RunReport(const DebugCommand* command) {
-  DEBUG_COMMAND_REPLY_GROUP(
-      &g_startup_logger, command, "system",
-      Y_LOG_STRING("runtime", "yax86 tdeck"),
-      Y_LOG_UINT("sys_clk_khz", CONFIG_ESP_DEFAULT_CPU_FREQ_MHZ * 1000),
-      Y_LOG_STRING("idf", esp_get_idf_version()),
-      Y_LOG_UINT("psram_bytes", esp_psram_get_size()),
-      Y_LOG_UINT("internal_free", heap_caps_get_free_size(MALLOC_CAP_INTERNAL)),
-      Y_LOG_UINT("stack_free", uxTaskGetStackHighWaterMark(NULL)));
+  DebugCommandReportSystem(&g_startup_logger, command);
   const DisplayStats display = DisplayGetStats();
   DEBUG_COMMAND_REPLY_GROUP(
-      &g_startup_logger, command, "display", Y_LOG_BOOL("on", g_is_display_on),
-      Y_LOG_UINT("timeout_s", g_settings->display_timeout),
+      &g_startup_logger, command, "display",
+      Y_LOG_BOOL("on", DisplayPowerIsOn()),
+      Y_LOG_UINT("timeout_s", DisplayPowerGetTimeout()),
       Y_LOG_STRING("font", Font4x9Name(g_settings->font)),
       Y_LOG_UINT("blanks", display.num_blanks));
-  DEBUG_COMMAND_REPLY_GROUP(
-      &g_startup_logger, command, "backlight",
-      Y_LOG_UINT("display", g_settings->display_backlight),
-      Y_LOG_UINT("display_max", kLcdMaxBacklight),
-      Y_LOG_UINT("keyboard", g_settings->keyboard_backlight));
-  const KeyboardStats keyboard = KeyboardGetStats();
-  DEBUG_COMMAND_REPLY_GROUP(
-      &g_startup_logger, command, "keyboard",
-      Y_LOG_BOOL("raw_mode", keyboard.is_raw_mode),
-      Y_LOG_UINT("scans", keyboard.num_scans),
-      Y_LOG_UINT("read_errors", keyboard.num_read_errors),
-      Y_LOG_UINT("ghost_holds", keyboard.num_ghost_holds),
-      Y_LOG_UINT("events", keyboard.num_events),
-      Y_LOG_UINT("dropped", keyboard.num_dropped),
-      Y_LOG_UINT("backlight_sent", keyboard.backlight));
-  const SpeakerStats speaker = SpeakerGetStats();
-  DEBUG_COMMAND_REPLY_GROUP(
-      &g_startup_logger, command, "speaker", Y_LOG_BOOL("ok", speaker.is_ok),
-      Y_LOG_UINT("frequency_hz", speaker.frequency_hz),
-      Y_LOG_UINT("output_hz", speaker.output_hz),
-      Y_LOG_UINT("changes", speaker.num_changes));
-  DEBUG_COMMAND_REPLY_GROUP(
-      &g_startup_logger, command, "battery", Y_LOG_BOOL("ok", g_battery.is_ok),
-      Y_LOG_UINT("millivolts", g_battery.millivolts),
-      Y_LOG_BOOL("external", g_battery.is_external),
-      Y_LOG_UINT("percent", g_battery.percent),
-      Y_LOG_UINT("min_mv", BatteryGetRange().min_millivolts),
-      Y_LOG_UINT("max_mv", BatteryGetRange().max_millivolts),
-      Y_LOG_UINT("readings", BatteryGetRange().num_readings));
-  const SdcardInfo sd = SdcardGetInfo();
-  DEBUG_COMMAND_REPLY_GROUP(
-      &g_startup_logger, command, "sdcard",
-      Y_LOG_STRING("state", SdcardStateName(sd.state)),
-      Y_LOG_STRING("name", sd.name), Y_LOG_BOOL("sdhc", sd.is_sdhc),
-      Y_LOG_UINT("sectors", sd.num_sectors),
-      Y_LOG_UINT("clock_khz", sd.clock_khz),
-      Y_LOG_BOOL("boot_signature", sd.has_boot_signature),
-      Y_LOG_BOOL("fatfs", sd.is_fatfs_mounted),
-      Y_LOG_UINT("root_entries", sd.num_root_entries));
+  DebugCommandReportPeripherals(
+      &g_startup_logger, command, StatusBarGetBattery());
+  DebugCommandReportSdcard(&g_startup_logger, command, false);
   DEBUG_COMMAND_REPLY_GROUP(
       &g_startup_logger, command, "vm", Y_LOG_STRING("name", ""),
       Y_LOG_UINT("vms", g_vms->num_vms));
@@ -354,96 +238,25 @@ static Y_NOINLINE void RunReport(const DebugCommand* command) {
   DebugCommandReplyOk(&g_startup_logger, command);
 }
 
-static DebugKeyResult HandleDebugKey(
-    void* context, const char* name, DebugKeyAction action) {
-  (void)context;
-  const KeymapTypingAction keymap_action =
-      action == kDebugKeyPress     ? kKeymapPress
-      : action == kDebugKeyRelease ? kKeymapRelease
-                                   : kKeymapTap;
-  switch (KeymapQueueTyping(name, keymap_action)) {
-    case kKeymapQueued:
-      return kDebugKeyQueued;
-    case kKeymapUnknownKey:
-      return kDebugKeyUnknown;
-    case kKeymapQueueFull:
-      return kDebugKeyQueueFull;
-  }
-  return kDebugKeyUnknown;
-}
-
-static void RunBacklight(const DebugCommand* command) {
-  const char* display = DebugCommandArgument(command, "display");
-  const char* keyboard = DebugCommandArgument(command, "keyboard");
-  uint64_t display_level = 0;
-  uint64_t keyboard_level = 0;
-  if ((display == NULL && keyboard == NULL) ||
-      (display != NULL &&
-       (!YLogfmtParseUInt(display, &display_level) || display_level < 1 ||
-        display_level > kLcdMaxBacklight)) ||
-      (keyboard != NULL && (!YLogfmtParseUInt(keyboard, &keyboard_level) ||
-                            keyboard_level > UINT8_MAX))) {
-    DebugCommandReplyError(&g_startup_logger, command, "bad_level");
-    return;
-  }
-  if (display != NULL) {
-    g_settings->display_backlight = (uint8_t)display_level;
-    DisplaySetBacklight(g_settings->display_backlight);
-  }
-  if (keyboard != NULL) {
-    g_settings->keyboard_backlight = (uint8_t)keyboard_level;
-    if (g_is_display_on) {
-      KeyboardSetBacklight(g_settings->keyboard_backlight);
-    }
-  }
-  DebugCommandReplyOk(&g_startup_logger, command);
-}
-
 static void RunCommand(const DebugCommand* command) {
-  if (DebugCommandIs(command, "ping")) {
-    DebugCommandReplyOk(&g_startup_logger, command);
-  } else if (DebugCommandIs(command, "report")) {
+  if (DebugCommandIs(command, "report")) {
     RunReport(command);
   } else if (DebugCommandIs(command, "screen")) {
     DebugCommandReplyError(&g_startup_logger, command, "no_guest");
-  } else if (DebugCommandIs(command, "key")) {
-    DebugCommandRunKey(&g_startup_logger, command, HandleDebugKey, NULL);
-  } else if (DebugCommandIs(command, "backlight")) {
-    RunBacklight(command);
-  } else if (DebugCommandIs(command, "screenshot")) {
-    if (!DisplaySendScreenshot(command->id)) {
-      DebugCommandReplyError(&g_startup_logger, command, "busy");
-    }
   } else {
-    DebugCommandReplyError(&g_startup_logger, command, "unknown_command");
+    DebugCommandRunCommon(&g_startup_logger, command);
   }
 }
 
 static void TakeCommands(void) {
-  for (;;) {
-    const int byte = ConsoleReadByte();
-    if (byte < 0) {
-      break;
-    }
-    DebugCommand command;
-    if (DebugCommandFeedByte(
-            &g_command_reader, (uint8_t)byte, &g_startup_logger, &command)) {
-      RunCommand(&command);
-    }
+  DebugCommand command;
+  while (DebugCommandPollTDeck(&g_startup_logger, &command)) {
+    RunCommand(&command);
   }
 }
 
 static bool TakeKey(KeyboardEvent event) {
-  const uint64_t bit = 1ull << event.key;
-  if (event.is_pressed) {
-    g_last_key_us = esp_timer_get_time();
-    if (!g_is_display_on) {
-      g_waking_keys |= bit;
-      SetDisplayOn(true);
-      return true;
-    }
-  } else if (g_waking_keys & bit) {
-    g_waking_keys &= ~bit;
+  if (DisplayPowerConsumeWakeKey(event, &g_startup_logger)) {
     return true;
   }
   if (event.key == kKeyDollar) {
@@ -522,20 +335,14 @@ bool LauncherRun(
                     ? (uint32_t)settings->boot_delay * kMillisecondsPerSecond
                     : 0);
 
-  g_is_display_on = true;
-  g_last_key_us = esp_timer_get_time();
-  g_waking_keys = 0;
+  DisplayPowerResetTimer();
   g_is_dollar_held = false;
-  g_next_battery_us = 0;
   int64_t next_status_us = 0;
 
   for (;;) {
     TakeCommands();
-    if (esp_timer_get_time() >= g_next_battery_us) {
-      g_next_battery_us = esp_timer_get_time() + kBatteryReadUs;
-      g_battery = BatteryRead();
-    }
-    const bool was_display_on = g_is_display_on;
+    StatusBarPollBattery();
+    const bool was_display_on = DisplayPowerIsOn();
     bool did_take_key = false;
     KeyboardEvent event;
     while (KeyboardNextEvent(&event)) {
@@ -552,31 +359,27 @@ bool LauncherRun(
     if (!ScreenStackIsOpen(&g_screen_stack)) {
       if (g_exit.reason == kLauncherMenuExitStartVM &&
           LoadSelectedVM(g_exit.vm, vm)) {
-        if (!g_is_display_on) {
-          SetDisplayOn(true);
+        if (!DisplayPowerIsOn()) {
+          DisplayPowerSetOn(true, &g_startup_logger);
         }
+        DisplayPowerResetTimer();
         ClearProblem();
         DisplayClear();
         return true;
       }
       OpenMenu(g_exit.vm, 0);
     }
-    if (g_is_display_on && (!was_display_on || did_take_key ||
-                            esp_timer_get_time() >= next_status_us)) {
+    if (DisplayPowerIsOn() && (!was_display_on || did_take_key ||
+                               esp_timer_get_time() >= next_status_us)) {
       next_status_us = esp_timer_get_time() + kStatusUpdateUs;
       SendStatus();
     }
-    if (g_is_display_on) {
+    if (DisplayPowerIsOn()) {
       DrawScreen();
     }
-    if (ScreenStackIsOpen(&g_screen_stack) && LauncherMenuScreenIsCounting()) {
-      g_last_key_us = esp_timer_get_time();
-    } else if (
-        g_is_display_on && settings->display_timeout > 0 &&
-        esp_timer_get_time() - g_last_key_us >
-            (int64_t)settings->display_timeout * 1000000) {
-      SetDisplayOn(false);
-    }
+    const bool is_counting_now =
+        ScreenStackIsOpen(&g_screen_stack) && LauncherMenuScreenIsCounting();
+    DisplayPowerTick(!is_counting_now, &g_startup_logger);
     vTaskDelay(pdMS_TO_TICKS(kPollMs));
   }
 }

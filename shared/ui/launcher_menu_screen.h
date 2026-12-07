@@ -6,6 +6,12 @@
 // Up and Down move the selection, Enter or Space starts the selected VM or
 // opens the selected action's screen, and Esc / Backspace do nothing as there
 // is no screen underneath. Any key stops the countdown.
+//
+// The launcher menu only decides what to do. It closes when a VM is to start,
+// by a key or the countdown, or when an action screen's should_close_on_resume
+// callback asks to close it (for example, after USB mass storage has given the
+// card to the host); why is written to a LauncherMenuExit. Starting the VM,
+// and acting on a closed action, are the board launcher's responsibility.
 #ifndef YAX86_SHARED_UI_LAUNCHER_MENU_SCREEN_H
 #define YAX86_SHARED_UI_LAUNCHER_MENU_SCREEN_H
 
@@ -31,8 +37,8 @@ typedef enum LauncherMenuExitReason {
   // Start the selected VM: Enter or Space was pressed on it, or the countdown
   // ran out.
   kLauncherMenuExitStartVM = 0,
-  // An action screen's on_action_resume callback closed the menu (for example,
-  // to re-read the card after USB mass storage).
+  // An action screen's should_close_on_resume callback closed the menu (for
+  // example, to re-read the card after USB mass storage).
   kLauncherMenuExitAction,
 } LauncherMenuExitReason;
 

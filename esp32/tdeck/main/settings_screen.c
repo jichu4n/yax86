@@ -7,6 +7,7 @@
 
 #include "console.h"
 #include "display.h"
+#include "display_power.h"
 #include "emulator_menu_screen.h"
 #include "keyboard.h"
 #include "shared/fonts/font_4x9.h"
@@ -158,7 +159,7 @@ static ScreenResult DisplayBrightnessOnKey(UIKeyEvent event) {
     case kListBoxActionSelect: {
       const uint8_t level =
           kDisplayBrightnessPresets[g_sub_list_box.selected].value;
-      DisplaySetBacklight(level);
+      DisplayPowerSetDisplayBacklight(level);
       if (level != g_config.settings->display_backlight) {
         char problem[kConfigFileProblemLength + 1];
         if (SettingsSaveDisplayBacklight(g_config.settings, level, problem)) {
@@ -216,7 +217,7 @@ static ScreenResult KeyboardBacklightOnKey(UIKeyEvent event) {
     case kListBoxActionSelect: {
       const uint8_t level =
           kKeyboardBacklightPresets[g_sub_list_box.selected].value;
-      KeyboardSetBacklight(level);
+      DisplayPowerSetKeyboardBacklight(level);
       if (level != g_config.settings->keyboard_backlight) {
         char problem[kConfigFileProblemLength + 1];
         if (SettingsSaveKeyboardBacklight(g_config.settings, level, problem)) {
@@ -321,6 +322,7 @@ static ScreenResult OnResume(void) {
   if (g_is_choosing_timeout) {
     g_is_choosing_timeout = false;
     if (g_timeout_choice != g_config.settings->display_timeout) {
+      DisplayPowerSetTimeout(g_timeout_choice);
       char problem[kConfigFileProblemLength + 1];
       if (SettingsSaveDisplayTimeout(
               g_config.settings, g_timeout_choice, problem)) {

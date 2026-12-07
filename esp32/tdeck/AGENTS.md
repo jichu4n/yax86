@@ -195,17 +195,20 @@ export IDF_PATH=~/esp/esp-idf-v6.1.1
   defaults.
 - **Startup launcher & Settings** (`main/launcher.c`, `main/settings_screen.c`,
   `shared/ui/launcher_menu_screen.c`): runs on the startup task before
-  `EmulatorStart()` hands FatFs ownership to `EmulatorTask`. When the card has
-  VMs under `yax86/vm`, `LauncherRun()` checks any `RTC_NOINIT_ATTR` start note
-  left across `esp_restart()` by in-VM `Reset` (restarts the VM immediately) or
+  `EmulatorStart()` hands FatFs ownership to `EmulatorTask`, sharing
+  `main/status_bar.c`, `main/display_power.c`, and `main/debug_command.c` with
+  `main/emulator.c`. When the card has VMs under `yax86/vm`, `LauncherRun()`
+  checks any `RTC_NOINIT_ATTR` start note left across `esp_restart()` by
+  `LauncherRestart()` on in-VM `Reset` (restarts the VM immediately) or
   `Power off` (opens the launcher with that VM selected and no countdown). At
-  power on, `boot_delay=0` boots the default VM immediately; otherwise the
-  shared launcher menu counts down `boot_delay` seconds (or waits if `never`)
-  and lets the user pick a VM or open `Settings` (4x9 `Font`, shared
-  `Display timeout`, shared `Boot delay`, `Display brightness`, and
-  `Keyboard backlight`, persisting changes to `yax86/yax86.cfg`). Without a
-  mounted card or with no VMs yet, it returns immediately to boot the built-in
-  360KB floppy.
+  power on with VMs on the card, the default `boot_delay` is **5 seconds**, so
+  the launcher counts down before starting the default VM (set `boot_delay=0`
+  in `yax86/yax86.cfg` to boot immediately, e.g. when measuring with a VM card,
+  or `boot_delay=never` to wait for a key). The launcher lets the user pick a
+  VM or open `Settings` (4x9 `Font`, shared `Display timeout`, shared
+  `Boot delay`, `Display brightness`, and `Keyboard backlight`, persisting
+  changes to `yax86/yax86.cfg`). Without a mounted card or with no VMs yet, it
+  returns immediately to boot the built-in 360KB floppy.
 - **In-VM menu** (`main/emulator_menu_screen.c`, `shared/ui/`): opened and
   closed with **Left Shift + Right Shift** (matching the PicoCalc), pausing the
   emulator while open and drawing centered 4x9 text boxes over the guest screen
