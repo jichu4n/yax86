@@ -419,6 +419,7 @@ static void OpenMenu(void) {
               .settings = &g_settings,
               .logger = &g_runtime_logger,
               .can_save = IsCardMountedForMenu,
+              .is_list_sized = false,
               .on_problem = PostStatusMessageCb,
               .context = NULL,
           },
@@ -641,9 +642,9 @@ static void SendStatus(void) {
     const uint8_t flags =
         YPlatformReadMemoryByte(&g_platform, kBIOSKeyboardFlags);
     if (flags & kFlagCapsLock) {
-      column = (uint8_t)(StatusBarPutText(
-                             row, column, "CAPS", kStatusBarAttrBright) +
-                         1);
+      column =
+          (uint8_t)(StatusBarPutText(row, column, "CAPS", kStatusBarAttrBright) +
+                    1);
     }
     if (flags & kFlagNumLock) {
       column =
@@ -651,9 +652,9 @@ static void SendStatus(void) {
                     1);
     }
     if (flags & kFlagScrollLock) {
-      column = (uint8_t)(StatusBarPutText(
-                             row, column, "SCRL", kStatusBarAttrBright) +
-                         1);
+      column =
+          (uint8_t)(StatusBarPutText(row, column, "SCRL", kStatusBarAttrBright) +
+                    1);
     }
     if (flags & kFlagInsert) {
       StatusBarPutText(row, column, "INS", kStatusBarAttrBright);

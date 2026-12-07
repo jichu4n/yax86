@@ -21,6 +21,10 @@ typedef struct SettingsScreenConfig {
   // NULL means the card is ready to save. When this returns false, backlight
   // changes still apply live for the current session without writing to disk.
   bool (*can_save)(void);
+  // Whether backlight choosers draw at the full list height (true in the
+  // launcher, where no guest screen sits behind the box) or size tightly to
+  // their presets (false in the in-VM menu).
+  bool is_list_sized;
   // Optional callback to show a problem message on the status row.
   void (*on_problem)(void* context, const char* message);
   void* context;

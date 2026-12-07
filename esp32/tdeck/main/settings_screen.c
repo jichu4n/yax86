@@ -251,7 +251,7 @@ static void DisplayBrightnessOnDraw(Box* box) {
   }
   ListBoxDrawItems(
       box, "Display brightness", NULL, 0, items, kNumDisplayBrightnessPresets,
-      g_sub_list_box.selected, true);
+      g_sub_list_box.selected, g_config.is_list_sized);
 }
 
 static const char* DisplayBrightnessPageName(void) {
@@ -335,7 +335,7 @@ static void KeyboardBacklightOnDraw(Box* box) {
   }
   ListBoxDrawItems(
       box, "Keyboard backlight", NULL, 0, items, kNumKeyboardBacklightPresets,
-      g_sub_list_box.selected, true);
+      g_sub_list_box.selected, g_config.is_list_sized);
 }
 
 static const char* KeyboardBacklightPageName(void) {

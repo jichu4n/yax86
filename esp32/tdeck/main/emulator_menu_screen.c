@@ -13,9 +13,9 @@ typedef enum MainMenuItem {
   kMainFloppyA = 0,
   kMainFloppyB,
   kMainSpeed,
+  kMainStatus,
   kMainDisplayBrightness,
   kMainKeyboardBacklight,
-  kMainStatus,
   kMainCtrlAltDel,
   kMainReset,
   kMainPowerOff,
@@ -59,9 +59,9 @@ static uint8_t MainItems(MainMenuItem items[kNumMainItems]) {
     items[num_items++] = kMainFloppyB;
   }
   items[num_items++] = kMainSpeed;
+  items[num_items++] = kMainStatus;
   items[num_items++] = kMainDisplayBrightness;
   items[num_items++] = kMainKeyboardBacklight;
-  items[num_items++] = kMainStatus;
   items[num_items++] = kMainCtrlAltDel;
   items[num_items++] = kMainReset;
   if (g_config->can_power_off) {

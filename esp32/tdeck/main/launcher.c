@@ -170,6 +170,7 @@ static ScreenResult OpenSettings(Y_UNUSED void* context) {
       .settings = g_settings,
       .logger = &g_startup_logger,
       .can_save = NULL,
+      .is_list_sized = true,
       .on_problem = SetProblemCb,
       .context = NULL,
   };
