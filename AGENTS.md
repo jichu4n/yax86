@@ -50,7 +50,7 @@ touches too.
 | `esp32/tdeck/` | The runtime for the LilyGO T-Deck Plus. Standalone ESP-IDF project. |
 | `esp32/common/` | What the ESP32-S3 targets share: the hot-path header, and finding and flashing a board. |
 | `tools/` | Repository-level build, test, check, set-up scripts, and `debug.ts`. |
-| `resources/` | Floppy and disk images, and third-party code kept as released. |
+| `resources/` | Floppy and disk images, and third-party code kept as released when no official GitHub URL is available (such as FatFs; dependencies with official GitHub tags or repos, like GoogleTest and Espressif's TinyUSB, use `FetchContent`). |
 | `.cache/` | Downloaded references - GLaBIOS source, the 8088 test suite, other emulators. Not in the repository. |
 
 ### Sharing code between devices and platforms

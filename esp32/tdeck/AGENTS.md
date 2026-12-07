@@ -209,18 +209,20 @@ export IDF_PATH=~/esp/esp-idf-v6.1.1
   (set `boot_delay=0` in `yax86/yax86.cfg` to boot immediately, e.g. when
   measuring with a VM card, or `boot_delay=never` to wait for a key). The
   launcher lets the user pick a VM, open `Manage VMs` (create new VMs with
-  blank floppy or 10MB hard disk images via `SdcardGetTransferBuffer()`'s 8KB
+  blank floppy or 10MB hard disk images via `SdcardGetTransferBuffer()`'s 4KB
   DMA-capable internal SRAM buffer, configure memory/video/speed/drives, rename,
   clone with progress display, and delete with file and cross-VM-user warnings;
   `KeymapToUIKey()` maps letters and `Sym` digits/`-`/`_` to `kUIKeyChar`),
   open `USB mass storage` (`shared/ui/usb_storage_screen_fatfs.c`,
   `main/usb_storage.c`, `main/usb_descriptors.c`, TinyUSB fetched at build
   time in `main/CMakeLists.txt`: switches the ESP32-S3's internal USB PHY on
-  demand from USB Serial/JTAG to USB OTG composite CDC + MSC in DWC2 slave
-  mode with PSRAM endpoint buffers — keeping the debug console reachable via
-  CDC while exporting either the whole unmounted SD card or a single disk
-  image — and hands the PHY back to USB Serial/JTAG on disconnect before
-  remounting FatFs and reloading settings/VMs), or
+  demand from USB Serial/JTAG to USB OTG composite CDC + MSC via ESP-IDF's
+  private `esp_private/usb_phy.h` header — check on IDF upgrades — in DWC2 slave
+  mode with PSRAM endpoint buffers bounced through `sdcard.c`'s dedicated 4KB
+  DMA buffer, keeping the debug console reachable via CDC while exporting either
+  the whole unmounted SD card or a single disk image, and handing the PHY back
+  to USB Serial/JTAG on disconnect before remounting FatFs and reloading
+  settings/VMs), or
   open `Settings` (4x9 `Font`, shared `Display timeout`, shared `Boot delay`,
   `Display brightness`, and `Keyboard backlight`, persisting changes to
   `yax86/yax86.cfg`). On a mounted card with no VMs yet, cold power-on and

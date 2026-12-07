@@ -8,7 +8,7 @@
 // back to USB Serial/JTAG when exporting stops.
 //
 // All calls run on the startup task while the launcher is open, so FatFs,
-// SdcardGetTransferBuffer(), and TinyUSB remain strictly single-threaded.
+// sdcard.c's DMA bounce buffer, and TinyUSB remain strictly single-threaded.
 #ifndef YAX86_TDECK_USB_STORAGE_H
 #define YAX86_TDECK_USB_STORAGE_H
 

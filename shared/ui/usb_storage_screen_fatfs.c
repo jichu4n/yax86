@@ -46,14 +46,23 @@ extern const Screen kUSBStorageScreen;
 extern const Screen kUSBStorageActiveScreen;
 extern const Screen kUSBStorageDisconnectScreen;
 
+// Caller-supplied configuration, state storage (image and path), and callbacks.
 static USBStorageScreenConfig g_config;
+// The list boxes: each screen's selected item and whether it is out of date.
 static ListBox g_menu_list_box;
 static ListBox g_active_list_box;
 static ListBox g_disconnect_list_box;
+// When the active page was last marked out of date, in microseconds since boot.
+// It is marked again kStatusRefreshUs later, so that the host's state and the
+// counts stay current.
 static uint64_t g_refreshed_us;
+// The size of the image found in the browser.
 static uint32_t g_found_size;
+// Whether an image (rather than the whole SD card) is currently exported.
 static bool g_is_exporting_image;
+// Whether exporting has ended, which the active screen sets.
 static bool g_did_stop;
+// Whether Disconnect anyway was chosen, which the confirmation screen sets.
 static bool g_is_disconnect_confirmed;
 
 #define USB_UI_INFO(...)                                          \
@@ -80,11 +89,14 @@ static void ReportProblem(const char* message) {
   }
 }
 
+// Whether disconnecting would take the volume from a host that has it mounted.
 static bool HostHasVolume(void) {
   const USBStorageStats stats = g_config.get_stats(g_config.context);
   return stats.is_connected && stats.was_seen && !stats.was_ejected;
 }
 
+// size bytes in the largest unit it is at least one of, binary as the counts
+// are: KB, MB, or GB to a tenth.
 static void FormatSize(uint64_t size, char* text, size_t length) {
   if (size >= kBytesPerGB) {
     snprintf(
@@ -145,6 +157,8 @@ const Screen kUSBStorageDisconnectScreen = {
 // Active export screen
 // ============================================================================
 
+// Take the card or image back from the host. An image is closed, writing back
+// the sector it holds.
 static ScreenResult StopSharing(void) {
   const USBStorageStats stats = g_config.get_stats(g_config.context);
   g_config.stop_exporting(g_config.context);
@@ -163,6 +177,8 @@ static ScreenResult StopSharing(void) {
   return ScreenBack();
 }
 
+// Disconnect: at once if no host has the volume mounted, and after asking if
+// one has.
 static ScreenResult RequestDisconnect(void) {
   if (HostHasVolume()) {
     g_is_disconnect_confirmed = false;
@@ -182,6 +198,7 @@ static ScreenResult ActiveOnKey(UIKeyEvent event) {
   }
 }
 
+// Back from the question: disconnect anyway, or keep exporting.
 static ScreenResult ActiveOnResume(void) {
   if (g_is_disconnect_confirmed) {
     g_is_disconnect_confirmed = false;
@@ -190,6 +207,8 @@ static ScreenResult ActiveOnResume(void) {
   return ScreenStays();
 }
 
+// Mark the page out of date once a second, so that it is drawn again with the
+// host's state and the counts as they are now.
 static ScreenResult ActiveOnTick(void) {
   const uint64_t now_us = g_config.now_us();
   if (now_us - g_refreshed_us >= kStatusRefreshUs) {
@@ -199,6 +218,7 @@ static ScreenResult ActiveOnTick(void) {
   return ScreenStays();
 }
 
+// What is exported and its size, the host's state, and how much has moved.
 static void ActiveOnDraw(Box* box) {
   const USBStorageStats stats = g_config.get_stats(g_config.context);
   const char* state = "Waiting for the host...";
@@ -209,11 +229,13 @@ static void ActiveOnDraw(Box* box) {
   } else if (stats.was_seen) {
     state = "Mounted by the host.";
   }
+  // Room for two of the largest counts, which a box cuts to its width.
   char moved[64];
   snprintf(
       moved, sizeof(moved), "Read %lu KB, written %lu KB",
       (unsigned long)(stats.num_blocks_read / 2),
       (unsigned long)(stats.num_blocks_written / 2));
+  // Room for the longest name and size, which a box cuts to its width.
   char what[64];
   char size[16];
   if (g_is_exporting_image) {
@@ -266,6 +288,8 @@ ScreenResult USBStorageScreenOpen(const USBStorageScreenConfig* config) {
   return ScreenOpen(&kUSBStorageScreen);
 }
 
+// Export the entire SD card: the card is unmounted first, as nothing here may
+// touch it while the host has it.
 static ScreenResult ShareCard(void) {
   g_config.unmount_card(g_config.context);
   if (!g_config.export_card(g_config.context)) {
@@ -281,6 +305,9 @@ static ScreenResult ShareCard(void) {
   return ScreenOpen(&kUSBStorageActiveScreen);
 }
 
+// Export the disk image found in the browser, the card staying mounted to read
+// it through; or say why it could not be, back in the browser. Kept out of
+// line so its message buffer is on the stack only while it runs.
 static Y_NOINLINE ScreenResult ShareImage(void) {
   const DiskImageStatus status = DiskImageFatFsOpen(
       &g_config.state->image, g_config.state->image_path, g_found_size,
@@ -342,6 +369,8 @@ static ScreenResult MenuOnKey(UIKeyEvent event) {
   }
 }
 
+// Back from exporting, which has ended, or from the browser, with an image
+// found or none.
 static ScreenResult MenuOnResume(void) {
   if (g_did_stop) {
     g_did_stop = false;

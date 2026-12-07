@@ -20,8 +20,11 @@ enum {
   // default speed limit is 25MHz, and SPI2's clock divides to 20MHz evenly.
   kCardClockKhz = 20000,
   kSectorSize = kSdcardBlockSize,
-  // Sectors read at a time in the read test.
-  kTestChunkSectors = 16,
+  // Sectors read at a time in the read test and VM file copies.
+  kTestChunkSectors = 8,
+  // Sectors bounced at a time for non-DMA or unaligned buffers (matches
+  // TinyUSB's 4 KB MSC bulk buffer).
+  kBounceChunkSectors = 8,
 };
 
 static const char* const kStateNames[] = {
@@ -33,8 +36,13 @@ static FATFS g_volume;
 static portMUX_TYPE g_info_lock = portMUX_INITIALIZER_UNLOCKED;
 static SdcardInfo g_info;
 static volatile bool g_is_read_test_active;
-// Read into by DMA, so in internal RAM and word aligned.
+// DMA-capable transfer buffer shared by the startup read test and
+// SdcardGetTransferBuffer() (Manage VMs file copies); never used for bouncing.
 static uint8_t g_buffer[kTestChunkSectors * kSectorSize]
+    __attribute__((aligned(4)));
+// Dedicated DMA bounce buffer for SdcardReadBlocks() / SdcardWriteBlocks() so
+// bouncing PSRAM or unaligned buffers can never overwrite g_buffer in place.
+static uint8_t g_bounce[kBounceChunkSectors * kSectorSize]
     __attribute__((aligned(4)));
 
 static bool CountRootEntry(const FILINFO* info, void* context) {
@@ -144,16 +152,17 @@ bool SdcardReadBlocks(uint32_t sector, uint8_t* buffer, uint32_t count) {
   if (IsDmaSafe(buffer)) {
     return sdmmc_read_sectors(&g_card, buffer, sector, count) == ESP_OK;
   }
-  // Bounce PSRAM or unaligned buffers through g_buffer for SPI DMA.
+  // Bounce PSRAM or unaligned buffers through g_bounce for SPI DMA.
   uint32_t done = 0;
   while (done < count) {
-    const uint32_t chunk =
-        (count - done) < kTestChunkSectors ? (count - done) : kTestChunkSectors;
-    if (sdmmc_read_sectors(&g_card, g_buffer, sector + done, chunk) != ESP_OK) {
+    const uint32_t chunk = (count - done) < kBounceChunkSectors
+                               ? (count - done)
+                               : kBounceChunkSectors;
+    if (sdmmc_read_sectors(&g_card, g_bounce, sector + done, chunk) != ESP_OK) {
       return false;
     }
     memcpy(
-        buffer + (size_t)done * kSectorSize, g_buffer,
+        buffer + (size_t)done * kSectorSize, g_bounce,
         (size_t)chunk * kSectorSize);
     done += chunk;
   }
@@ -169,12 +178,13 @@ bool SdcardWriteBlocks(uint32_t sector, const uint8_t* buffer, uint32_t count) {
   }
   uint32_t done = 0;
   while (done < count) {
-    const uint32_t chunk =
-        (count - done) < kTestChunkSectors ? (count - done) : kTestChunkSectors;
+    const uint32_t chunk = (count - done) < kBounceChunkSectors
+                               ? (count - done)
+                               : kBounceChunkSectors;
     memcpy(
-        g_buffer, buffer + (size_t)done * kSectorSize,
+        g_bounce, buffer + (size_t)done * kSectorSize,
         (size_t)chunk * kSectorSize);
-    if (sdmmc_write_sectors(&g_card, g_buffer, sector + done, chunk) !=
+    if (sdmmc_write_sectors(&g_card, g_bounce, sector + done, chunk) !=
         ESP_OK) {
       return false;
     }

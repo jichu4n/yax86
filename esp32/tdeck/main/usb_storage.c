@@ -28,7 +28,9 @@ enum {
   // switching the PHY back to USB Serial/JTAG.
   kDisconnectSettleMs = 25,
   // Bounded wait when draining console output over CDC so logs never hang if
-  // no host has the CDC port open.
+  // no host has the CDC port open. ConsoleWriteLine() holds g_write_lock
+  // across this wait, so other tasks' log lines can stall up to this long if a
+  // host opens CDC without reading — acceptable while in launcher mode.
   kCDCWriteTimeoutMs = 200,
   // Staging ring in PSRAM so DisplayTask (e.g. screenshot lines) never touches
   // TinyUSB from another task; g_owner_task drains it into tud_cdc_write().

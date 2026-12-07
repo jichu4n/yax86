@@ -39,8 +39,8 @@ extern "C" {
 #define CFG_TUD_CDC_TX_BUFSIZE 512
 #define CFG_TUD_CDC_EP_BUFSIZE 64
 
-// 4 KB bulk buffer fits inside SdcardGetTransferBuffer()'s 8 KB DMA-capable
-// bounce buffer in a single transaction.
+// 4 KB bulk buffer matches sdcard.c's 4 KB DMA bounce buffer (8 sectors) so
+// each MSC read/write bounces in one SPI transfer while living in PSRAM.
 #define CFG_TUD_MSC_EP_BUFSIZE 4096
 
 #ifdef __cplusplus
