@@ -351,26 +351,46 @@ TEST_F(VMFatFsTest, VMOpsEditCloneRenameDescribeAndDelete) {
   // Clone ALPHA -> BETA and verify its drive path is retargeted into BETA.
   VMEntry clone = {};
   ASSERT_EQ(
-      VMOpsFatFsClone(&orig, "beta", &transfer, &clone, problem), kVMOpsDone)
+      VMOpsFatFsClone(
+          &orig, "beta", &transfer, nullptr, nullptr, &clone, problem),
+      kVMOpsDone)
       << problem;
   VMConfig clone_cfg = {};
   ASSERT_TRUE(VMConfigFatFsRead(&clone, &clone_cfg, nullptr, nullptr, problem));
   EXPECT_STREQ(clone_cfg.drives[kVMDriveFD1], "yax86/vm/BETA/fd1_2.img");
 
-  // Make BETA also reference a file inside ALPHA so Describe & Rename test
-  // cross-VM references.
+  // Make BETA also reference a file inside ALPHA and include an unknown key so
+  // Describe & Rename test cross-VM references and ignored-key reporting.
   ASSERT_TRUE(VMConfigFatFsSaveDrive(
       &clone_cfg, kVMDriveFD2, "yax86/vm/ALPHA/fd1.img", problem));
+  {
+    FIL file;
+    ASSERT_EQ(f_open(&file, clone.path, FA_OPEN_APPEND | FA_WRITE), FR_OK);
+    UINT written = 0;
+    const char extra[] = "future_key=1\n";
+    ASSERT_EQ(
+        f_write(&file, extra, static_cast<UINT>(sizeof(extra) - 1), &written),
+        FR_OK);
+    ASSERT_EQ(f_close(&file), FR_OK);
+  }
 
   VMList list = {};
   VMListFatFsRead(&list);
   ASSERT_EQ(list.num_vms, 2u);
 
+  std::vector<std::string> ignored_keys;
+  auto record_ignored = [](const char* path, const char* key, void* context) {
+    static_cast<std::vector<std::string>*>(context)->push_back(
+        std::string(path) + ":" + key);
+  };
+
   VMOpsContents contents = {};
-  VMOpsFatFsDescribe(&list, &orig, &contents);
+  VMOpsFatFsDescribe(&list, &orig, record_ignored, &ignored_keys, &contents);
   EXPECT_EQ(contents.num_files, 2u);
   EXPECT_EQ(contents.num_users, 1u);
   EXPECT_STREQ(contents.users[0], "BETA");
+  ASSERT_EQ(ignored_keys.size(), 1u);
+  EXPECT_EQ(ignored_keys[0], "yax86/vm/BETA/vm.cfg:future_key");
 
   // Rename ALPHA -> GAMMA: updates boot_default and retargets BETA's FD2.
   BootDefaultStub boot_default = {"ALPHA", false};
@@ -380,10 +400,14 @@ TEST_F(VMFatFsTest, VMOpsEditCloneRenameDescribeAndDelete) {
       .context = &boot_default,
   };
   VMEntry renamed = {};
+  ignored_keys.clear();
   ASSERT_EQ(
-      VMOpsFatFsRename(&list, &hook, &orig, "gamma", &renamed, problem),
+      VMOpsFatFsRename(
+          &list, &hook, &orig, "gamma", record_ignored, &ignored_keys, &renamed,
+          problem),
       kVMOpsDone)
       << problem;
+  EXPECT_EQ(ignored_keys.size(), 1u);
   EXPECT_EQ(boot_default.value, "GAMMA");
   EXPECT_FALSE(FSExists("yax86/vm/ALPHA"));
   EXPECT_TRUE(FSExists("yax86/vm/GAMMA/vm.cfg"));

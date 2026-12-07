@@ -7,6 +7,7 @@
 #include "shared/ui/box.h"
 #include "shared/ui/list_box.h"
 #include "shared/ui/question_screen.h"
+#include "shared/ui/ui_hints.h"
 #include "shared/ui/vm_speed_screen.h"
 
 typedef enum MainMenuItem {
@@ -35,11 +36,6 @@ static const Question kPowerOffQuestion = {
     .action = "Power off",
     .page_name = "power_off",
 };
-
-const char kEmulatorMenuSubmenuHint[] =
-    "\x18\x19=Move  Click/Enter=Select  Bksp=Back";
-static const char kBrowserHint[] =
-    "\x18\x19=Move  Click/Enter=Open  Bksp=Up/Back";
 
 extern const Screen kEmulatorMenuScreen;
 
@@ -88,22 +84,15 @@ static ScreenResult OnKey(UIKeyEvent event) {
     case kListBoxActionSelect:
       switch (items[g_list_box.selected]) {
         case kMainFloppyA:
-        case kMainFloppyB: {
-          FloppyDriveScreenConfig floppy = g_config->floppy;
-          floppy.hint = kEmulatorMenuSubmenuHint;
-          floppy.browser_hint = kBrowserHint;
+        case kMainFloppyB:
           return FloppyDriveScreenOpen(
-              &floppy, items[g_list_box.selected] == kMainFloppyA
-                           ? kFloppyDriveA
-                           : kFloppyDriveB);
-        }
+              &g_config->floppy, items[g_list_box.selected] == kMainFloppyA
+                                     ? kFloppyDriveA
+                                     : kFloppyDriveB);
         case kMainSpeed:
           g_speed_choice = *g_config->speed;
           g_is_choosing_speed = true;
-          return VMSpeedScreenOpen(&(VMSpeedScreenConfig){
-              .chosen = &g_speed_choice,
-              .hint = kEmulatorMenuSubmenuHint,
-          });
+          return VMSpeedScreenOpen(&g_speed_choice, false);
         case kMainDisplayBrightness:
           return DisplayBrightnessScreenOpen(&g_config->settings);
         case kMainKeyboardBacklight:
@@ -114,17 +103,10 @@ static ScreenResult OnKey(UIKeyEvent event) {
           *g_config->exit = kEmulatorMenuExitCtrlAltDel;
           return ScreenClose();
         case kMainReset:
-          return QuestionScreenOpen(&(QuestionScreenConfig){
-              .question = &kResetQuestion,
-              .hint = kEmulatorMenuSubmenuHint,
-              .is_confirmed = &g_is_reset_confirmed,
-          });
+          return QuestionScreenOpen(&kResetQuestion, &g_is_reset_confirmed);
         case kMainPowerOff:
-          return QuestionScreenOpen(&(QuestionScreenConfig){
-              .question = &kPowerOffQuestion,
-              .hint = kEmulatorMenuSubmenuHint,
-              .is_confirmed = &g_is_power_off_confirmed,
-          });
+          return QuestionScreenOpen(
+              &kPowerOffQuestion, &g_is_power_off_confirmed);
         default:
           return ScreenStays();
       }
@@ -201,9 +183,7 @@ static void OnDraw(Box* box) {
       box, "Menu", NULL, 0, items, num_items, g_list_box.selected, false);
 }
 
-static const char* Hint(void) {
-  return "\x18\x19=Move  Click/Enter=Select  Bksp=Close";
-}
+static const char* Hint(void) { return UIHintText(kUIHintMenu); }
 
 static const char* PageName(void) { return "main"; }
 

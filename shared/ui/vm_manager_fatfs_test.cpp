@@ -10,6 +10,7 @@
 #include "shared/fs/fs_fatfs.h"
 #include "shared/ui/browser_screen_fatfs.h"
 #include "shared/ui/screen.h"
+#include "shared/ui/ui_hints.h"
 #include "shared/ui/vm_manager_screen_fatfs.h"
 #include "shared/vm/vm_config_fatfs.h"
 
@@ -94,7 +95,6 @@ TEST_F(VMManagerFatFsTest, CreateConfigureRenameCloneAndDeleteFlow) {
       .direct_memory_limit_bytes = Y_PLATFORM_MAX_CONVENTIONAL_MEMORY_SIZE,
       .context = &ctx,
       .refresh_vms = nullptr,
-      .read_vm_config = nullptr,
       .boot_default = ctx.boot_default,
       .save_boot_default = SaveBootDefault,
       .now_us = nullptr,
@@ -102,29 +102,23 @@ TEST_F(VMManagerFatFsTest, CreateConfigureRenameCloneAndDeleteFlow) {
       .draw_progress = RecordProgress,
       .logger = nullptr,
       .log_module = nullptr,
-      .list_hint = "ListHint",
-      .browser_hint = "BrowseHint",
-      .form_hint = "FormHint",
-      .form_name_hint = "FormNameHint",
-      .rename_hint = "RenameHint",
-      .clone_hint = "CloneHint",
   };
 
   ScreenStack stack = {};
   ASSERT_TRUE(ScreenStackShow(&stack, VMManagerScreenOpen(&cfg)));
   EXPECT_STREQ(ScreenStackPageName(&stack), "vm_manager");
-  EXPECT_STREQ(ScreenStackHint(&stack), "ListHint");
+  EXPECT_STREQ(ScreenStackHint(&stack), UIHintText(kUIHintList));
 
   // Only row on a blank card is "New VM"; Enter opens vm_create.
   PressKey(&stack, kUIKeyEnter);
   EXPECT_STREQ(ScreenStackPageName(&stack), "vm_create");
-  EXPECT_STREQ(ScreenStackHint(&stack), "FormNameHint");
+  EXPECT_STREQ(ScreenStackHint(&stack), UIHintText(kUIHintFormName));
 
   // Type name "dos", move to HD1 (Memory, Video, Speed, FD1, FD2, HD1) and
   // disable HD1 so creation is fast, then add a blank 360KB floppy in FD1.
   TypeText(&stack, "dos");
   PressKey(&stack, kUIKeyDown);  // Memory
-  EXPECT_STREQ(ScreenStackHint(&stack), "FormHint");
+  EXPECT_STREQ(ScreenStackHint(&stack), UIHintText(kUIHintForm));
   PressKey(&stack, kUIKeyDown);  // Video adapter
   PressKey(&stack, kUIKeyDown);  // Speed
   PressKey(&stack, kUIKeyDown);  // FD1
@@ -171,7 +165,7 @@ TEST_F(VMManagerFatFsTest, CreateConfigureRenameCloneAndDeleteFlow) {
   PressKey(&stack, kUIKeyDown);  // Clone
   PressKey(&stack, kUIKeyEnter);
   EXPECT_STREQ(ScreenStackPageName(&stack), "vm_name");
-  EXPECT_STREQ(ScreenStackHint(&stack), "CloneHint");
+  EXPECT_STREQ(ScreenStackHint(&stack), UIHintText(kUIHintClone));
   // Prefilled with DOS_2; press Enter to clone.
   PressKey(&stack, kUIKeyEnter);
   EXPECT_STREQ(ScreenStackPageName(&stack), "vm_manager");
@@ -184,7 +178,7 @@ TEST_F(VMManagerFatFsTest, CreateConfigureRenameCloneAndDeleteFlow) {
   PressKey(&stack, kUIKeyEnter);
   PressKey(&stack, kUIKeyDown);  // Rename
   PressKey(&stack, kUIKeyEnter);
-  EXPECT_STREQ(ScreenStackHint(&stack), "RenameHint");
+  EXPECT_STREQ(ScreenStackHint(&stack), UIHintText(kUIHintRename));
   PressKey(&stack, kUIKeyBackspace);
   PressKey(&stack, kUIKeyBackspace);
   PressKey(&stack, kUIKeyBackspace);

@@ -10,6 +10,7 @@
 #include "shared/fonts/font_4x10.h"
 #include "shared/ui/box.h"
 #include "shared/ui/list_box.h"
+#include "shared/ui/ui_hints.h"
 #include "status_bar.h"
 #include "text.h"
 #include "vm_config.h"
@@ -67,7 +68,7 @@ static void OnDraw(DisplayBox* box) {
       true);
 }
 
-static const char* Hint(void) { return kListBoxHint; }
+static const char* Hint(void) { return UIHintText(kUIHintList); }
 
 static const char* PageName(void) { return "font"; }
 

@@ -9,19 +9,9 @@
 extern "C" {
 #endif  // __cplusplus
 
-typedef struct VMVideoAdapterScreenConfig {
-  // Initial selection, and where the chosen adapter is written on selection.
-  // Must outlive the screen.
-  YVideoAdapter* chosen;
-  // Status-row key legend, or NULL for kListBoxHint. Must outlive the screen
-  // if non-NULL.
-  const char* hint;
-} VMVideoAdapterScreenConfig;
-
-// Show the video adapters, with *config->chosen selected. Choosing one writes
-// it to *config->chosen before the screen goes back. config may live on the
-// stack; its pointed-to objects must outlive the screen.
-ScreenResult VMVideoAdapterScreenOpen(const VMVideoAdapterScreenConfig* config);
+// Show the video adapters, with *chosen selected. Choosing one writes it to
+// *chosen before the screen goes back. chosen must outlive the screen.
+ScreenResult VMVideoAdapterScreenOpen(YVideoAdapter* chosen);
 
 #ifdef __cplusplus
 }

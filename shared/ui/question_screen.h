@@ -28,20 +28,10 @@ typedef struct Question {
   const char* page_name;
 } Question;
 
-typedef struct QuestionScreenConfig {
-  // The question to ask. Must outlive the screen, along with its strings.
-  const Question* question;
-  // Status-row key legend, or NULL for kListBoxHint. Must outlive the screen
-  // if non-NULL.
-  const char* hint;
-  // Cleared on open, and set to true if the action is selected before going
-  // back. Must outlive the screen.
-  bool* is_confirmed;
-} QuestionScreenConfig;
-
-// Ask config->question (config itself may live on the stack; its pointed-to
-// objects must outlive the screen).
-ScreenResult QuestionScreenOpen(const QuestionScreenConfig* config);
+// Ask question, clearing *is_confirmed on open and setting it to true if the
+// action is selected before going back. question (along with its strings) and
+// is_confirmed must outlive the screen.
+ScreenResult QuestionScreenOpen(const Question* question, bool* is_confirmed);
 
 #ifdef __cplusplus
 }

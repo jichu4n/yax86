@@ -7,6 +7,7 @@
 #include "core/util.h"
 #include "shared/ui/box.h"
 #include "shared/ui/list_box.h"
+#include "shared/ui/ui_hints.h"
 
 typedef enum DeleteItem {
   kDeleteCancel = 0,
@@ -32,7 +33,8 @@ ScreenResult VMDeleteScreenOpen(VMManager* vm_manager, uint8_t index) {
   g_vm_manager = vm_manager;
   g_vm = index;
   VMOpsFatFsDescribe(
-      vm_manager->config.vms, &vm_manager->config.vms->vms[index], &g_contents);
+      vm_manager->config.vms, &vm_manager->config.vms->vms[index],
+      VMManagerLogIgnoredKey, vm_manager, &g_contents);
   g_list_box.selected = kDeleteCancel;
   return ScreenOpen(&kVMDeleteScreen);
 }
@@ -131,10 +133,7 @@ static void OnDraw(Box* box) {
       g_list_box.selected, true);
 }
 
-static const char* Hint(void) {
-  return g_vm_manager->config.list_hint != NULL ? g_vm_manager->config.list_hint
-                                                : kListBoxHint;
-}
+static const char* Hint(void) { return UIHintText(kUIHintList); }
 
 static const char* PageName(void) { return "vm_delete"; }
 

@@ -116,9 +116,11 @@ static const char* g_paths[kNumVMDrives];
 // else; one with nothing in from is not written.
 static bool Retarget(
     const VMEntry* vm, const char* from, const char* to,
+    VMConfigOnIgnoredKey on_ignored_key, void* ignored_context,
     char problem[kVMProblemLength + 1]) {
   char ignored[kVMProblemLength + 1];
-  VMConfigFatFsRead(vm, &g_scratch.config, NULL, NULL, ignored);
+  VMConfigFatFsRead(
+      vm, &g_scratch.config, on_ignored_key, ignored_context, ignored);
   for (uint8_t drive = 0; drive < kNumVMDrives; ++drive) {
     const char* path = g_scratch.config.drives[drive];
     if (!FSIsInFolder(path, from)) {
@@ -157,7 +159,8 @@ static bool CountFile(const FILINFO* info, void* context) {
 }
 
 void VMOpsFatFsDescribe(
-    const VMList* list, const VMEntry* vm, VMOpsContents* contents) {
+    const VMList* list, const VMEntry* vm, VMConfigOnIgnoredKey on_ignored_key,
+    void* ignored_context, VMOpsContents* contents) {
   contents->num_files = 0;
   contents->num_users = 0;
   char folder[kFSMaxPath + 1];
@@ -169,7 +172,8 @@ void VMOpsFatFsDescribe(
       continue;
     }
     char ignored[kVMProblemLength + 1];
-    VMConfigFatFsRead(other, &g_scratch.config, NULL, NULL, ignored);
+    VMConfigFatFsRead(
+        other, &g_scratch.config, on_ignored_key, ignored_context, ignored);
     for (uint8_t drive = 0; drive < kNumVMDrives; ++drive) {
       if (FSIsInFolder(g_scratch.config.drives[drive], folder)) {
         if (contents->num_users < kVMOpsNumNamed) {
@@ -186,7 +190,9 @@ void VMOpsFatFsDescribe(
 
 VMOpsResult VMOpsFatFsRename(
     const VMList* list, const VMOpsBootDefault* boot_default, const VMEntry* vm,
-    const char* name, VMEntry* renamed, char problem[kVMProblemLength + 1]) {
+    const char* name, VMConfigOnIgnoredKey on_ignored_key,
+    void* ignored_context, VMEntry* renamed,
+    char problem[kVMProblemLength + 1]) {
   if (!TakeName(name, renamed, problem)) {
     return kVMOpsRefused;
   }
@@ -215,7 +221,7 @@ VMOpsResult VMOpsFatFsRename(
     const VMEntry* other = &list->vms[i];
     if (!Retarget(
             strcasecmp(other->name, vm->name) == 0 ? renamed : other, g_path_a,
-            g_path_b, problem)) {
+            g_path_b, on_ignored_key, ignored_context, problem)) {
       return kVMOpsFailed;
     }
   }
@@ -350,7 +356,8 @@ VMOpsResult VMOpsFatFsEdit(
 }
 
 VMOpsResult VMOpsFatFsClone(
-    const VMEntry* vm, const char* name, FSTransfer* transfer, VMEntry* copy,
+    const VMEntry* vm, const char* name, FSTransfer* transfer,
+    VMConfigOnIgnoredKey on_ignored_key, void* ignored_context, VMEntry* copy,
     char problem[kVMProblemLength + 1]) {
   if (!TakeName(name, copy, problem) || IsTaken(copy, problem)) {
     return kVMOpsRefused;
@@ -367,8 +374,10 @@ VMOpsResult VMOpsFatFsClone(
     Describe("copy", vm, result, problem);
     return kVMOpsFailed;
   }
-  return Retarget(copy, g_path_a, g_path_b, problem) ? kVMOpsDone
-                                                     : kVMOpsFailed;
+  return Retarget(
+             copy, g_path_a, g_path_b, on_ignored_key, ignored_context, problem)
+             ? kVMOpsDone
+             : kVMOpsFailed;
 }
 
 bool VMOpsFatFsDelete(

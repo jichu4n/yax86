@@ -13,22 +13,12 @@
 extern "C" {
 #endif  // __cplusplus
 
-typedef struct VMSpeedScreenConfig {
-  // Initial selection, and where the chosen speed is written on selection.
-  // Must outlive the screen.
-  VMSpeed* chosen;
-  // Matches ListBoxDrawItems(): true at power on with no guest screen
-  // underneath, false over the guest screen.
-  bool is_list_sized;
-  // Status-row key legend, or NULL for kListBoxHint. Must outlive the screen
-  // if non-NULL.
-  const char* hint;
-} VMSpeedScreenConfig;
-
-// Open the speed chooser configured by config (which may live on the stack;
-// its pointed-to objects must outlive the screen). Reports page name
+// Show the speed modes, with *chosen selected. Choosing one writes it to
+// *chosen before the screen goes back. is_list_sized matches
+// ListBoxDrawItems(): true at power on with no guest screen underneath, false
+// over the guest screen. chosen must outlive the screen. Reports page name
 // "vm_speed".
-ScreenResult VMSpeedScreenOpen(const VMSpeedScreenConfig* config);
+ScreenResult VMSpeedScreenOpen(VMSpeed* chosen, bool is_list_sized);
 
 #ifdef __cplusplus
 }

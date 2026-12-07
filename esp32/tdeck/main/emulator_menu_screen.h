@@ -40,9 +40,6 @@ typedef struct EmulatorMenuConfig {
   EmulatorMenuExit* exit;
 } EmulatorMenuConfig;
 
-// Key legend shared across T-Deck submenu list boxes (Floppy, Speed, Reset).
-extern const char kEmulatorMenuSubmenuHint[];
-
 // Open the main in-VM menu screen. config and the pointers inside it must
 // outlive the open menu.
 ScreenResult EmulatorMenuScreenOpen(const EmulatorMenuConfig* config);

@@ -2,8 +2,6 @@
 
 #include <stddef.h>
 
-const char kListBoxHint[] = "\x18\x19=Move  Enter=Select  Esc=Back";
-
 bool ListBoxIsMoveKey(UIKey key) {
   return key == kUIKeyUp || key == kUIKeyDown || key == kUIKeyPageUp ||
          key == kUIKeyPageDown;

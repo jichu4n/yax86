@@ -9,6 +9,7 @@
 #include "shared/ui/box.h"
 #include "shared/ui/browser_screen_fatfs.h"
 #include "shared/ui/list_box.h"
+#include "shared/ui/ui_hints.h"
 #include "shared/vm/vm_config.h"
 
 typedef enum DriveItem {
@@ -80,7 +81,6 @@ static Y_NOINLINE ScreenResult Browse(void) {
       .folder = folder,
       .current = g_in_drives[g_drive],
       .in_drives = g_in_drives,
-      .hint = g_config.browser_hint,
       .path = g_found_path,
       .size = &g_found_size,
   };
@@ -151,9 +151,7 @@ static void OnDraw(Box* box) {
       false);
 }
 
-static const char* Hint(void) {
-  return g_config.hint != NULL ? g_config.hint : kListBoxHint;
-}
+static const char* Hint(void) { return UIHintText(kUIHintList); }
 
 static const char* PageName(void) {
   return g_drive == kFloppyDriveA ? "fd1" : "fd2";

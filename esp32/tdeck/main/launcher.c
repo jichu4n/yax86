@@ -51,17 +51,6 @@ typedef struct StartNote {
 // __uninitialized_ram start note.
 RTC_NOINIT_ATTR static StartNote g_start_note;
 
-static const char kLauncherHint[] = "\x18\x19=Move  Click/Enter=Select";
-static const char kListHint[] = "\x18\x19=Move  Click/Enter=Select  Bksp=Back";
-static const char kBrowserHint[] =
-    "\x18\x19=Move  Click/Enter=Open  Bksp=Up  $+Click=Cancel";
-static const char kFormHint[] =
-    "\x18\x19=Move  Click/Enter=Select  $+Click=Cancel";
-static const char kFormNameHint[] =
-    "Type name  \x18\x19=Move  Bksp=Erase  $+Click=Cancel";
-static const char kRenameHint[] = "Enter=Rename  Bksp=Erase  $+Click=Cancel";
-static const char kCloneHint[] = "Enter=Clone  Bksp=Erase  $+Click=Cancel";
-
 static VMList* g_vms;
 static Settings* g_settings;
 static ScreenStack g_screen_stack;
@@ -190,12 +179,6 @@ static Y_NOINLINE bool LoadSelectedVM(uint8_t index, VMConfig* vm) {
   return false;
 }
 
-static bool ReadVMConfig(
-    const VMEntry* vm, VMConfig* config, char problem[kVMProblemLength + 1],
-    Y_UNUSED void* context) {
-  return VMConfigFatFsRead(vm, config, LogIgnoredVMKey, NULL, problem);
-}
-
 static bool SaveVMManagerBootDefault(
     const char* name, Y_UNUSED void* context,
     char problem[kVMProblemLength + 1]) {
@@ -226,7 +209,6 @@ static ScreenResult OpenVMManager(Y_UNUSED void* context) {
       .copy_buffer = copy_buffer,
       .copy_buffer_size = copy_buffer_size,
       .direct_memory_limit_bytes = Y_PLATFORM_MAX_CONVENTIONAL_MEMORY_SIZE,
-      .read_vm_config = ReadVMConfig,
       .boot_default = g_settings->boot_default,
       .save_boot_default = SaveVMManagerBootDefault,
       .now_us = NowUs,
@@ -234,12 +216,6 @@ static ScreenResult OpenVMManager(Y_UNUSED void* context) {
       .draw_progress = DrawVMManagerProgress,
       .logger = &g_startup_logger,
       .log_module = &kRuntimeLogModule,
-      .list_hint = kListHint,
-      .browser_hint = kBrowserHint,
-      .form_hint = kFormHint,
-      .form_name_hint = kFormNameHint,
-      .rename_hint = kRenameHint,
-      .clone_hint = kCloneHint,
   };
   return VMManagerScreenOpen(&config);
 }
@@ -271,7 +247,6 @@ static Y_NOINLINE void OpenMenu(uint8_t selected, uint32_t countdown_ms) {
       .selected = selected,
       .countdown_ms = countdown_ms,
       .now_us = NowUs,
-      .hint = kLauncherHint,
       .exit = &g_exit,
   };
   if (!ScreenStackShow(&g_screen_stack, LauncherMenuScreenOpen(&config))) {

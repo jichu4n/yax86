@@ -84,9 +84,6 @@ typedef enum ListBoxAction {
   kListBoxActionBack,
 } ListBoxAction;
 
-// The keys of most list boxes, for the status row.
-extern const char kListBoxHint[];
-
 // Whether key moves the selection: Up, Down, Page Up or Page Down.
 bool ListBoxIsMoveKey(UIKey key);
 

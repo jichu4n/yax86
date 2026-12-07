@@ -5,6 +5,7 @@
 
 #include "shared/ui/box.h"
 #include "shared/ui/list_box.h"
+#include "shared/ui/ui_hints.h"
 
 enum {
   // A label's width, in columns, before its value.
@@ -70,9 +71,7 @@ static void OnDraw(Box* box) {
   BoxEdgeRow(&box->text[row], box->columns, false, NULL);
 }
 
-static const char* Hint(void) {
-  return g_config->hint != NULL ? g_config->hint : "Esc=Back";
-}
+static const char* Hint(void) { return UIHintText(kUIHintDismiss); }
 
 static const char* PageName(void) { return "status"; }
 

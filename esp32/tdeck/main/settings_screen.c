@@ -8,13 +8,13 @@
 #include "console.h"
 #include "display.h"
 #include "display_power.h"
-#include "emulator_menu_screen.h"
 #include "keyboard.h"
 #include "shared/fonts/font_4x9.h"
 #include "shared/ui/boot_delay_screen.h"
 #include "shared/ui/box.h"
 #include "shared/ui/display_timeout_screen.h"
 #include "shared/ui/list_box.h"
+#include "shared/ui/ui_hints.h"
 
 typedef enum SettingsItem {
   kSettingsItemFont = 0,
@@ -126,7 +126,7 @@ static uint8_t ClosestPreset(
   return best;
 }
 
-static const char* SubmenuHint(void) { return kEmulatorMenuSubmenuHint; }
+static const char* SubmenuHint(void) { return UIHintText(kUIHintList); }
 
 // ============================================================================
 // Font chooser
@@ -374,17 +374,11 @@ static ScreenResult OnKey(UIKeyEvent event) {
         case kSettingsItemDisplayTimeout:
           g_timeout_choice = g_config.settings->display_timeout;
           g_is_choosing_timeout = true;
-          return DisplayTimeoutScreenOpen(&(DisplayTimeoutScreenConfig){
-              .chosen = &g_timeout_choice,
-              .hint = kEmulatorMenuSubmenuHint,
-          });
+          return DisplayTimeoutScreenOpen(&g_timeout_choice);
         case kSettingsItemBootDelay:
           g_boot_delay_choice = g_config.settings->boot_delay;
           g_is_choosing_boot_delay = true;
-          return BootDelayScreenOpen(&(BootDelayScreenConfig){
-              .chosen = &g_boot_delay_choice,
-              .hint = kEmulatorMenuSubmenuHint,
-          });
+          return BootDelayScreenOpen(&g_boot_delay_choice);
         case kSettingsItemDisplayBrightness:
           return OpenDisplayBrightness();
         case kSettingsItemKeyboardBacklight:

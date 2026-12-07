@@ -13,6 +13,7 @@
 #include "shared/ui/box.h"
 #include "shared/ui/display_timeout_screen.h"
 #include "shared/ui/list_box.h"
+#include "shared/ui/ui_hints.h"
 #include "status_bar.h"
 #include "system_clock_screen.h"
 #include "text.h"
@@ -100,17 +101,11 @@ static ScreenResult OnKey(UIKeyEvent event) {
         case kSettingsItemDisplayTimeout:
           g_timeout_choice = g_settings->display_timeout;
           g_is_choosing_timeout = true;
-          return DisplayTimeoutScreenOpen(&(DisplayTimeoutScreenConfig){
-              .chosen = &g_timeout_choice,
-              .hint = NULL,
-          });
+          return DisplayTimeoutScreenOpen(&g_timeout_choice);
         case kSettingsItemBootDelay:
           g_boot_delay_choice = g_settings->boot_delay;
           g_is_choosing_boot_delay = true;
-          return BootDelayScreenOpen(&(BootDelayScreenConfig){
-              .chosen = &g_boot_delay_choice,
-              .hint = NULL,
-          });
+          return BootDelayScreenOpen(&g_boot_delay_choice);
         case kSettingsItemSystemClock:
         default:
           return SystemClockScreenOpen(g_settings);
@@ -140,7 +135,7 @@ static void OnDraw(DisplayBox* box) {
       g_list_box.selected, true);
 }
 
-static const char* Hint(void) { return kListBoxHint; }
+static const char* Hint(void) { return UIHintText(kUIHintList); }
 
 static const char* PageName(void) { return "settings"; }
 

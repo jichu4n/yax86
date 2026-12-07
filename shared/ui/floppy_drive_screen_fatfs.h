@@ -26,17 +26,11 @@ typedef struct FloppyDriveScreenConfig {
   void (*insert_floppy)(void* context, FloppyDrive drive, const char* path);
   // Take the disk out of drive.
   void (*eject_floppy)(void* context, FloppyDrive drive);
-  // Status-row key hint for the drive page, or NULL for kListBoxHint. Must
-  // outlive the screen if non-NULL.
-  const char* hint;
-  // Status-row key hint for the file browser opened from this page, or NULL
-  // for kBrowserScreenDefaultHint. Must outlive the screen if non-NULL.
-  const char* browser_hint;
 } FloppyDriveScreenConfig;
 
 // Show drive's page, changing its disk through config's callbacks. config
-// itself may live on the stack; its context and hint strings must outlive the
-// screen. BrowserScreenSetStorage() must have been called first.
+// itself may live on the stack; its context must outlive the screen.
+// BrowserScreenSetStorage() must have been called first.
 ScreenResult FloppyDriveScreenOpen(
     const FloppyDriveScreenConfig* config, FloppyDrive drive);
 

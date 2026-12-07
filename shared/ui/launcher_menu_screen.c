@@ -6,13 +6,12 @@
 
 #include "shared/ui/box.h"
 #include "shared/ui/list_box.h"
+#include "shared/ui/ui_hints.h"
 
 enum {
   kMicrosecondsPerMillisecond = 1000,
   kMicrosecondsPerSecond = 1000 * 1000,
 };
-
-static const char kDefaultLauncherHint[] = "\x18\x19=Move  Enter=Select";
 
 extern const Screen kLauncherMenuScreen;
 
@@ -80,9 +79,6 @@ static void SetCountdown(uint8_t seconds) {
 
 ScreenResult LauncherMenuScreenOpen(const LauncherMenuScreenConfig* config) {
   g_config = *config;
-  if (g_config.hint == NULL) {
-    g_config.hint = kDefaultLauncherHint;
-  }
   g_top_row = 0;
   g_countdown = 0;
   SetSelected(g_config.selected);
@@ -220,7 +216,7 @@ static void OnDraw(Box* box) {
   ListBoxDrawScrollArrows(box, g_top_row, NumRows());
 }
 
-static const char* Hint(void) { return g_config.hint; }
+static const char* Hint(void) { return UIHintText(kUIHintLauncher); }
 
 static const char* PageName(void) { return "vms"; }
 

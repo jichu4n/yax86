@@ -398,7 +398,6 @@ static void OpenMenu(void) {
       .lines = g_status_lines,
       .describe = DescribeStatus,
       .now_us = NowUs,
-      .hint = "Click/Bksp=Back",
   };
   g_menu_config = (EmulatorMenuConfig){
       .num_floppy_drives =

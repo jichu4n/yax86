@@ -7,6 +7,7 @@
 #include "shared/disk/disk_image_fatfs.h"
 #include "shared/ui/box.h"
 #include "shared/ui/list_box.h"
+#include "shared/ui/ui_hints.h"
 #include "shared/ui/vm_config_screen_fatfs.h"
 #include "shared/ui/vm_delete_screen_fatfs.h"
 #include "shared/ui/vm_memory_screen.h"
@@ -173,10 +174,7 @@ static void OnDraw(Box* box) {
       kVMItems, kNumVMItems, g_list_box.selected, true);
 }
 
-static const char* Hint(void) {
-  return g_vm_manager->config.list_hint != NULL ? g_vm_manager->config.list_hint
-                                                : kListBoxHint;
-}
+static const char* Hint(void) { return UIHintText(kUIHintList); }
 
 static const char* PageName(void) { return "vm"; }
 

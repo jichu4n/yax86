@@ -17,9 +17,6 @@
 extern "C" {
 #endif  // __cplusplus
 
-// Default status-row key hint when BrowserScreenConfig.hint is NULL.
-extern const char kBrowserScreenDefaultHint[];
-
 // Configure the caller-owned FileBrowser storage (e.g. static SRAM or PSRAM)
 // and optional mount callback once at startup before any screen opens the
 // browser. browser must outlive any open browser screen; ensure_mounted may be
@@ -43,9 +40,6 @@ typedef struct BrowserScreenConfig {
   // finding a floppy for a drive. An entry is NULL for an empty drive. Array
   // entries' strings must outlive the screen.
   const char* const* in_drives;
-  // Status-row key hint, or NULL for kBrowserScreenDefaultHint. Must outlive
-  // the screen if non-NULL.
-  const char* hint;
   // Output path buffer (at least kFSMaxPath + 1 bytes), cleared on open and
   // reopen and written when an image is selected. Must outlive the screen.
   char* path;

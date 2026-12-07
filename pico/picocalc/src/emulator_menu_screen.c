@@ -10,6 +10,7 @@
 #include "shared/ui/floppy_drive_screen_fatfs.h"
 #include "shared/ui/list_box.h"
 #include "shared/ui/question_screen.h"
+#include "shared/ui/ui_hints.h"
 #include "shared/ui/vm_speed_screen.h"
 
 typedef enum MainItem {
@@ -135,22 +136,13 @@ static ScreenResult OnSelect(void) {
     case kMainSpeed:
       g_speed_choice = EmulatorSessionSpeed(g_session);
       g_is_choosing_speed = true;
-      return VMSpeedScreenOpen(&(VMSpeedScreenConfig){
-          .chosen = &g_speed_choice,
-          .is_list_sized = true,
-      });
+      return VMSpeedScreenOpen(&g_speed_choice, true);
     case kMainStatus:
       return StatusScreenOpen(g_status_config);
     case kMainReset:
-      return QuestionScreenOpen(&(QuestionScreenConfig){
-          .question = &kResetQuestion,
-          .is_confirmed = &g_is_reset_confirmed,
-      });
+      return QuestionScreenOpen(&kResetQuestion, &g_is_reset_confirmed);
     case kMainPowerOff:
-      return QuestionScreenOpen(&(QuestionScreenConfig){
-          .question = &kPowerOffQuestion,
-          .is_confirmed = &g_is_power_off_confirmed,
-      });
+      return QuestionScreenOpen(&kPowerOffQuestion, &g_is_power_off_confirmed);
     case kNumMainItems:
       break;
   }
@@ -208,7 +200,7 @@ static void OnDraw(DisplayBox* box) {
       box, "yax86", NULL, 0, items, num_shown, g_list_box.selected, false);
 }
 
-static const char* Hint(void) { return kListBoxHint; }
+static const char* Hint(void) { return UIHintText(kUIHintList); }
 
 static const char* PageName(void) { return "main"; }
 
