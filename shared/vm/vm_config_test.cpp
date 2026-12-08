@@ -8,9 +8,14 @@
 
 namespace {
 
-void RecordIgnoredKey(const char* path, const char* key, void* context) {
+void RecordIgnored(
+    const char* path, const char* key, const char* value, void* context) {
   auto* ignored = static_cast<std::vector<std::string>*>(context);
-  ignored->push_back(std::string(path) + ":" + key);
+  if (value == nullptr) {
+    ignored->push_back(std::string(path) + ":" + key);
+  } else {
+    ignored->push_back(std::string(path) + ":" + key + "=" + value);
+  }
 }
 
 TEST(VMConfigTest, EntryMakeUppercasesAndFormatsPath) {
@@ -43,7 +48,7 @@ TEST(VMConfigTest, ParseFullConfigAndDefaults) {
   std::vector<std::string> ignored;
   char problem[kVMProblemLength + 1] = {};
   ASSERT_TRUE(
-      VMConfigParse(&entry, text, &config, RecordIgnoredKey, &ignored, problem))
+      VMConfigParse(&entry, text, &config, RecordIgnored, &ignored, problem))
       << problem;
 
   EXPECT_STREQ(config.drives[kVMDriveFD1], "yax86/images/dos/disk01.img");
@@ -78,26 +83,44 @@ TEST(VMConfigTest, ParseEmptyConfigUsesDefaults) {
   EXPECT_EQ(config.speed, kVMSpeed1x);
 }
 
-TEST(VMConfigTest, RejectsInvalidValues) {
+TEST(VMConfigTest, IgnoresUnknownNamedValuesAndKeepsDefaults) {
+  VMEntry entry = {};
+  ASSERT_TRUE(VMEntryMake("future", &entry));
+  VMConfig config = {};
+  std::vector<std::string> ignored;
+  char problem[kVMProblemLength + 1] = {};
+
+  char text[] =
+      "video_adapter=ega\n"
+      "speed=2x\n"
+      "memory_kb=512\n";
+  ASSERT_TRUE(
+      VMConfigParse(&entry, text, &config, RecordIgnored, &ignored, problem))
+      << problem;
+  EXPECT_EQ(config.video_adapter, Y_VIDEO_ADAPTER_CGA);
+  EXPECT_EQ(config.speed, kVMSpeed1x);
+  EXPECT_EQ(config.memory_kb, 512u);
+  ASSERT_EQ(ignored.size(), 2u);
+  EXPECT_EQ(ignored[0], "yax86/vm/FUTURE/vm.cfg:video_adapter=ega");
+  EXPECT_EQ(ignored[1], "yax86/vm/FUTURE/vm.cfg:speed=2x");
+}
+
+TEST(VMConfigTest, RejectsInvalidStrictValuesWhileReadingRestOfFile) {
   VMEntry entry = {};
   ASSERT_TRUE(VMEntryMake("bad", &entry));
   VMConfig config = {};
   char problem[kVMProblemLength + 1] = {};
 
-  char bad_adapter[] = "video_adapter=ega\n";
-  EXPECT_FALSE(
-      VMConfigParse(&entry, bad_adapter, &config, nullptr, nullptr, problem));
-  EXPECT_NE(std::strstr(problem, "video_adapter"), nullptr);
-
-  char bad_mem[] = "memory_kb=100\n";
+  char bad_mem[] =
+      "memory_kb=100\n"
+      "fd1=disk01.img\n"
+      "hd1=hd1.img\n";
   EXPECT_FALSE(
       VMConfigParse(&entry, bad_mem, &config, nullptr, nullptr, problem));
   EXPECT_NE(std::strstr(problem, "memory_kb"), nullptr);
-
-  char bad_speed[] = "speed=2x\n";
-  EXPECT_FALSE(
-      VMConfigParse(&entry, bad_speed, &config, nullptr, nullptr, problem));
-  EXPECT_NE(std::strstr(problem, "speed"), nullptr);
+  EXPECT_EQ(config.memory_kb, kVMDefaultMemoryKB);
+  EXPECT_STREQ(config.drives[kVMDriveFD1], "yax86/vm/BAD/disk01.img");
+  EXPECT_STREQ(config.drives[kVMDriveHD1], "yax86/vm/BAD/hd1.img");
 
   char bad_floppy[] = "fd1_type=2.88m\n";
   EXPECT_FALSE(

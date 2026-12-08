@@ -12,12 +12,12 @@ extern "C" {
 #endif  // __cplusplus
 
 // Read vm's configuration file on a mounted FatFs volume into config. Keys
-// this firmware does not know are passed to on_ignored_key (if non-NULL) and
-// skipped. Returns false, with problem described, if the file could not be
-// read or has a line or value that is not understood; config then holds what
-// was understood before it.
+// and named values this firmware does not know are passed to on_ignored (if
+// non-NULL) and skipped. Returns false, with the first problem described, if
+// the file could not be read or has a malformed line or invalid strict setting;
+// later valid lines are still read into config.
 bool VMConfigFatFsRead(
-    const VMEntry* vm, VMConfig* config, VMConfigOnIgnoredKey on_ignored_key,
+    const VMEntry* vm, VMConfig* config, VMConfigOnIgnored on_ignored,
     void* ignored_context, char problem[kVMProblemLength + 1]);
 
 // Write a VM's configuration to its file on a mounted FatFs volume, as

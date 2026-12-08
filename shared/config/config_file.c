@@ -1,15 +1,11 @@
 #include "shared/config/config_file.h"
 
+#include <ctype.h>
 #include <stddef.h>
 #include <stdio.h>
 #include <string.h>
 
 #include "core/util.h"
-
-enum {
-  // The most pairs a line may have.
-  kMaxPairs = 8,
-};
 
 static const char kNewExtension[] = "new";
 
@@ -19,42 +15,251 @@ static void Describe(
 }
 
 // ============================================================================
+// Shared tokenizer
+// ============================================================================
+
+static bool IsSpace(char c) { return c == ' ' || c == '\t'; }
+
+static bool ParseHexDigit(char c, uint8_t* digit) {
+  if (c >= '0' && c <= '9') {
+    *digit = (uint8_t)(c - '0');
+  } else if (c >= 'A' && c <= 'F') {
+    *digit = (uint8_t)(c - 'A' + 10);
+  } else if (c >= 'a' && c <= 'f') {
+    *digit = (uint8_t)(c - 'a' + 10);
+  } else {
+    return false;
+  }
+  return true;
+}
+
+// Strip a leading UTF-8 BOM (EF BB BF) if present.
+static const char* SkipUtf8Bom(const char* text) {
+  if ((unsigned char)text[0] == 0xEF && (unsigned char)text[1] == 0xBB &&
+      (unsigned char)text[2] == 0xBF) {
+    return text + 3;
+  }
+  return text;
+}
+
+typedef enum NextPairStatus {
+  kNextPairEnd = 0,
+  kNextPairOk,
+  kNextPairMalformed,
+} NextPairStatus;
+
+// Byte spans of one tokenized key=value pair inside a line.
+typedef struct PairSpan {
+  const char* pair_start;
+  const char* key_end;
+  const char* value_start;
+  const char* value_end;
+  const char* pair_end;
+  bool is_quoted;
+} PairSpan;
+
+// Scan the next key=value pair in [*cursor, end), advancing *cursor past it.
+// Tabs count as spaces, spaces around '=' are accepted, and '#' starts a
+// comment after leading whitespace or after a value. Returns kNextPairEnd at
+// end of line or comment, kNextPairOk with spans populated on a valid pair, or
+// kNextPairMalformed if the remaining text on the line is not a valid pair.
+static NextPairStatus ScanNextPair(
+    const char** cursor, const char* end, PairSpan* out) {
+  const char* p = *cursor;
+  while (p < end && IsSpace(*p)) {
+    ++p;
+  }
+  if (p == end || *p == '#') {
+    *cursor = end;
+    return kNextPairEnd;
+  }
+  const char* const pair_start = p;
+  while (p < end && *p != '=' && !IsSpace(*p) && *p != '"' && *p != '#') {
+    ++p;
+  }
+  const char* const key_end = p;
+  if (key_end == pair_start) {
+    return kNextPairMalformed;
+  }
+  while (p < end && IsSpace(*p)) {
+    ++p;
+  }
+  if (p == end || *p != '=') {
+    return kNextPairMalformed;
+  }
+  const char* const eq = p;
+  ++p;
+  while (p < end && IsSpace(*p)) {
+    ++p;
+  }
+  if (p == end || *p == '#') {
+    // Empty unquoted value at end of line or before a trailing comment: leave
+    // pair_end right after '=' so updates preserve spaces before '#'.
+    *out = (PairSpan){
+        .pair_start = pair_start,
+        .key_end = key_end,
+        .value_start = eq + 1,
+        .value_end = eq + 1,
+        .pair_end = eq + 1,
+        .is_quoted = false,
+    };
+    *cursor = p;
+    return kNextPairOk;
+  }
+  if (*p == '"') {
+    ++p;
+    const char* const value_start = p;
+    while (p < end && *p != '"') {
+      if (*p == '\\') {
+        if (p + 1 >= end) {
+          return kNextPairMalformed;
+        }
+        const char escaped = p[1];
+        if (escaped == '"' || escaped == '\\') {
+          p += 2;
+        } else if (escaped == 'x') {
+          uint8_t high = 0;
+          uint8_t low = 0;
+          if (p + 3 >= end || !ParseHexDigit(p[2], &high) ||
+              !ParseHexDigit(p[3], &low)) {
+            return kNextPairMalformed;
+          }
+          p += 4;
+        } else {
+          return kNextPairMalformed;
+        }
+      } else {
+        ++p;
+      }
+    }
+    if (p == end) {
+      return kNextPairMalformed;
+    }
+    const char* const value_end = p;
+    ++p;
+    // A quoted value must end at whitespace, comment, or end of line.
+    if (p < end && !IsSpace(*p) && *p != '#') {
+      return kNextPairMalformed;
+    }
+    *out = (PairSpan){
+        .pair_start = pair_start,
+        .key_end = key_end,
+        .value_start = value_start,
+        .value_end = value_end,
+        .pair_end = p,
+        .is_quoted = true,
+    };
+    *cursor = p;
+    return kNextPairOk;
+  }
+  const char* const value_start = p;
+  while (p < end && !IsSpace(*p)) {
+    ++p;
+  }
+  *out = (PairSpan){
+      .pair_start = pair_start,
+      .key_end = key_end,
+      .value_start = value_start,
+      .value_end = p,
+      .pair_end = p,
+      .is_quoted = false,
+  };
+  *cursor = p;
+  return kNextPairOk;
+}
+
+// ============================================================================
 // Parsing
 // ============================================================================
 
-// Take in one line's pairs, a # line being a comment.
-static bool ReadLine(
-    char* line, uint16_t line_number, ConfigFileTakePair take, void* context,
-    char problem[kConfigFileProblemLength + 1]) {
-  if (line[0] == '#') {
-    return true;
+// Unescape a validated quoted value in place, returning the end of the written
+// bytes. The write never overtakes the read.
+static char* UnescapeQuotedInPlace(char* start, const char* end) {
+  const char* read = start;
+  char* write = start;
+  while (read < end) {
+    if (*read != '\\') {
+      *write++ = *read++;
+      continue;
+    }
+    if (read[1] == '"' || read[1] == '\\') {
+      *write++ = read[1];
+      read += 2;
+    } else {
+      uint8_t high = 0;
+      uint8_t low = 0;
+      ParseHexDigit(read[2], &high);
+      ParseHexDigit(read[3], &low);
+      *write++ = (char)((high << 4) | low);
+      read += 4;
+    }
   }
-  YLogfmtPair pairs[kMaxPairs];
-  uint8_t num_pairs = 0;
-  if (!YLogfmtParse(line, pairs, kMaxPairs, &num_pairs)) {
-    snprintf(
-        problem, kConfigFileProblemLength + 1, "line %u is not key=value pairs",
-        line_number);
-    return false;
-  }
-  for (uint8_t i = 0; i < num_pairs; ++i) {
+  return write;
+}
+
+// Parse one line's pairs, keeping going past rejected pairs and recording only
+// the first problem seen across the file.
+static void ReadLine(
+    char* line, char* end, uint16_t line_number, ConfigFileTakePair take,
+    void* context, char problem[kConfigFileProblemLength + 1],
+    bool* has_problem) {
+  const char* cursor = line;
+  for (;;) {
+    PairSpan span;
+    const NextPairStatus status = ScanNextPair(&cursor, end, &span);
+    if (status == kNextPairEnd) {
+      return;
+    }
+    if (status == kNextPairMalformed) {
+      if (!*has_problem) {
+        snprintf(
+            problem, kConfigFileProblemLength + 1,
+            "line %u is not key=value pairs", line_number);
+        *has_problem = true;
+      }
+      return;
+    }
+    // Advance cursor past any separator before NUL-terminating value in place
+    // so an unquoted value's terminator never overwrites an unread byte.
+    if (!span.is_quoted && cursor < end) {
+      if (*cursor == '#') {
+        cursor = end;
+      } else {
+        ++cursor;
+      }
+    }
+    char* const key = line + (span.pair_start - line);
+    char* const key_end = line + (span.key_end - line);
+    for (char* c = key; c < key_end; ++c) {
+      *c = (char)tolower((unsigned char)*c);
+    }
+    *key_end = '\0';
+
+    char* const value = line + (span.value_start - line);
+    char* value_end = line + (span.value_end - line);
+    if (span.is_quoted) {
+      value_end = UnescapeQuotedInPlace(value, span.value_end);
+    }
+    *value_end = '\0';
+
     char what[kConfigFileProblemLength + 1];
-    if (!take(pairs[i].key, pairs[i].value, context, what)) {
+    what[0] = '\0';
+    if (!take(key, value, context, what) && !*has_problem) {
       // "line 65535: " leaves room for 48 characters of what.
       snprintf(
           problem, kConfigFileProblemLength + 1, "line %u: %.48s", line_number,
           what);
-      return false;
+      *has_problem = true;
     }
   }
-  return true;
 }
 
 bool ConfigFileParse(
     char* text, ConfigFileTakePair take, void* context,
     char problem[kConfigFileProblemLength + 1]) {
   problem[0] = '\0';
-  char* line = text;
+  bool has_problem = false;
+  char* line = text + (SkipUtf8Bom(text) - text);
   uint16_t line_number = 1;
   while (*line != '\0') {
     char* end = line;
@@ -63,19 +268,20 @@ bool ConfigFileParse(
     }
     const bool is_last = *end == '\0';
     *end = '\0';
-    if (end > line && end[-1] == '\r') {
-      end[-1] = '\0';
+    char* content_end = end;
+    if (content_end > line && content_end[-1] == '\r') {
+      --content_end;
+      *content_end = '\0';
     }
-    if (!ReadLine(line, line_number, take, context, problem)) {
-      return false;
-    }
+    ReadLine(
+        line, content_end, line_number, take, context, problem, &has_problem);
     if (is_last) {
       break;
     }
     line = end + 1;
     ++line_number;
   }
-  return true;
+  return !has_problem;
 }
 
 // ============================================================================
@@ -114,7 +320,7 @@ static void WriteText(Writer* writer, const char* text) {
 }
 
 // A setting as a pair, quoted and escaped as logfmt needs, which is how
-// YLogfmtParse() reads it back.
+// ConfigFileParse() reads it back.
 static void WritePair(Writer* writer, const ConfigFileSetting* setting) {
   static char pair[kConfigFileMaxBytes + Y_LOGFMT_RESERVED_LENGTH];
   YLogfmtLine line;
@@ -127,58 +333,16 @@ static void WritePair(Writer* writer, const ConfigFileSetting* setting) {
   Write(writer, pair, pair + line.length);
 }
 
-static bool IsSpace(char c) { return c == ' ' || c == '\t'; }
-
-// The next pair in a line, from *c up to end: where it starts, where its key
-// ends, and where it ends, with *c left past it. A quoted value runs to its
-// closing quote. Returns false at the end of the line.
-static bool NextPair(
-    const char** c, const char* end, const char** pair_start,
-    const char** key_end, const char** pair_end) {
-  const char* p = *c;
-  while (p < end && IsSpace(*p)) {
-    ++p;
-  }
-  if (p == end) {
-    return false;
-  }
-  *pair_start = p;
-  while (p < end && *p != '=' && !IsSpace(*p)) {
-    ++p;
-  }
-  *key_end = p;
-  if (p < end && *p == '=') {
-    ++p;
-    if (p < end && *p == '"') {
-      ++p;
-      while (p < end && *p != '"') {
-        if (*p == '\\' && p + 1 < end) {
-          ++p;
-        }
-        ++p;
-      }
-      if (p < end) {
-        ++p;
-      }
-    } else {
-      while (p < end && !IsSpace(*p)) {
-        ++p;
-      }
-    }
-  }
-  *pair_end = p;
-  *c = p;
-  return true;
-}
-
-// The setting whose key is from start to end, or num_settings if there is none.
+// The setting whose key matches [start, end) case-insensitively, or
+// num_settings if there is none.
 static uint8_t SettingFor(
     const ConfigFileSetting* settings, uint8_t num_settings, const char* start,
     const char* end) {
   for (uint8_t i = 0; i < num_settings; ++i) {
     const char* k = settings[i].key;
     const char* t = start;
-    while (*k != '\0' && t < end && *k == *t) {
+    while (*k != '\0' && t < end &&
+           tolower((unsigned char)*k) == tolower((unsigned char)*t)) {
       ++k;
       ++t;
     }
@@ -222,7 +386,7 @@ bool ConfigFileFormatUpdate(
   // Which settings have a pair already, each bit a setting.
   uint32_t written = 0;
   bool has_crlf = false;
-  const char* line = input;
+  const char* line = SkipUtf8Bom(input);
   while (*line != '\0') {
     const char* end = line;
     while (*end != '\0' && *end != '\n') {
@@ -233,37 +397,32 @@ bool ConfigFileFormatUpdate(
       --content_end;
       has_crlf = true;
     }
-    const char* first = line;
-    while (first < content_end && IsSpace(*first)) {
-      ++first;
-    }
-    const char* c = line;
     // Where the line starts in the new file, and whether a pair was removed
     // from it, which can leave nothing on it.
     const uint16_t line_start = writer.length;
     bool was_removed = false;
-    if (first < content_end && *first != '#') {
-      const char* pair_start;
-      const char* key_end;
-      const char* pair_end;
-      const char* copied = line;
-      while (NextPair(&c, content_end, &pair_start, &key_end, &pair_end)) {
-        const uint8_t i =
-            SettingFor(settings, num_settings, pair_start, key_end);
-        if (i < num_settings) {
-          Write(&writer, copied, pair_start);
-          if (settings[i].value != NULL) {
-            WritePair(&writer, &settings[i]);
-          } else {
-            was_removed = true;
-          }
-          written |= (uint32_t)1 << i;
-          copied = pair_end;
-        }
+    const char* cursor = line;
+    const char* copied = line;
+    for (;;) {
+      PairSpan span;
+      const NextPairStatus status = ScanNextPair(&cursor, content_end, &span);
+      if (status != kNextPairOk) {
+        break;
       }
-      c = copied;
+      const uint8_t i =
+          SettingFor(settings, num_settings, span.pair_start, span.key_end);
+      if (i < num_settings) {
+        Write(&writer, copied, span.pair_start);
+        if (settings[i].value != NULL) {
+          WritePair(&writer, &settings[i]);
+        } else {
+          was_removed = true;
+        }
+        written |= (uint32_t)1 << i;
+        copied = span.pair_end;
+      }
     }
-    Write(&writer, c, content_end);
+    Write(&writer, copied, content_end);
     bool is_blank = was_removed;
     for (uint16_t i = line_start; is_blank && i < writer.length; ++i) {
       is_blank = IsSpace(writer.text[i]);

@@ -114,15 +114,17 @@ typedef struct VMConfig {
   VMSpeed speed;
 } VMConfig;
 
-// Optional callback notified when a vm.cfg contains an unrecognized key.
-typedef void (*VMConfigOnIgnoredKey)(
-    const char* path, const char* key, void* context);
+// Optional callback notified when a vm.cfg contains an unrecognized key
+// (value == NULL) or an unrecognized named value for a known key
+// (value != NULL).
+typedef void (*VMConfigOnIgnored)(
+    const char* path, const char* key, const char* value, void* context);
 
 // Parser state passed as context to VMConfigTakePair().
 typedef struct VMConfigParser {
   VMConfig* config;
   char folder[kFSMaxPath + 1];
-  VMConfigOnIgnoredKey on_ignored_key;
+  VMConfigOnIgnored on_ignored;
   void* ignored_context;
 } VMConfigParser;
 
@@ -154,19 +156,22 @@ void VMConfigInit(const VMEntry* vm, VMConfig* config);
 // VMConfigInit() first).
 void VMConfigParserInit(
     VMConfigParser* parser, const VMEntry* vm, VMConfig* config,
-    VMConfigOnIgnoredKey on_ignored_key, void* ignored_context);
+    VMConfigOnIgnored on_ignored, void* ignored_context);
 
 // ConfigFileTakePair callback taking a VMConfigParser* as context.
 bool VMConfigTakePair(
     const char* key, const char* value, void* context,
     char problem[kVMProblemLength + 1]);
 
-// Parse NUL-terminated vm.cfg text in place into config. Returns false, with
-// problem described, if a line or value is not understood; config then holds
-// what was understood before it.
+// Parse NUL-terminated vm.cfg text in place into config. Unknown keys and
+// unknown named values for video_adapter or speed are reported to on_ignored
+// (if non-NULL) and leave their defaults in place. Returns false, with the
+// first problem described, if a line is malformed or a strict setting (drive
+// path, floppy type, memory_kb) is invalid; later valid lines are still read
+// into config.
 bool VMConfigParse(
     const VMEntry* vm, char* text, VMConfig* config,
-    VMConfigOnIgnoredKey on_ignored_key, void* ignored_context,
+    VMConfigOnIgnored on_ignored, void* ignored_context,
     char problem[kVMProblemLength + 1]);
 
 // Format a VM's drives, floppy types, and machine settings into

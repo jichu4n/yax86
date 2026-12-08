@@ -379,9 +379,14 @@ TEST_F(VMFatFsTest, VMOpsEditCloneRenameDescribeAndDelete) {
   ASSERT_EQ(list.num_vms, 2u);
 
   std::vector<std::string> ignored_keys;
-  auto record_ignored = [](const char* path, const char* key, void* context) {
-    static_cast<std::vector<std::string>*>(context)->push_back(
-        std::string(path) + ":" + key);
+  auto record_ignored = [](const char* path, const char* key, const char* value,
+                           void* context) {
+    auto* list = static_cast<std::vector<std::string>*>(context);
+    if (value == nullptr) {
+      list->push_back(std::string(path) + ":" + key);
+    } else {
+      list->push_back(std::string(path) + ":" + key + "=" + value);
+    }
   };
 
   VMOpsContents contents = {};
@@ -419,6 +424,45 @@ TEST_F(VMFatFsTest, VMOpsEditCloneRenameDescribeAndDelete) {
   ASSERT_TRUE(VMOpsFatFsDelete(&hook, &renamed, problem)) << problem;
   EXPECT_EQ(boot_default.value, "");
   EXPECT_FALSE(FSExists("yax86/vm/GAMMA"));
+}
+
+TEST_F(VMFatFsTest, DescribeAndRenameStillSeeDrivesAfterBadLine) {
+  ASSERT_EQ(f_mkdir("yax86/vm/SRC"), FR_OK);
+  ASSERT_EQ(f_mkdir("yax86/vm/OTHER"), FR_OK);
+  WriteFile("yax86/vm/SRC/vm.cfg", "fd1=fd1.img\n");
+  WriteFile("yax86/vm/SRC/fd1.img", "disk");
+  WriteFile(
+      "yax86/vm/OTHER/vm.cfg",
+      "memory_kb=100\n"
+      "not_a_pair\n"
+      "fd1=../SRC/fd1.img\n");
+
+  VMList list = {};
+  VMListFatFsRead(&list);
+  ASSERT_EQ(list.num_vms, 2u);
+
+  VMEntry src = {};
+  VMEntry other = {};
+  ASSERT_TRUE(VMEntryMake("src", &src));
+  ASSERT_TRUE(VMEntryMake("other", &other));
+
+  VMOpsContents contents = {};
+  VMOpsFatFsDescribe(&list, &src, nullptr, nullptr, &contents);
+  EXPECT_EQ(contents.num_users, 1u);
+  EXPECT_STREQ(contents.users[0], "OTHER");
+
+  VMEntry renamed = {};
+  char problem[kVMProblemLength + 1] = {};
+  ASSERT_EQ(
+      VMOpsFatFsRename(
+          &list, nullptr, &src, "dst", nullptr, nullptr, &renamed, problem),
+      kVMOpsDone)
+      << problem;
+
+  VMConfig other_cfg = {};
+  EXPECT_FALSE(
+      VMConfigFatFsRead(&other, &other_cfg, nullptr, nullptr, problem));
+  EXPECT_STREQ(other_cfg.drives[kVMDriveFD1], "yax86/vm/dst/fd1.img");
 }
 
 }  // namespace

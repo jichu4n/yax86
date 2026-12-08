@@ -2,12 +2,13 @@
 
 #include <stdio.h>
 #include <string.h>
+#include <strings.h>
 
 #include "core/platform.h"
-#include "shared/fs/fs_fatfs.h"
 #include "hardware/clocks.h"
 #include "pico/platform.h"
 #include "runtime_log.h"
+#include "shared/fs/fs_fatfs.h"
 
 static const char kSettingsPath[] = "yax86/yax86.cfg";
 static const char kBootDefaultKey[] = "boot_default";
@@ -64,7 +65,7 @@ static bool TakeSystemClockOnly(
     const char* key, const char* value, void* context,
     char problem[kConfigFileProblemLength + 1]) {
   (void)problem;
-  if (strcmp(key, kSystemClockKey) == 0) {
+  if (strcasecmp(key, kSystemClockKey) == 0) {
     SystemClock parsed = kSystemClockDefault;
     if (SettingsSystemClockFromName(value, &parsed)) {
       *(SystemClock*)context = parsed;
@@ -90,9 +91,8 @@ static bool TakeSettingsPair(
   // shows what the settings were read from.
   SYSTEM_INFO(
       "settings_key", Y_LOG_STRING("key", key), Y_LOG_STRING("value", value));
-  if (strcmp(key, kBootDefaultKey) == 0) {
+  if (strcasecmp(key, kBootDefaultKey) == 0) {
     VMEntry entry;
-    settings->boot_default[0] = '\0';
     if (value[0] != '\0' && !VMEntryMake(value, &entry)) {
       snprintf(
           problem, kConfigFileProblemLength + 1,
@@ -103,8 +103,8 @@ static bool TakeSettingsPair(
         settings->boot_default, sizeof(settings->boot_default), "%s", value);
     return true;
   }
-  if (strcmp(key, kBootDelayKey) == 0) {
-    if (strcmp(value, kBootDelayNeverValue) == 0) {
+  if (strcasecmp(key, kBootDelayKey) == 0) {
+    if (strcasecmp(value, kBootDelayNeverValue) == 0) {
       settings->boot_delay = kSettingsBootDelayNever;
       return true;
     }
@@ -119,14 +119,15 @@ static bool TakeSettingsPair(
     settings->boot_delay = (uint8_t)seconds;
     return true;
   }
-  if (strcmp(key, kFontKey) == 0) {
+  if (strcasecmp(key, kFontKey) == 0) {
     if (!Font4x10FromName(value, &settings->font)) {
-      snprintf(problem, kConfigFileProblemLength + 1, "no font %s", value);
-      return false;
+      SYSTEM_WARN(
+          "settings_value_ignored", Y_LOG_STRING("key", kFontKey),
+          Y_LOG_STRING("value", value));
     }
     return true;
   }
-  if (strcmp(key, kDisplayTimeoutKey) == 0) {
+  if (strcasecmp(key, kDisplayTimeoutKey) == 0) {
     uint64_t seconds = 0;
     if (!YLogfmtParseUInt(value, &seconds) ||
         seconds > kSettingsMaxDisplayTimeout) {
@@ -139,7 +140,7 @@ static bool TakeSettingsPair(
     settings->display_timeout = (uint16_t)seconds;
     return true;
   }
-  if (strcmp(key, kDisplayBrightnessKey) == 0) {
+  if (strcasecmp(key, kDisplayBrightnessKey) == 0) {
     uint64_t brightness = 0;
     if (!YLogfmtParseUInt(value, &brightness) ||
         brightness < kSettingsMinDisplayBrightness ||
@@ -155,7 +156,7 @@ static bool TakeSettingsPair(
     settings->has_display_brightness = true;
     return true;
   }
-  if (strcmp(key, kKeyboardBrightnessKey) == 0) {
+  if (strcasecmp(key, kKeyboardBrightnessKey) == 0) {
     uint64_t brightness = 0;
     if (!YLogfmtParseUInt(value, &brightness) ||
         brightness > kSettingsMaxBrightness) {
@@ -169,12 +170,11 @@ static bool TakeSettingsPair(
     settings->has_keyboard_brightness = true;
     return true;
   }
-  if (strcmp(key, kSystemClockKey) == 0) {
+  if (strcasecmp(key, kSystemClockKey) == 0) {
     if (!SettingsSystemClockFromName(value, &settings->system_clock)) {
-      snprintf(
-          problem, kConfigFileProblemLength + 1,
-          "system_clock_mhz is not 250, 300 or 360");
-      return false;
+      SYSTEM_WARN(
+          "settings_value_ignored", Y_LOG_STRING("key", kSystemClockKey),
+          Y_LOG_STRING("value", value));
     }
     return true;
   }
@@ -198,22 +198,22 @@ static bool ReadFile(
   settings->system_clock = kSystemClockDefault;
   const ConfigFileResult result =
       ConfigFileRead(kSettingsPath, TakeSettingsPair, settings, problem);
+  bool ok = result != kConfigFileProblem;
   if (result == kConfigFileMissing) {
     problem[0] = '\0';
-  }
-  if (result == kConfigFileProblem) {
-    return false;
   }
   VMEntry entry;
   if (settings->boot_default[0] != '\0' &&
       (!VMEntryMake(settings->boot_default, &entry) || !FSExists(entry.path))) {
-    snprintf(
-        problem, kConfigFileProblemLength + 1, "no VM named %s",
-        settings->boot_default);
+    if (ok) {
+      snprintf(
+          problem, kConfigFileProblemLength + 1, "no VM named %s",
+          settings->boot_default);
+      ok = false;
+    }
     settings->boot_default[0] = '\0';
-    return false;
   }
-  return true;
+  return ok;
 }
 
 bool SettingsRead(

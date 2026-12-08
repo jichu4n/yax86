@@ -161,11 +161,11 @@ void VMConfigInit(const VMEntry* vm, VMConfig* config) {
 
 void VMConfigParserInit(
     VMConfigParser* parser, const VMEntry* vm, VMConfig* config,
-    VMConfigOnIgnoredKey on_ignored_key, void* ignored_context) {
+    VMConfigOnIgnored on_ignored, void* ignored_context) {
   VMConfigInit(vm, config);
   parser->config = config;
   FSFolderOf(vm->path, parser->folder);
-  parser->on_ignored_key = on_ignored_key;
+  parser->on_ignored = on_ignored;
   parser->ignored_context = ignored_context;
 }
 
@@ -174,27 +174,28 @@ bool VMConfigTakePair(
     char problem[kVMProblemLength + 1]) {
   VMConfigParser* parser = context;
   VMConfig* config = parser->config;
-  if (strcmp(key, kVideoAdapterKey) == 0) {
-    if (!VideoAdapterFromName(value, &config->video_adapter)) {
-      snprintf(
-          problem, kVMProblemLength + 1, "video_adapter is not cga or mda");
-      return false;
+  if (strcasecmp(key, kVideoAdapterKey) == 0) {
+    if (!VideoAdapterFromName(value, &config->video_adapter) &&
+        parser->on_ignored != NULL) {
+      parser->on_ignored(
+          config->entry.path, kVideoAdapterKey, value, parser->ignored_context);
     }
     return true;
   }
   for (uint8_t floppy = 0; floppy < kNumVMFloppyDrives; ++floppy) {
-    if (strcmp(key, kFloppyDriveTypeKeys[floppy]) == 0) {
+    if (strcasecmp(key, kFloppyDriveTypeKeys[floppy]) == 0) {
       if (!FloppyDriveTypeFromName(value, &config->floppy_types[floppy])) {
         snprintf(
             problem, kVMProblemLength + 1,
-            "%s is not 360k, 720k, 1.2m or 1.44m", key);
+            "%s is not 360k, 720k, 1.2m or 1.44m",
+            kFloppyDriveTypeKeys[floppy]);
         return false;
       }
       config->is_present[floppy] = true;
       return true;
     }
   }
-  if (strcmp(key, kMemoryKBKey) == 0) {
+  if (strcasecmp(key, kMemoryKBKey) == 0) {
     uint64_t memory_kb = 0;
     if (!YLogfmtParseUInt(value, &memory_kb) || memory_kb < kVMMinMemoryKB ||
         memory_kb > kVMMaxMemoryKB || memory_kb % kVMMemoryStepKB != 0) {
@@ -207,22 +208,23 @@ bool VMConfigTakePair(
     config->memory_kb = (uint16_t)memory_kb;
     return true;
   }
-  if (strcmp(key, kSpeedKey) == 0) {
-    if (!SpeedFromName(value, &config->speed)) {
-      snprintf(problem, kVMProblemLength + 1, "speed is not 1x or max");
-      return false;
+  if (strcasecmp(key, kSpeedKey) == 0) {
+    if (!SpeedFromName(value, &config->speed) && parser->on_ignored != NULL) {
+      parser->on_ignored(
+          config->entry.path, kSpeedKey, value, parser->ignored_context);
     }
     return true;
   }
   uint8_t drive = 0;
-  while (drive < kNumVMDrives && strcmp(key, kDriveKeys[drive]) != 0) {
+  while (drive < kNumVMDrives && strcasecmp(key, kDriveKeys[drive]) != 0) {
     ++drive;
   }
   if (drive == kNumVMDrives) {
     // A key this firmware does not know, perhaps one a later firmware wrote,
     // is left for whatever reads it, rather than stopping the reading.
-    if (parser->on_ignored_key != NULL) {
-      parser->on_ignored_key(config->entry.path, key, parser->ignored_context);
+    if (parser->on_ignored != NULL) {
+      parser->on_ignored(
+          config->entry.path, key, NULL, parser->ignored_context);
     }
     return true;
   }
@@ -230,7 +232,9 @@ bool VMConfigTakePair(
   if (value[0] == '\0') {
     config->drives[drive][0] = '\0';
   } else if (!FSResolvePath(parser->folder, value, config->drives[drive])) {
-    snprintf(problem, kVMProblemLength + 1, "%s is not a path here", key);
+    snprintf(
+        problem, kVMProblemLength + 1, "%s is not a path here",
+        kDriveKeys[drive]);
     config->drives[drive][0] = '\0';
     return false;
   }
@@ -239,10 +243,10 @@ bool VMConfigTakePair(
 
 bool VMConfigParse(
     const VMEntry* vm, char* text, VMConfig* config,
-    VMConfigOnIgnoredKey on_ignored_key, void* ignored_context,
+    VMConfigOnIgnored on_ignored, void* ignored_context,
     char problem[kVMProblemLength + 1]) {
   VMConfigParser parser;
-  VMConfigParserInit(&parser, vm, config, on_ignored_key, ignored_context);
+  VMConfigParserInit(&parser, vm, config, on_ignored, ignored_context);
   return ConfigFileParse(text, VMConfigTakePair, &parser, problem);
 }
 
