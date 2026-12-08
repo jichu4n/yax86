@@ -185,14 +185,22 @@ export IDF_PATH=~/esp/esp-idf-v6.1.1
   through `shared/config/config_file_fatfs.h`, on the startup task):
   `boot_default` (a VM name in `yax86/vm`; cleared with `settings_problem` if
   missing so the first VM listed boots), `boot_delay` (0 to 60 seconds or
-  `never`, 5 without it), `font` (`ymini`, `atari800`, `miniwi`;
-  any font name the T-Deck does not have is warned as `settings_value_ignored`
-  and skipped so the rest of `yax86.cfg` still reads), `display_timeout` (0 to
+  `never`, case-insensitive, 5 without it), `font` (`ymini`, `atari800`,
+  `miniwi`; any font name the T-Deck does not have is warned as
+  `settings_value_ignored` and keeps the default), `display_timeout` (0 to
   3600 seconds, 120 without it, 0 to stay on), `display_brightness` (1 to 255,
   matching the PicoCalc's scale so one card works on both boards, mapped onto
   the T-Deck's 16 backlight steps via `(v + 15) / 16`), and
-  `keyboard_brightness` (0 to 255, 0 without it). Keys meant for other boards
-  or later firmware are warned and ignored, and a missing card or file keeps
+  `keyboard_brightness` (0 to 255, 0 without it). Both `yax86.cfg` and
+  `vm.cfg` share `shared/config/config_file.c`'s tokenizer (tabs as spaces,
+  leading UTF-8 BOM stripped, case-insensitive keys, spaces/tabs around `=`,
+  `#` comments after leading whitespace or after a value, `#` inside an
+  unquoted word kept, and any number of pairs per line). Keys meant for other
+  boards or later firmware are warned and ignored (`settings_key_ignored` /
+  `vm_config_key_ignored`), unknown `video_adapter`/`speed` values warn
+  (`vm_config_value_ignored`) and keep defaults, malformed lines or invalid
+  values report the first problem while still reading and applying the rest of
+  the file (including `boot_default`), and a missing card or file keeps
   defaults.
 - **Startup launcher, Manage VMs & Settings** (`main/launcher.c`,
   `main/settings_screen.c`, `shared/ui/launcher_menu_screen.c`,

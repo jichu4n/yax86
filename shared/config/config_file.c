@@ -87,14 +87,18 @@ static NextPairStatus ScanNextPair(
   if (p == end || *p != '=') {
     return kNextPairMalformed;
   }
+  const bool has_space_before_eq = p > key_end;
   const char* const eq = p;
   ++p;
-  while (p < end && IsSpace(*p)) {
-    ++p;
+  if (has_space_before_eq) {
+    while (p < end && IsSpace(*p)) {
+      ++p;
+    }
   }
-  if (p == end || *p == '#') {
-    // Empty unquoted value at end of line or before a trailing comment: leave
-    // pair_end right after '=' so updates preserve spaces before '#'.
+  if (p == end || *p == '#' || IsSpace(*p)) {
+    // Empty unquoted value at end of line, before a trailing comment, or
+    // before another pair (`a= b=c`): leave pair_end right after '=' so
+    // updates preserve trailing spaces and following tokens.
     *out = (PairSpan){
         .pair_start = pair_start,
         .key_end = key_end,

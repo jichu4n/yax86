@@ -65,7 +65,7 @@ static bool TakeSystemClockOnly(
     const char* key, const char* value, void* context,
     char problem[kConfigFileProblemLength + 1]) {
   (void)problem;
-  if (strcasecmp(key, kSystemClockKey) == 0) {
+  if (strcmp(key, kSystemClockKey) == 0) {
     SystemClock parsed = kSystemClockDefault;
     if (SettingsSystemClockFromName(value, &parsed)) {
       *(SystemClock*)context = parsed;
@@ -91,7 +91,7 @@ static bool TakeSettingsPair(
   // shows what the settings were read from.
   SYSTEM_INFO(
       "settings_key", Y_LOG_STRING("key", key), Y_LOG_STRING("value", value));
-  if (strcasecmp(key, kBootDefaultKey) == 0) {
+  if (strcmp(key, kBootDefaultKey) == 0) {
     VMEntry entry;
     if (value[0] != '\0' && !VMEntryMake(value, &entry)) {
       snprintf(
@@ -103,7 +103,7 @@ static bool TakeSettingsPair(
         settings->boot_default, sizeof(settings->boot_default), "%s", value);
     return true;
   }
-  if (strcasecmp(key, kBootDelayKey) == 0) {
+  if (strcmp(key, kBootDelayKey) == 0) {
     if (strcasecmp(value, kBootDelayNeverValue) == 0) {
       settings->boot_delay = kSettingsBootDelayNever;
       return true;
@@ -119,7 +119,7 @@ static bool TakeSettingsPair(
     settings->boot_delay = (uint8_t)seconds;
     return true;
   }
-  if (strcasecmp(key, kFontKey) == 0) {
+  if (strcmp(key, kFontKey) == 0) {
     if (!Font4x10FromName(value, &settings->font)) {
       SYSTEM_WARN(
           "settings_value_ignored", Y_LOG_STRING("key", kFontKey),
@@ -127,7 +127,7 @@ static bool TakeSettingsPair(
     }
     return true;
   }
-  if (strcasecmp(key, kDisplayTimeoutKey) == 0) {
+  if (strcmp(key, kDisplayTimeoutKey) == 0) {
     uint64_t seconds = 0;
     if (!YLogfmtParseUInt(value, &seconds) ||
         seconds > kSettingsMaxDisplayTimeout) {
@@ -140,7 +140,7 @@ static bool TakeSettingsPair(
     settings->display_timeout = (uint16_t)seconds;
     return true;
   }
-  if (strcasecmp(key, kDisplayBrightnessKey) == 0) {
+  if (strcmp(key, kDisplayBrightnessKey) == 0) {
     uint64_t brightness = 0;
     if (!YLogfmtParseUInt(value, &brightness) ||
         brightness < kSettingsMinDisplayBrightness ||
@@ -156,7 +156,7 @@ static bool TakeSettingsPair(
     settings->has_display_brightness = true;
     return true;
   }
-  if (strcasecmp(key, kKeyboardBrightnessKey) == 0) {
+  if (strcmp(key, kKeyboardBrightnessKey) == 0) {
     uint64_t brightness = 0;
     if (!YLogfmtParseUInt(value, &brightness) ||
         brightness > kSettingsMaxBrightness) {
@@ -170,7 +170,7 @@ static bool TakeSettingsPair(
     settings->has_keyboard_brightness = true;
     return true;
   }
-  if (strcasecmp(key, kSystemClockKey) == 0) {
+  if (strcmp(key, kSystemClockKey) == 0) {
     if (!SettingsSystemClockFromName(value, &settings->system_clock)) {
       SYSTEM_WARN(
           "settings_value_ignored", Y_LOG_STRING("key", kSystemClockKey),

@@ -46,7 +46,7 @@ static bool TakeSettingsPair(
     const char* key, const char* value, void* context,
     char problem[kConfigFileProblemLength + 1]) {
   Settings* settings = context;
-  if (strcasecmp(key, kBootDefaultKey) == 0) {
+  if (strcmp(key, kBootDefaultKey) == 0) {
     VMEntry entry;
     if (value[0] != '\0' && !VMEntryMake(value, &entry)) {
       snprintf(
@@ -58,7 +58,7 @@ static bool TakeSettingsPair(
         settings->boot_default, sizeof(settings->boot_default), "%s", value);
     return true;
   }
-  if (strcasecmp(key, kBootDelayKey) == 0) {
+  if (strcmp(key, kBootDelayKey) == 0) {
     if (strcasecmp(value, kBootDelayNeverValue) == 0) {
       settings->boot_delay = kSettingsBootDelayNever;
       return true;
@@ -74,7 +74,7 @@ static bool TakeSettingsPair(
     settings->boot_delay = (uint8_t)seconds;
     return true;
   }
-  if (strcasecmp(key, kFontKey) == 0) {
+  if (strcmp(key, kFontKey) == 0) {
     if (!Font4x9FromName(value, &settings->font)) {
       STARTUP_WARN(
           "settings_value_ignored", Y_LOG_STRING("key", kFontKey),
@@ -82,7 +82,7 @@ static bool TakeSettingsPair(
     }
     return true;
   }
-  if (strcasecmp(key, kDisplayTimeoutKey) == 0) {
+  if (strcmp(key, kDisplayTimeoutKey) == 0) {
     uint64_t seconds = 0;
     if (!YLogfmtParseUInt(value, &seconds) ||
         seconds > kSettingsMaxDisplayTimeout) {
@@ -95,7 +95,7 @@ static bool TakeSettingsPair(
     settings->display_timeout = (uint16_t)seconds;
     return true;
   }
-  if (strcasecmp(key, kDisplayBrightnessKey) == 0) {
+  if (strcmp(key, kDisplayBrightnessKey) == 0) {
     uint64_t brightness = 0;
     if (!YLogfmtParseUInt(value, &brightness) ||
         brightness < kSettingsMinDisplayBrightness ||
@@ -111,7 +111,7 @@ static bool TakeSettingsPair(
     settings->has_display_backlight = true;
     return true;
   }
-  if (strcasecmp(key, kKeyboardBrightnessKey) == 0) {
+  if (strcmp(key, kKeyboardBrightnessKey) == 0) {
     uint64_t brightness = 0;
     if (!YLogfmtParseUInt(value, &brightness) ||
         brightness > kSettingsMaxBrightness) {

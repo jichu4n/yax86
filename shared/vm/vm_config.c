@@ -174,7 +174,7 @@ bool VMConfigTakePair(
     char problem[kVMProblemLength + 1]) {
   VMConfigParser* parser = context;
   VMConfig* config = parser->config;
-  if (strcasecmp(key, kVideoAdapterKey) == 0) {
+  if (strcmp(key, kVideoAdapterKey) == 0) {
     if (!VideoAdapterFromName(value, &config->video_adapter) &&
         parser->on_ignored != NULL) {
       parser->on_ignored(
@@ -183,7 +183,7 @@ bool VMConfigTakePair(
     return true;
   }
   for (uint8_t floppy = 0; floppy < kNumVMFloppyDrives; ++floppy) {
-    if (strcasecmp(key, kFloppyDriveTypeKeys[floppy]) == 0) {
+    if (strcmp(key, kFloppyDriveTypeKeys[floppy]) == 0) {
       if (!FloppyDriveTypeFromName(value, &config->floppy_types[floppy])) {
         snprintf(
             problem, kVMProblemLength + 1,
@@ -195,7 +195,7 @@ bool VMConfigTakePair(
       return true;
     }
   }
-  if (strcasecmp(key, kMemoryKBKey) == 0) {
+  if (strcmp(key, kMemoryKBKey) == 0) {
     uint64_t memory_kb = 0;
     if (!YLogfmtParseUInt(value, &memory_kb) || memory_kb < kVMMinMemoryKB ||
         memory_kb > kVMMaxMemoryKB || memory_kb % kVMMemoryStepKB != 0) {
@@ -208,7 +208,7 @@ bool VMConfigTakePair(
     config->memory_kb = (uint16_t)memory_kb;
     return true;
   }
-  if (strcasecmp(key, kSpeedKey) == 0) {
+  if (strcmp(key, kSpeedKey) == 0) {
     if (!SpeedFromName(value, &config->speed) && parser->on_ignored != NULL) {
       parser->on_ignored(
           config->entry.path, kSpeedKey, value, parser->ignored_context);
@@ -216,7 +216,7 @@ bool VMConfigTakePair(
     return true;
   }
   uint8_t drive = 0;
-  while (drive < kNumVMDrives && strcasecmp(key, kDriveKeys[drive]) != 0) {
+  while (drive < kNumVMDrives && strcmp(key, kDriveKeys[drive]) != 0) {
     ++drive;
   }
   if (drive == kNumVMDrives) {

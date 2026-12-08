@@ -207,6 +207,34 @@ TEST(ConfigFileTest, HandlesQuotedEscapesHashEmptyAndEqualsInValues) {
       "expr=\"c=d\"\n");
 }
 
+TEST(ConfigFileTest, EmptyValueBeforeAnotherPairDoesNotEatNextPair) {
+  const char* input = "a= b=c\n";
+  std::string parse_in = input;
+  PairList pairs;
+  char problem[kConfigFileProblemLength + 1] = {};
+
+  ASSERT_TRUE(ConfigFileParse(&parse_in[0], CollectPair, &pairs, problem))
+      << problem;
+  ASSERT_EQ(pairs.size(), 2u);
+  EXPECT_EQ(pairs[0], std::make_pair(std::string("a"), std::string("")));
+  EXPECT_EQ(pairs[1], std::make_pair(std::string("b"), std::string("c")));
+
+  const ConfigFileSetting setting = {"a", "z"};
+  char output[kConfigFileMaxBytes + 1] = {};
+  uint16_t length = 0;
+  ASSERT_TRUE(ConfigFileFormatUpdate(
+      input, &setting, 1, output, sizeof(output), &length, problem))
+      << problem;
+  EXPECT_STREQ(output, "a=z b=c\n");
+
+  // Asymmetric space only after '=' (`font= ymini`) is not guessed as
+  // `font=ymini`.
+  std::string asymmetric = "font= ymini\n";
+  pairs.clear();
+  EXPECT_FALSE(ConfigFileParse(&asymmetric[0], CollectPair, &pairs, problem));
+  EXPECT_STREQ(problem, "line 1 is not key=value pairs");
+}
+
 TEST(ConfigFileTest, SkipsBadQuotesAndPreservesMalformedLinesOnUpdate) {
   const char* input =
       "note=\"unterminated\n"
