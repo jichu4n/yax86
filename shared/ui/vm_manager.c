@@ -5,7 +5,7 @@
 #include <string.h>
 
 #include "shared/ui/list_box.h"
-#include "shared/vm/vm_config_fatfs.h"
+#include "shared/vm/vm_config.h"
 
 enum {
   kBytesPerKB = 1024,
@@ -66,7 +66,7 @@ void VMManagerLogIgnored(
 bool VMManagerReadConfig(
     const VMManager* vm_manager, const VMEntry* vm, VMConfig* config,
     char problem[kVMProblemLength + 1]) {
-  return VMConfigFatFsRead(
+  return VMConfigRead(
       vm, config, VMManagerLogIgnored, (void*)vm_manager, problem);
 }
 

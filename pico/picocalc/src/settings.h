@@ -28,7 +28,7 @@
 
 #include "shared/fonts/font_4x10.h"
 #include "shared/settings/settings.h"
-#include "vm_config.h"
+#include "shared/vm/vm_config.h"
 
 // System clock presets applied at power on.
 typedef enum SystemClock {
@@ -86,7 +86,7 @@ bool SettingsRead(
     Settings* settings, char problem[kConfigFileProblemLength + 1]);
 
 // Make the VM named name the boot_default of settings and of the card's
-// file, through CardSettingsFatFsUpdate(); or with name empty, clear it, so
+// file, through CardSettingsUpdate(); or with name empty, clear it, so
 // that the first VM listed is the default. Returns false, with the problem
 // described and settings left as they were, if the file could not be read
 // or written.

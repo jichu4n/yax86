@@ -4,7 +4,7 @@
 #include <stdio.h>
 
 #include "shared/fs/fs_path.h"
-#include "shared/vm/vm_config_fatfs.h"
+#include "shared/vm/vm_config.h"
 
 enum {
   // Fits on an 80-column status row with a terminating NUL byte.
@@ -51,7 +51,7 @@ static void SaveFloppy(
         problem, sizeof(problem), "%s", DiskImageDescribeStatus(card_status));
   } else {
     is_saved =
-        VMConfigFatFsSaveDrive(session->vm, kVMDriveFD1 + drive, path, problem);
+        VMConfigSaveDrive(session->vm, kVMDriveFD1 + drive, path, problem);
   }
   if (!is_saved) {
     char message[kMessageBufferSize];

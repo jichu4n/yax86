@@ -17,7 +17,7 @@
 
 #include "core/fdc.h"
 #include "floppy.h"
-#include "vm_config.h"
+#include "shared/vm/vm_config.h"
 
 typedef struct EmulatorSession {
   // The VM's configuration, which the launcher read from its vm.cfg, or NULL

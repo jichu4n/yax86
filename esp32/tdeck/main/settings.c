@@ -4,7 +4,7 @@
 
 #include "console.h"
 #include "sdcard.h"
-#include "shared/settings/settings_fatfs.h"
+#include "shared/settings/settings.h"
 
 // Map yax86.cfg's 1..255 display_brightness onto the T-Deck's 1..16 backlight
 // steps: 1..16 -> 1, 17..32 -> 2, ..., 241..255 -> 16.
@@ -79,7 +79,7 @@ bool SettingsRead(
       .on_ignored = OnSettingsIgnored,
       .context = settings,
   };
-  const bool ok = CardSettingsFatFsRead(&card, &hooks, problem);
+  const bool ok = CardSettingsRead(&card, &hooks, problem);
   ApplyCardSettings(settings, &card);
   if (!ok) {
     STARTUP_WARN("settings_problem", Y_LOG_STRING("problem", problem));
@@ -105,7 +105,7 @@ bool SettingsSaveBootDefault(
     Settings* settings, const char* name,
     char problem[kConfigFileProblemLength + 1]) {
   if (!CheckWritableCard(problem) ||
-      !CardSettingsFatFsSaveBootDefault(name, problem)) {
+      !CardSettingsSaveBootDefault(name, problem)) {
     return false;
   }
   snprintf(settings->boot_default, sizeof(settings->boot_default), "%s", name);
@@ -117,7 +117,7 @@ bool SettingsSaveBootDelay(
     char problem[kConfigFileProblemLength + 1]) {
   settings->boot_delay = boot_delay;
   return CheckWritableCard(problem) &&
-         CardSettingsFatFsSaveBootDelay(boot_delay, problem);
+         CardSettingsSaveBootDelay(boot_delay, problem);
 }
 
 bool SettingsSaveFont(
@@ -125,7 +125,7 @@ bool SettingsSaveFont(
     char problem[kConfigFileProblemLength + 1]) {
   settings->font = font;
   return CheckWritableCard(problem) &&
-         CardSettingsFatFsSaveFont(Font4x9Name(font), problem);
+         CardSettingsSaveFont(Font4x9Name(font), problem);
 }
 
 bool SettingsSaveDisplayTimeout(
@@ -133,7 +133,7 @@ bool SettingsSaveDisplayTimeout(
     char problem[kConfigFileProblemLength + 1]) {
   settings->display_timeout = seconds;
   return CheckWritableCard(problem) &&
-         CardSettingsFatFsSaveDisplayTimeout(seconds, problem);
+         CardSettingsSaveDisplayTimeout(seconds, problem);
 }
 
 bool SettingsSaveDisplayBacklight(
@@ -142,7 +142,7 @@ bool SettingsSaveDisplayBacklight(
   settings->display_backlight = level;
   settings->has_display_backlight = true;
   return CheckWritableCard(problem) &&
-         CardSettingsFatFsSaveDisplayBrightness(
+         CardSettingsSaveDisplayBrightness(
              UnmapDisplayBacklight(level), problem);
 }
 
@@ -152,5 +152,5 @@ bool SettingsSaveKeyboardBacklight(
   settings->keyboard_backlight = level;
   settings->has_keyboard_backlight = true;
   return CheckWritableCard(problem) &&
-         CardSettingsFatFsSaveKeyboardBrightness(level, problem);
+         CardSettingsSaveKeyboardBrightness(level, problem);
 }

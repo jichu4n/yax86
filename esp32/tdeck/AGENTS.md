@@ -175,7 +175,7 @@ export IDF_PATH=~/esp/esp-idf-v6.1.1
   with `FF_FS_REENTRANT 0` and neither FatFs nor `sdmmc_card_t` is thread-safe,
   so card access has a single owner at all times: startup (`app_main`) performs
   all startup FatFs calls (`SdcardStart`, `SettingsRead`, `VMListRead`,
-  `VMConfigFatFsRead`, and `OpenDrives` inside `EmulatorStart`) strictly before
+  `VMConfigRead`, and `OpenDrives` inside `EmulatorStart`) strictly before
   spawning `EmulatorTask`. When a VM boots from the card, `EmulatorTask` takes
   sole ownership of the card and `SdcardRunReadTest()` is skipped; when no VM
   boots, `app_main` marks the read test active (`SdcardBeginReadTest()`) before
@@ -183,8 +183,7 @@ export IDF_PATH=~/esp/esp-idf-v6.1.1
   access calls `SdcardWaitReadTest()` first so FatFs and `sdmmc_card_t` remain
   single-owner at all times.
 - **Settings are read from and saved to `yax86/yax86.cfg`** (`main/settings.c`,
-  wrapping `shared/settings/settings.c` and `settings_fatfs.c`, on the startup
-  task):
+  wrapping `shared/settings/settings.c`, on the startup task):
   `boot_default` (a VM name in `yax86/vm`; cleared with `settings_problem` if
   missing so the first VM listed boots), `boot_delay` (0 to 60 seconds or
   `never`, case-insensitive, 5 without it), `font` (`ymini`, `atari800`,

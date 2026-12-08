@@ -5,8 +5,8 @@
 
 #include "display.h"
 #include "pico/time.h"
+#include "shared/vm/vm_config.h"
 #include "status_bar.h"
-#include "vm_config.h"
 
 enum {
   // How long a drive's light stays on after it was last used, so that a

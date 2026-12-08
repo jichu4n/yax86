@@ -3,6 +3,8 @@
 #ifndef YAX86_SHARED_FS_FATFS_TEST_DISK_H
 #define YAX86_SHARED_FS_FATFS_TEST_DISK_H
 
+#include <string>
+
 namespace fatfs_test {
 
 // Format a fresh 128 KB (256-sector) FAT12 volume in memory and mark drive 0
@@ -15,6 +17,12 @@ void FormatFreshFat16Disk();
 
 // Mark drive 0 as unavailable (simulating no SD card inserted).
 void EjectDisk();
+
+// Create or overwrite path on the mounted test volume with text.
+void WriteFile(const char* path, const std::string& text);
+
+// Read the entire contents of path from the mounted test volume.
+std::string ReadFile(const char* path);
 
 }  // namespace fatfs_test
 

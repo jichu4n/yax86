@@ -1,7 +1,10 @@
 #include "shared/fs/fatfs_test_disk.h"
 
+#include <gtest/gtest.h>
+
 #include <cstdint>
 #include <cstring>
+#include <string>
 #include <vector>
 
 // diskio.h depends on types from ff.h.
@@ -125,6 +128,40 @@ void FormatFreshFat16Disk() {
 }
 
 void EjectDisk() { g_disk_ready = false; }
+
+void WriteFile(const char* path, const std::string& text) {
+  FIL file;
+  ASSERT_EQ(f_open(&file, path, FA_WRITE | FA_CREATE_ALWAYS), FR_OK) << path;
+  UINT written = 0;
+  const FRESULT write_res =
+      f_write(&file, text.data(), static_cast<UINT>(text.size()), &written);
+  const FRESULT close_res = f_close(&file);
+  ASSERT_EQ(write_res, FR_OK) << path;
+  ASSERT_EQ(written, text.size()) << path;
+  ASSERT_EQ(close_res, FR_OK) << path;
+}
+
+std::string ReadFile(const char* path) {
+  FIL file;
+  const FRESULT open_res = f_open(&file, path, FA_READ);
+  EXPECT_EQ(open_res, FR_OK) << path;
+  if (open_res != FR_OK) {
+    return {};
+  }
+  std::string out;
+  char buf[512];
+  for (;;) {
+    UINT read = 0;
+    const FRESULT read_res = f_read(&file, buf, sizeof(buf), &read);
+    EXPECT_EQ(read_res, FR_OK) << path;
+    if (read_res != FR_OK || read == 0) {
+      break;
+    }
+    out.append(buf, read);
+  }
+  EXPECT_EQ(f_close(&file), FR_OK) << path;
+  return out;
+}
 
 }  // namespace fatfs_test
 

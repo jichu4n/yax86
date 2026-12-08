@@ -93,7 +93,7 @@ void VMManagerShowProblem(
 void VMManagerLogIgnored(
     const char* path, const char* key, const char* value, void* context);
 
-// Read vm's configuration via VMConfigFatFsRead(), logging unknown keys and
+// Read vm's configuration via VMConfigRead(), logging unknown keys and
 // named values through VMManagerLogIgnored().
 bool VMManagerReadConfig(
     const VMManager* vm_manager, const VMEntry* vm, VMConfig* config,

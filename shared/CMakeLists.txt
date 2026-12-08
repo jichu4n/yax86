@@ -44,13 +44,7 @@ add_library(yax86_shared_config STATIC
   config/config_file.c
 )
 target_include_directories(yax86_shared_config PUBLIC "${CMAKE_SOURCE_DIR}")
-target_link_libraries(yax86_shared_config PUBLIC yax86_core yax86_shared_fs)
-
-add_library(yax86_shared_config_fatfs STATIC
-  config/config_file_fatfs.c
-)
-target_include_directories(yax86_shared_config_fatfs PUBLIC "${CMAKE_SOURCE_DIR}")
-target_link_libraries(yax86_shared_config_fatfs PUBLIC yax86_shared_config yax86_shared_fatfs)
+target_link_libraries(yax86_shared_config PUBLIC yax86_core yax86_shared_fs yax86_shared_fatfs)
 
 add_library(yax86_shared_debug STATIC
   debug/debug_protocol.c
@@ -90,13 +84,7 @@ add_library(yax86_shared_settings STATIC
   settings/settings.c
 )
 target_include_directories(yax86_shared_settings PUBLIC "${CMAKE_SOURCE_DIR}")
-target_link_libraries(yax86_shared_settings PUBLIC yax86_core yax86_shared_config yax86_shared_vm)
-
-add_library(yax86_shared_settings_fatfs STATIC
-  settings/settings_fatfs.c
-)
-target_include_directories(yax86_shared_settings_fatfs PUBLIC "${CMAKE_SOURCE_DIR}")
-target_link_libraries(yax86_shared_settings_fatfs PUBLIC yax86_shared_settings yax86_shared_config_fatfs yax86_shared_fs yax86_shared_fatfs)
+target_link_libraries(yax86_shared_settings PUBLIC yax86_core yax86_shared_config yax86_shared_fs yax86_shared_vm yax86_shared_fatfs)
 
 add_library(yax86_shared_ui STATIC
   ui/boot_delay_screen.c
@@ -130,12 +118,11 @@ target_link_libraries(yax86_shared_ui PUBLIC yax86_shared_vm yax86_shared_fs yax
 add_library(yax86_shared_vm STATIC
   vm/floppy_session.c
   vm/vm_config.c
-  vm/vm_config_fatfs.c
   vm/vm_list.c
   vm/vm_ops.c
 )
 target_include_directories(yax86_shared_vm PUBLIC "${CMAKE_SOURCE_DIR}")
-target_link_libraries(yax86_shared_vm PUBLIC yax86_core yax86_shared_config yax86_shared_config_fatfs yax86_shared_disk yax86_shared_fs yax86_shared_fatfs)
+target_link_libraries(yax86_shared_vm PUBLIC yax86_core yax86_shared_config yax86_shared_disk yax86_shared_fs yax86_shared_fatfs)
 
 include(GoogleTest)
 
@@ -143,16 +130,12 @@ add_executable(boot_watcher_tests boot/boot_watcher_test.cpp)
 target_link_libraries(boot_watcher_tests PRIVATE yax86_shared_boot gtest_main)
 gtest_discover_tests(boot_watcher_tests)
 
-add_executable(config_file_tests config/config_file_test.cpp)
-target_link_libraries(config_file_tests PRIVATE yax86_shared_config gtest_main)
-gtest_discover_tests(config_file_tests)
-
-add_executable(config_file_fatfs_tests
-  config/config_file_fatfs_test.cpp
+add_executable(config_file_tests
+  config/config_file_test.cpp
   fs/fatfs_test_disk.cpp
 )
-target_link_libraries(config_file_fatfs_tests PRIVATE yax86_shared_config_fatfs yax86_shared_fs gtest_main)
-gtest_discover_tests(config_file_fatfs_tests)
+target_link_libraries(config_file_tests PRIVATE yax86_shared_config yax86_shared_fs gtest_main)
+gtest_discover_tests(config_file_tests)
 
 add_executable(debug_protocol_tests debug/debug_protocol_test.cpp)
 target_link_libraries(debug_protocol_tests PRIVATE yax86_shared_debug gtest_main)
@@ -178,16 +161,12 @@ add_executable(pacer_tests pacing/pacer_test.cpp)
 target_link_libraries(pacer_tests PRIVATE yax86_shared_pacing gtest_main)
 gtest_discover_tests(pacer_tests)
 
-add_executable(settings_tests settings/settings_test.cpp)
-target_link_libraries(settings_tests PRIVATE yax86_shared_settings gtest_main)
-gtest_discover_tests(settings_tests)
-
-add_executable(settings_fatfs_tests
-  settings/settings_fatfs_test.cpp
+add_executable(settings_tests
+  settings/settings_test.cpp
   fs/fatfs_test_disk.cpp
 )
-target_link_libraries(settings_fatfs_tests PRIVATE yax86_shared_settings_fatfs gtest_main)
-gtest_discover_tests(settings_fatfs_tests)
+target_link_libraries(settings_tests PRIVATE yax86_shared_settings gtest_main)
+gtest_discover_tests(settings_tests)
 
 add_executable(ui_tests
   ui/ui_test.cpp
@@ -206,7 +185,10 @@ add_executable(disk_tests
 target_link_libraries(disk_tests PRIVATE yax86_shared_disk gtest_main)
 gtest_discover_tests(disk_tests)
 
-add_executable(vm_config_tests vm/vm_config_test.cpp)
+add_executable(vm_config_tests
+  vm/vm_config_test.cpp
+  fs/fatfs_test_disk.cpp
+)
 target_link_libraries(vm_config_tests PRIVATE yax86_shared_vm gtest_main)
 gtest_discover_tests(vm_config_tests)
 

@@ -11,9 +11,9 @@
 #include "shared/ui/box.h"
 #include "shared/ui/list_box.h"
 #include "shared/ui/ui_hints.h"
+#include "shared/vm/vm_config.h"
 #include "status_bar.h"
 #include "text.h"
-#include "vm_config.h"
 
 // Cast to uint32_t rather than comparing distinct enums (-Wenum-compare).
 _Static_assert(

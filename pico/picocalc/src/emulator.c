@@ -30,6 +30,7 @@
 #include "shared/pacing/pacer.h"
 #include "shared/ui/screen.h"
 #include "shared/ui/status_screen.h"
+#include "shared/vm/vm_config.h"
 #include "shared/vm/vm_list.h"
 #include "southbridge.h"
 #include "speaker.h"
@@ -37,7 +38,6 @@
 #include "status_bar.h"
 #include "typing.h"
 #include "usb_storage.h"
-#include "vm_config.h"
 #include "yax86_pico.h"
 
 // Whether the guest's screen is drawn. Building with it off gives an image

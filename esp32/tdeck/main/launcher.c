@@ -26,7 +26,7 @@
 #include "shared/ui/screen.h"
 #include "shared/ui/usb_storage_screen.h"
 #include "shared/ui/vm_manager_screen.h"
-#include "shared/vm/vm_config_fatfs.h"
+#include "shared/vm/vm_config.h"
 #include "status_bar.h"
 #include "usb_storage.h"
 
@@ -169,7 +169,7 @@ static Y_NOINLINE void SaveBootDefault(const char* name) {
 static Y_NOINLINE bool LoadSelectedVM(uint8_t index, VMConfig* vm) {
   const VMEntry* entry = &g_vms->vms[index];
   char problem[kVMProblemLength + 1];
-  if (VMConfigFatFsRead(entry, vm, LogIgnoredVM, NULL, problem)) {
+  if (VMConfigRead(entry, vm, LogIgnoredVM, NULL, problem)) {
     STARTUP_INFO(
         "vm_loaded", Y_LOG_STRING("path", entry->path),
         Y_LOG_STRING(

@@ -413,12 +413,12 @@ PICO_SDK_PATH=/usr/share/pico-sdk ./pico/picocalc/build.sh pico2
 
 - **The card's data is three models**, each a struct and the functions
   that act on one through a pointer, with the caller owning the instance:
-  `src/settings.c`, the card's settings; `src/vm_config.c`, one VM's
+  `src/settings.c`, the card's settings; `shared/vm/vm_config.c`, one VM's
   `vm.cfg`; and `shared/vm/vm_list.c` / `shared/vm/vm_ops.c`, the list of VMs
   and what changes them as folders, which are create, edit configuration,
   rename, clone and delete.
   Rename and delete keep `boot_default` naming a VM that is there.
-- **A VM is a folder in `yax86/vm`**, `src/vm_config.c`, holding `vm.cfg`,
+- **A VM is a folder in `yax86/vm`**, `shared/vm/vm_config.c`, holding `vm.cfg`,
   which names its drives' images, its video adapter and its memory size, and
   the images that are its own. Every folder there with a `vm.cfg` is one, named
   for the folder, and there are no VMs anywhere else. Config files
@@ -610,12 +610,11 @@ PICO_SDK_PATH=/usr/share/pico-sdk ./pico/picocalc/build.sh pico2
   read-only floppy in flash** and no other drive has a disk, so a PicoCalc
   with no card still boots; without a card, at once, with no list. No image on the card is looked for by name:
   every image a VM uses is one its `vm.cfg` names.
-- **`shared/config/config_file.c` and `config_file_fatfs.c` read and update
-  every configuration file** (with `shared/settings/settings.c` and
-  `settings_fatfs.c` parsing and saving `yax86/yax86.cfg`, wrapped by
-  `src/settings.c` for PicoCalc's font table, `system_clock_mhz`, and card
-  mounting): `ConfigFileFatFsRead()` hands each pair to the caller, and
-  `ConfigFileFatFsUpdate()` sets keys to new values. An update changes only
+- **`shared/config/config_file.c` reads and updates every configuration file**
+  (with `shared/settings/settings.c` parsing and saving `yax86/yax86.cfg`,
+  wrapped by `src/settings.c` for PicoCalc's font table, `system_clock_mhz`,
+  and card mounting): `ConfigFileRead()` hands each pair to the caller, and
+  `ConfigFileUpdate()` sets keys to new values. An update changes only
   those pairs, where they stand: comments, other pairs and line ends stay,
   a key with no pair gains a line at the end, and a missing file is
   created. Values are written with the core's `YLogfmtLine`, so they are

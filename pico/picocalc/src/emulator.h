@@ -29,8 +29,8 @@
 
 #include "init.h"
 #include "settings.h"
+#include "shared/vm/vm_config.h"
 #include "shared/vm/vm_list.h"
-#include "vm_config.h"
 
 // Set the emulator up, before launcher mode: with what initializing the
 // system found, the card's VMs and settings as the launcher reads them, and

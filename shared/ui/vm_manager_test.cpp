@@ -13,7 +13,7 @@
 #include "shared/ui/ui_hints.h"
 #include "shared/ui/vm_config_screen.h"
 #include "shared/ui/vm_manager_screen.h"
-#include "shared/vm/vm_config_fatfs.h"
+#include "shared/vm/vm_config.h"
 
 namespace {
 

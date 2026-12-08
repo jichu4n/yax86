@@ -5,7 +5,7 @@
 #include <strings.h>
 
 #include "ff.h"
-#include "shared/vm/vm_config_fatfs.h"
+#include "shared/vm/vm_config.h"
 
 static const char kConfigFile[] = "vm.cfg";
 
@@ -99,7 +99,7 @@ static void Describe(
       FSDescribeResult(result));
 }
 
-// Scratch storage kept off the stack, since ConfigFileFatFsUpdate() runs under
+// Scratch storage kept off the stack, since ConfigFileUpdate() runs under
 // these functions. The operations are not reentrant, so config (used by
 // Describe/Rename/Clone) and blank_paths (used by Create/Edit) share storage,
 // as do the pair of folder paths.
@@ -119,8 +119,7 @@ static bool Retarget(
     VMConfigOnIgnored on_ignored, void* ignored_context,
     char problem[kVMProblemLength + 1]) {
   char ignored[kVMProblemLength + 1];
-  VMConfigFatFsRead(
-      vm, &g_scratch.config, on_ignored, ignored_context, ignored);
+  VMConfigRead(vm, &g_scratch.config, on_ignored, ignored_context, ignored);
   for (uint8_t drive = 0; drive < kNumVMDrives; ++drive) {
     const char* path = g_scratch.config.drives[drive];
     if (!FSIsInFolder(path, from)) {
@@ -134,7 +133,7 @@ static bool Retarget(
           problem, kVMProblemLength + 1, "A disk's path would be too long");
       return false;
     }
-    if (!VMConfigFatFsSaveDrive(&g_scratch.config, drive, rebased, problem)) {
+    if (!VMConfigSaveDrive(&g_scratch.config, drive, rebased, problem)) {
       return false;
     }
   }
@@ -172,7 +171,7 @@ void VMOpsDescribe(
       continue;
     }
     char ignored[kVMProblemLength + 1];
-    VMConfigFatFsRead(
+    VMConfigRead(
         other, &g_scratch.config, on_ignored, ignored_context, ignored);
     for (uint8_t drive = 0; drive < kNumVMDrives; ++drive) {
       if (FSIsInFolder(g_scratch.config.drives[drive], folder)) {
@@ -306,7 +305,7 @@ static bool WriteConfig(
   if (result != FR_OK) {
     Describe("make the disks of", vm, result, problem);
   } else if (
-      VMConfigFatFsSave(vm, g_paths, drives->floppy_types, machine, problem)) {
+      VMConfigSave(vm, g_paths, drives->floppy_types, machine, problem)) {
     return true;
   }
   for (uint8_t drive = 0; drive < written; ++drive) {

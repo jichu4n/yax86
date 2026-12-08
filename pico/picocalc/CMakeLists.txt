@@ -136,7 +136,6 @@ add_executable(yax86_picocalc
     src/system_clock_screen.c
     src/settings.c
     src/settings_screen.c
-    src/vm_config.c
     src/floppy.c
     src/harddisk.c
     src/font_screen.c
@@ -159,7 +158,6 @@ add_executable(yax86_picocalc
     src/usb_storage.c
     "${YAX86_ROOT}/shared/boot/boot_watcher.c"
     "${YAX86_ROOT}/shared/config/config_file.c"
-    "${YAX86_ROOT}/shared/config/config_file_fatfs.c"
     "${YAX86_ROOT}/shared/debug/debug_protocol.c"
     "${YAX86_ROOT}/shared/disk/disk_image.c"
     "${YAX86_ROOT}/shared/disk/floppy.c"
@@ -170,7 +168,6 @@ add_executable(yax86_picocalc
     "${YAX86_ROOT}/shared/fs/fs.c"
     "${YAX86_ROOT}/shared/pacing/pacer.c"
     "${YAX86_ROOT}/shared/settings/settings.c"
-    "${YAX86_ROOT}/shared/settings/settings_fatfs.c"
     "${YAX86_ROOT}/shared/ui/boot_delay_screen.c"
     "${YAX86_ROOT}/shared/ui/box.c"
     "${YAX86_ROOT}/shared/ui/browser_screen.c"
@@ -197,7 +194,6 @@ add_executable(yax86_picocalc
     "${YAX86_ROOT}/shared/ui/vm_video_adapter_screen.c"
     "${YAX86_ROOT}/shared/vm/floppy_session.c"
     "${YAX86_ROOT}/shared/vm/vm_config.c"
-    "${YAX86_ROOT}/shared/vm/vm_config_fatfs.c"
     "${YAX86_ROOT}/shared/vm/vm_list.c"
     "${YAX86_ROOT}/shared/vm/vm_ops.c"
     "${fatfs_dir}/ff.c"

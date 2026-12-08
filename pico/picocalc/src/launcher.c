@@ -160,13 +160,37 @@ static void SaveBootDefault(const char* name) {
   StatusBarClearProblem();
 }
 
+static __noinline void LogIgnoredVM(
+    const char* path, const char* key, const char* value,
+    Y_UNUSED void* context) {
+  if (value == NULL) {
+    SYSTEM_WARN(
+        "vm_config_key_ignored", Y_LOG_STRING("path", path),
+        Y_LOG_STRING("key", key));
+  } else {
+    SYSTEM_WARN(
+        "vm_config_value_ignored", Y_LOG_STRING("path", path),
+        Y_LOG_STRING("key", key), Y_LOG_STRING("value", value));
+  }
+}
+
+static bool ReadVMConfig(
+    const VMEntry* vm, VMConfig* config, char problem[kVMProblemLength + 1]) {
+  if (DiskImageMountCard() != kDiskImageOpen) {
+    VMConfigInit(vm, config);
+    snprintf(problem, kVMProblemLength + 1, "no SD card to read");
+    return false;
+  }
+  return VMConfigRead(vm, config, LogIgnoredVM, NULL, problem);
+}
+
 // Load the VM at index in g_vms to start it: read its vm.cfg into *config,
 // and make it the default. Returns false, with its problem shown on the
 // launcher menu, if it does not read.
 static __noinline bool LoadSelectedVM(uint8_t index, VMConfig* config) {
   const VMEntry* vm = &g_vms->vms[index];
   char problem[kVMProblemLength + 1];
-  if (VMConfigRead(vm, config, problem)) {
+  if (ReadVMConfig(vm, config, problem)) {
     SYSTEM_INFO(
         "vm_loaded", Y_LOG_STRING("path", vm->path),
         Y_LOG_STRING(

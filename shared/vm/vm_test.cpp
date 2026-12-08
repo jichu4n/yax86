@@ -9,7 +9,7 @@
 #include "shared/fs/fatfs_test_disk.h"
 #include "shared/fs/fs.h"
 #include "shared/vm/floppy_session.h"
-#include "shared/vm/vm_config_fatfs.h"
+#include "shared/vm/vm_config.h"
 #include "shared/vm/vm_list.h"
 #include "shared/vm/vm_ops.h"
 
@@ -70,8 +70,7 @@ TEST_F(VMTest, ListReadsSortedVMsAndSkipsNonVMs) {
 
   VMConfig config = {};
   char problem[kVMProblemLength + 1] = {};
-  ASSERT_TRUE(
-      VMConfigFatFsRead(&list.vms[0], &config, nullptr, nullptr, problem));
+  ASSERT_TRUE(VMConfigRead(&list.vms[0], &config, nullptr, nullptr, problem));
   EXPECT_EQ(config.speed, kVMSpeedMax);
   EXPECT_EQ(config.memory_kb, 640u);
 }
@@ -101,16 +100,16 @@ TEST_F(VMTest, SaveDriveUpdatesAndClearsVMConfig) {
   std::strcpy(entry.path, "yax86/vm/DOS/vm.cfg");
   VMConfig config = {};
   char problem[kVMProblemLength + 1] = {};
-  ASSERT_TRUE(VMConfigFatFsRead(&entry, &config, nullptr, nullptr, problem));
+  ASSERT_TRUE(VMConfigRead(&entry, &config, nullptr, nullptr, problem));
 
-  ASSERT_TRUE(VMConfigFatFsSaveDrive(
+  ASSERT_TRUE(VMConfigSaveDrive(
       &config, kVMDriveFD1, "yax86/images/disk01.img", problem));
   VMConfig reloaded = {};
-  ASSERT_TRUE(VMConfigFatFsRead(&entry, &reloaded, nullptr, nullptr, problem));
+  ASSERT_TRUE(VMConfigRead(&entry, &reloaded, nullptr, nullptr, problem));
   EXPECT_STREQ(reloaded.drives[kVMDriveFD1], "yax86/images/disk01.img");
 
-  ASSERT_TRUE(VMConfigFatFsSaveDrive(&config, kVMDriveFD1, "", problem));
-  ASSERT_TRUE(VMConfigFatFsRead(&entry, &reloaded, nullptr, nullptr, problem));
+  ASSERT_TRUE(VMConfigSaveDrive(&config, kVMDriveFD1, "", problem));
+  ASSERT_TRUE(VMConfigRead(&entry, &reloaded, nullptr, nullptr, problem));
   EXPECT_STREQ(reloaded.drives[kVMDriveFD1], "");
 }
 
@@ -150,7 +149,7 @@ TEST_F(VMTest, FloppySessionInsertsBlocksDuplicatesEjectsAndSaves) {
   std::strcpy(entry.path, "yax86/vm/DOS/vm.cfg");
   VMConfig vm = {};
   char problem[kVMProblemLength + 1] = {};
-  ASSERT_TRUE(VMConfigFatFsRead(&entry, &vm, nullptr, nullptr, problem));
+  ASSERT_TRUE(VMConfigRead(&entry, &vm, nullptr, nullptr, problem));
 
   YFDCState fdc = {};
   YFDCInit(&fdc);
@@ -187,7 +186,7 @@ TEST_F(VMTest, FloppySessionInsertsBlocksDuplicatesEjectsAndSaves) {
   EXPECT_STREQ(vm.drives[kVMDriveFD1], "yax86/images/DISK1.IMG");
 
   VMConfig reloaded = {};
-  ASSERT_TRUE(VMConfigFatFsRead(&entry, &reloaded, nullptr, nullptr, problem));
+  ASSERT_TRUE(VMConfigRead(&entry, &reloaded, nullptr, nullptr, problem));
   EXPECT_STREQ(reloaded.drives[kVMDriveFD1], "yax86/images/disk1.img");
 
   // Inserting the same image into FD2 is refused without modifying FD2.
@@ -202,7 +201,7 @@ TEST_F(VMTest, FloppySessionInsertsBlocksDuplicatesEjectsAndSaves) {
   EXPECT_EQ(
       FloppyDrivesGetImage(&drives, kFloppyDriveA)->status, kDiskImageEjected);
   EXPECT_STREQ(vm.drives[kVMDriveFD1], "");
-  ASSERT_TRUE(VMConfigFatFsRead(&entry, &reloaded, nullptr, nullptr, problem));
+  ASSERT_TRUE(VMConfigRead(&entry, &reloaded, nullptr, nullptr, problem));
   EXPECT_STREQ(reloaded.drives[kVMDriveFD1], "");
 
   // Missing image fails cleanly and leaves vm.cfg cleared.
@@ -285,7 +284,7 @@ TEST_F(VMTest, VMOpsCreateOnBlankCardAndRefusesInvalidInputs) {
   EXPECT_TRUE(FSExists("yax86/vm/DOS/fd1.img"));
 
   VMConfig config = {};
-  ASSERT_TRUE(VMConfigFatFsRead(&created, &config, nullptr, nullptr, problem))
+  ASSERT_TRUE(VMConfigRead(&created, &config, nullptr, nullptr, problem))
       << problem;
   EXPECT_STREQ(config.drives[kVMDriveFD1], "yax86/vm/DOS/fd1.img");
   EXPECT_FALSE(config.is_present[kVMDriveFD2]);
@@ -342,7 +341,7 @@ TEST_F(VMTest, VMOpsEditCloneRenameDescribeAndDelete) {
       << problem;
   EXPECT_TRUE(FSExists("yax86/vm/ALPHA/fd1_2.img"));
   VMConfig edited = {};
-  ASSERT_TRUE(VMConfigFatFsRead(&orig, &edited, nullptr, nullptr, problem));
+  ASSERT_TRUE(VMConfigRead(&orig, &edited, nullptr, nullptr, problem));
   EXPECT_STREQ(edited.drives[kVMDriveFD1], "yax86/vm/ALPHA/fd1_2.img");
   EXPECT_EQ(edited.floppy_types[0], Y_FDC_DRIVE_TYPE_720KB);
   EXPECT_EQ(edited.memory_kb, 384u);
@@ -354,12 +353,12 @@ TEST_F(VMTest, VMOpsEditCloneRenameDescribeAndDelete) {
       kVMOpsDone)
       << problem;
   VMConfig clone_cfg = {};
-  ASSERT_TRUE(VMConfigFatFsRead(&clone, &clone_cfg, nullptr, nullptr, problem));
+  ASSERT_TRUE(VMConfigRead(&clone, &clone_cfg, nullptr, nullptr, problem));
   EXPECT_STREQ(clone_cfg.drives[kVMDriveFD1], "yax86/vm/BETA/fd1_2.img");
 
   // Make BETA also reference a file inside ALPHA and include an unknown key so
   // Describe & Rename test cross-VM references and ignored-key reporting.
-  ASSERT_TRUE(VMConfigFatFsSaveDrive(
+  ASSERT_TRUE(VMConfigSaveDrive(
       &clone_cfg, kVMDriveFD2, "yax86/vm/ALPHA/fd1.img", problem));
   {
     FIL file;
@@ -414,7 +413,7 @@ TEST_F(VMTest, VMOpsEditCloneRenameDescribeAndDelete) {
   EXPECT_EQ(boot_default.value, "GAMMA");
   EXPECT_FALSE(FSExists("yax86/vm/ALPHA"));
   EXPECT_TRUE(FSExists("yax86/vm/GAMMA/vm.cfg"));
-  ASSERT_TRUE(VMConfigFatFsRead(&clone, &clone_cfg, nullptr, nullptr, problem));
+  ASSERT_TRUE(VMConfigRead(&clone, &clone_cfg, nullptr, nullptr, problem));
   EXPECT_STREQ(clone_cfg.drives[kVMDriveFD2], "yax86/vm/gamma/fd1.img");
 
   // Delete GAMMA: removes folder and clears boot_default.
@@ -458,8 +457,7 @@ TEST_F(VMTest, DescribeAndRenameStillSeeDrivesAfterBadLine) {
       << problem;
 
   VMConfig other_cfg = {};
-  EXPECT_FALSE(
-      VMConfigFatFsRead(&other, &other_cfg, nullptr, nullptr, problem));
+  EXPECT_FALSE(VMConfigRead(&other, &other_cfg, nullptr, nullptr, problem));
   EXPECT_STREQ(other_cfg.drives[kVMDriveFD1], "yax86/vm/dst/fd1.img");
 }
 
@@ -479,7 +477,7 @@ TEST_F(VMTest, EditPreservesUnknownSpeedAndVideoAdapterUntilChanged) {
   ASSERT_TRUE(VMEntryMake("cross", &entry));
   VMConfig read_cfg = {};
   char problem[kVMProblemLength + 1] = {};
-  ASSERT_TRUE(VMConfigFatFsRead(&entry, &read_cfg, nullptr, nullptr, problem))
+  ASSERT_TRUE(VMConfigRead(&entry, &read_cfg, nullptr, nullptr, problem))
       << problem;
   EXPECT_TRUE(read_cfg.has_unknown_video_adapter);
   EXPECT_TRUE(read_cfg.has_unknown_speed);

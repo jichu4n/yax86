@@ -7,8 +7,8 @@
 #include "hardware/clocks.h"
 #include "pico/platform.h"
 #include "runtime_log.h"
-#include "shared/config/config_file_fatfs.h"
-#include "shared/settings/settings_fatfs.h"
+#include "shared/config/config_file.h"
+#include "shared/settings/settings.h"
 
 static const char kSystemClockKey[] = "system_clock_mhz";
 
@@ -74,7 +74,7 @@ __noinline SystemClock SettingsReadSystemClock(void) {
     return clock;
   }
   char problem[kConfigFileProblemLength + 1];
-  ConfigFileFatFsRead(kCardSettingsPath, TakeSystemClockOnly, &clock, problem);
+  ConfigFileRead(kCardSettingsPath, TakeSystemClockOnly, &clock, problem);
   return clock;
 }
 
@@ -145,7 +145,7 @@ bool SettingsRead(
       .on_ignored = OnSettingsIgnored,
       .context = settings,
   };
-  const bool ok = CardSettingsFatFsRead(&card, &hooks, problem);
+  const bool ok = CardSettingsRead(&card, &hooks, problem);
   ApplyCardSettings(settings, &card);
   if (!ok) {
     SYSTEM_WARN("settings_problem", Y_LOG_STRING("problem", problem));
@@ -165,8 +165,7 @@ static bool MountForWrite(char problem[kConfigFileProblemLength + 1]) {
 bool SettingsSaveBootDefault(
     Settings* settings, const char* name,
     char problem[kConfigFileProblemLength + 1]) {
-  if (!MountForWrite(problem) ||
-      !CardSettingsFatFsSaveBootDefault(name, problem)) {
+  if (!MountForWrite(problem) || !CardSettingsSaveBootDefault(name, problem)) {
     return false;
   }
   snprintf(settings->boot_default, sizeof(settings->boot_default), "%s", name);
@@ -178,7 +177,7 @@ bool SettingsSaveBootDelay(
     char problem[kConfigFileProblemLength + 1]) {
   settings->boot_delay = boot_delay;
   return MountForWrite(problem) &&
-         CardSettingsFatFsSaveBootDelay(boot_delay, problem);
+         CardSettingsSaveBootDelay(boot_delay, problem);
 }
 
 bool SettingsSaveFont(
@@ -186,7 +185,7 @@ bool SettingsSaveFont(
     char problem[kConfigFileProblemLength + 1]) {
   settings->font = font;
   return MountForWrite(problem) &&
-         CardSettingsFatFsSaveFont(Font4x10Name(font), problem);
+         CardSettingsSaveFont(Font4x10Name(font), problem);
 }
 
 bool SettingsSaveDisplayTimeout(
@@ -194,7 +193,7 @@ bool SettingsSaveDisplayTimeout(
     char problem[kConfigFileProblemLength + 1]) {
   settings->display_timeout = seconds;
   return MountForWrite(problem) &&
-         CardSettingsFatFsSaveDisplayTimeout(seconds, problem);
+         CardSettingsSaveDisplayTimeout(seconds, problem);
 }
 
 bool SettingsSaveBrightness(
@@ -205,7 +204,7 @@ bool SettingsSaveBrightness(
   settings->has_display_brightness = true;
   settings->has_keyboard_brightness = true;
   return MountForWrite(problem) &&
-         CardSettingsFatFsSaveBrightness(
+         CardSettingsSaveBrightness(
              display_brightness, keyboard_brightness, problem);
 }
 
@@ -214,8 +213,7 @@ bool SettingsSaveSystemClock(
     char problem[kConfigFileProblemLength + 1]) {
   const ConfigFileSetting setting = {
       .key = kSystemClockKey, .value = SettingsSystemClockName(clock)};
-  if (!MountForWrite(problem) ||
-      !CardSettingsFatFsUpdate(&setting, 1, problem)) {
+  if (!MountForWrite(problem) || !CardSettingsUpdate(&setting, 1, problem)) {
     return false;
   }
   if (settings != NULL) {
