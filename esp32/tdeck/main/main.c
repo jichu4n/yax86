@@ -82,6 +82,7 @@ void app_main(void) {
     DisplaySetBacklight(settings.display_backlight);
   }
   const bool is_speaker_ok = SpeakerStart();
+  SpeakerSetVolume(settings.volume);
   const bool is_battery_ok = BatteryInit();
   KeyboardStart();
   if (settings.has_keyboard_backlight) {

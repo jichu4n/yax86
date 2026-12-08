@@ -11,6 +11,13 @@
 #include <stdbool.h>
 #include <stdint.h>
 
+enum {
+  // Volume scale: 0 (muted) to 100. 50% gives 3,000, which sounded right on
+  // the device.
+  kSpeakerMaxVolume = 100,
+  kSpeakerDefaultVolume = 50,
+};
+
 // What the speaker is doing, and has done, for the report - which is how a
 // test checks it without listening.
 typedef struct SpeakerStats {
@@ -31,6 +38,19 @@ bool SpeakerStart(void);
 // Play a square wave at this frequency, or nothing for 0. Called from the
 // emulator's task, through YPlatformConfig.set_pc_speaker_frequency.
 void SpeakerSetFrequency(uint32_t frequency_hz);
+
+// Set or read the speaker volume (0 = muted to kSpeakerMaxVolume = 100).
+void SpeakerSetVolume(uint8_t volume);
+uint8_t SpeakerGetVolume(void);
+
+// Silence the guest speaker while the emulator is paused (e.g. in-VM menu
+// open) without disturbing its tone or stats. Preview beeps still play.
+void SpeakerSetPaused(bool is_paused);
+
+// Play or stop a short UI preview beep at the current volume without affecting
+// guest tone stats.
+void SpeakerPlayPreviewBeep(void);
+void SpeakerStopPreviewBeep(void);
 
 SpeakerStats SpeakerGetStats(void);
 

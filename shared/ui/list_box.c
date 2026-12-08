@@ -110,10 +110,13 @@ void ListBoxDrawItems(
   if (num_lines > 0) {
     BoxBlankRow(&box->text[row++], box->columns);
   }
-  for (uint8_t i = 0; i < num_items; ++i) {
+  // The row bound is only a backstop against writing past box->text[]; callers
+  // must keep kBoxMaxRows large enough for their longest list so a selected
+  // item is never dropped.
+  for (uint8_t i = 0; i < num_items && row + 1 < box->rows; ++i) {
     BoxItemRow(&box->text[row++], box->columns, &items[i], i == selected);
   }
-  while (row + 1 < rows) {
+  while (row + 1 < box->rows) {
     BoxBlankRow(&box->text[row++], box->columns);
   }
   BoxEdgeRow(&box->text[row], box->columns, false, NULL);
