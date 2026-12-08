@@ -18,9 +18,15 @@ enum {
   // driver's default ring, six of 240 frames, was 65ms.
   kBufferFrames = 128,
   kNumDmaBuffers = 3,
-  // The square wave's amplitude, of 32767. The amplifier's own gain is 9dB,
-  // and the speaker is small and close to the ear.
-  kAmplitude = 3000,
+  // Peak square-wave amplitude at 100% volume, of 32767. With a quadratic
+  // curve (kMaxAmplitude * volume^2 / 100^2), 50% gives 3,000, which sounded
+  // right on the device with the amplifier's fixed 9dB gain.
+  kMaxAmplitude = 12000,
+
+  // Short beep played when previewing volume presets in the menus.
+  kPreviewBeepHz = 880,
+  kPreviewBeepMs = 60,
+  kPreviewBeepFrames = (kSampleRateHz * kPreviewBeepMs) / 1000,
 
   kTaskStackSize = 3072,
   kTaskPriority = 6,
@@ -29,9 +35,25 @@ enum {
 
 static i2s_chan_handle_t g_channel;
 static volatile uint32_t g_frequency_hz;
+static uint8_t g_volume = kSpeakerDefaultVolume;
+static int16_t g_amplitude = 3000;
+static bool g_is_paused;
 
-static portMUX_TYPE g_stats_lock = portMUX_INITIALIZER_UNLOCKED;
+static portMUX_TYPE g_lock = portMUX_INITIALIZER_UNLOCKED;
+static uint32_t g_preview_frames_remaining;
 static SpeakerStats g_stats;
+
+static int16_t VolumeToAmplitude(uint8_t volume) {
+  if (volume == 0) {
+    return 0;
+  }
+  if (volume > kSpeakerMaxVolume) {
+    volume = kSpeakerMaxVolume;
+  }
+  const uint32_t amplitude =
+      ((uint32_t)kMaxAmplitude * volume * volume + 5000) / 10000;
+  return amplitude > 0 ? (int16_t)amplitude : 1;
+}
 
 // Fill the buffers forever: the square wave by a phase accumulator, a full
 // period being 2^32, so any frequency plays without drifting.
@@ -41,24 +63,54 @@ static void SpeakerTask(void* argument) {
   // sample in one alone would play at half the level.
   static int16_t frames[kBufferFrames][2];
   uint32_t phase = 0;
+  uint32_t preview_phase = 0;
+  const uint32_t preview_step =
+      (uint32_t)(((uint64_t)kPreviewBeepHz << 32) / kSampleRateHz);
   for (;;) {
-    const uint32_t frequency_hz = g_frequency_hz;
-    const bool is_audible = frequency_hz > 0 && frequency_hz <= kMaxFrequencyHz;
-    const uint32_t step = is_audible
-                              ? (uint32_t)(((uint64_t)frequency_hz << 32) /
-                                           kSampleRateHz)
-                              : 0;
-    for (uint32_t i = 0; i < kBufferFrames; ++i) {
-      int16_t sample = 0;
-      if (is_audible) {
-        sample = (phase & 0x80000000u) ? kAmplitude : -kAmplitude;
-        phase += step;
+    const int16_t amplitude = __atomic_load_n(&g_amplitude, __ATOMIC_RELAXED);
+    taskENTER_CRITICAL(&g_lock);
+    uint32_t preview_frames = g_preview_frames_remaining;
+    if (preview_frames > 0) {
+      const uint32_t take =
+          preview_frames > kBufferFrames ? kBufferFrames : preview_frames;
+      g_preview_frames_remaining = preview_frames - take;
+      preview_frames = take;
+    }
+    taskEXIT_CRITICAL(&g_lock);
+
+    if (preview_frames > 0) {
+      for (uint32_t i = 0; i < kBufferFrames; ++i) {
+        int16_t sample = 0;
+        if (i < preview_frames && amplitude > 0) {
+          sample =
+              (preview_phase & 0x80000000u) ? amplitude : (int16_t)(-amplitude);
+          preview_phase += preview_step;
+        }
+        frames[i][0] = sample;
+        frames[i][1] = sample;
       }
-      frames[i][0] = sample;
-      frames[i][1] = sample;
+    } else {
+      const bool is_paused = __atomic_load_n(&g_is_paused, __ATOMIC_RELAXED);
+      const uint32_t frequency_hz = g_frequency_hz;
+      const bool is_audible = !is_paused && amplitude > 0 && frequency_hz > 0 &&
+                              frequency_hz <= kMaxFrequencyHz;
+      const uint32_t step =
+          is_audible
+              ? (uint32_t)(((uint64_t)frequency_hz << 32) / kSampleRateHz)
+              : 0;
+      for (uint32_t i = 0; i < kBufferFrames; ++i) {
+        int16_t sample = 0;
+        if (is_audible) {
+          sample = (phase & 0x80000000u) ? amplitude : (int16_t)(-amplitude);
+          phase += step;
+        }
+        frames[i][0] = sample;
+        frames[i][1] = sample;
+      }
     }
     size_t written;
-    i2s_channel_write(g_channel, frames, sizeof(frames), &written, portMAX_DELAY);
+    i2s_channel_write(
+        g_channel, frames, sizeof(frames), &written, portMAX_DELAY);
   }
 }
 
@@ -91,8 +143,8 @@ bool SpeakerStart(void) {
   static StaticTask_t task;
   static StackType_t stack[kTaskStackSize];
   xTaskCreateStaticPinnedToCore(
-      SpeakerTask, "speaker", kTaskStackSize, NULL, kTaskPriority, stack,
-      &task, kTaskCore);
+      SpeakerTask, "speaker", kTaskStackSize, NULL, kTaskPriority, stack, &task,
+      kTaskCore);
   return true;
 }
 
@@ -101,17 +153,45 @@ void SpeakerSetFrequency(uint32_t frequency_hz) {
     return;
   }
   g_frequency_hz = frequency_hz;
-  taskENTER_CRITICAL(&g_stats_lock);
+  taskENTER_CRITICAL(&g_lock);
   g_stats.frequency_hz = frequency_hz;
-  g_stats.output_hz =
-      frequency_hz <= kMaxFrequencyHz ? frequency_hz : 0;
+  g_stats.output_hz = frequency_hz <= kMaxFrequencyHz ? frequency_hz : 0;
   ++g_stats.num_changes;
-  taskEXIT_CRITICAL(&g_stats_lock);
+  taskEXIT_CRITICAL(&g_lock);
+}
+
+void SpeakerSetVolume(uint8_t volume) {
+  if (volume > kSpeakerMaxVolume) {
+    volume = kSpeakerMaxVolume;
+  }
+  __atomic_store_n(&g_volume, volume, __ATOMIC_RELAXED);
+  __atomic_store_n(&g_amplitude, VolumeToAmplitude(volume), __ATOMIC_RELAXED);
+}
+
+uint8_t SpeakerGetVolume(void) {
+  return __atomic_load_n(&g_volume, __ATOMIC_RELAXED);
+}
+
+void SpeakerSetPaused(bool is_paused) {
+  __atomic_store_n(&g_is_paused, is_paused, __ATOMIC_RELAXED);
+}
+
+void SpeakerPlayPreviewBeep(void) {
+  const uint32_t frames = SpeakerGetVolume() > 0 ? kPreviewBeepFrames : 0;
+  taskENTER_CRITICAL(&g_lock);
+  g_preview_frames_remaining = frames;
+  taskEXIT_CRITICAL(&g_lock);
+}
+
+void SpeakerStopPreviewBeep(void) {
+  taskENTER_CRITICAL(&g_lock);
+  g_preview_frames_remaining = 0;
+  taskEXIT_CRITICAL(&g_lock);
 }
 
 SpeakerStats SpeakerGetStats(void) {
-  taskENTER_CRITICAL(&g_stats_lock);
+  taskENTER_CRITICAL(&g_lock);
   const SpeakerStats stats = g_stats;
-  taskEXIT_CRITICAL(&g_stats_lock);
+  taskEXIT_CRITICAL(&g_lock);
   return stats;
 }

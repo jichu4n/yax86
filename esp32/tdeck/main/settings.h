@@ -6,14 +6,16 @@
 //   font=ymini
 //   display_timeout=120
 //   display_brightness=255
+//   volume=50
 //   keyboard_brightness=0
 //
 // Settings the file leaves out keep their defaults, as does every setting if
 // there is no card, no FAT volume, or no file. A font name the T-Deck does not
 // have is ignored with a warning, keeping the default. display_brightness uses
 // the shared 1..255 scale so one card works on both boards, mapped onto the
-// T-Deck's 1..kLcdMaxBacklight (16) backlight steps. Keys specific to other
-// boards (such as system_clock_mhz) or unknown keys are logged and skipped.
+// T-Deck's 1..kLcdMaxBacklight (16) backlight steps; volume is 0 (muted) to
+// 100. Keys specific to other boards (such as system_clock_mhz) or unknown
+// keys are logged and skipped.
 #ifndef YAX86_TDECK_SETTINGS_H
 #define YAX86_TDECK_SETTINGS_H
 
@@ -23,11 +25,13 @@
 #include "lcd.h"
 #include "shared/fonts/font_4x9.h"
 #include "shared/settings/settings.h"
+#include "speaker.h"
 
 enum {
-  // Default T-Deck display (1..kLcdMaxBacklight) and keyboard (0..255)
-  // backlight levels when yax86.cfg does not name them.
+  // Default T-Deck display (1..kLcdMaxBacklight), volume (0..100), and
+  // keyboard (0..255) levels when yax86.cfg does not name them.
   kSettingsDefaultDisplayBacklight = kLcdMaxBacklight,
+  kSettingsDefaultVolume = kSpeakerDefaultVolume,
   kSettingsDefaultKeyboardBacklight = kCardSettingsDefaultKeyboardBrightness,
 };
 
@@ -39,6 +43,8 @@ typedef struct Settings {
   uint16_t display_timeout;
   // T-Deck display backlight level, 1 to kLcdMaxBacklight.
   uint8_t display_backlight;
+  // PC speaker volume, 0 (muted) to kSpeakerMaxVolume.
+  uint8_t volume;
   // Keyboard backlight level, 0 to 255.
   uint8_t keyboard_backlight;
   bool has_display_backlight;
@@ -70,6 +76,9 @@ bool SettingsSaveDisplayTimeout(
     char problem[kConfigFileProblemLength + 1]);
 bool SettingsSaveDisplayBacklight(
     Settings* settings, uint8_t level,
+    char problem[kConfigFileProblemLength + 1]);
+bool SettingsSaveVolume(
+    Settings* settings, uint8_t volume,
     char problem[kConfigFileProblemLength + 1]);
 bool SettingsSaveKeyboardBacklight(
     Settings* settings, uint8_t level,

@@ -110,10 +110,10 @@ void ListBoxDrawItems(
   if (num_lines > 0) {
     BoxBlankRow(&box->text[row++], box->columns);
   }
-  for (uint8_t i = 0; i < num_items; ++i) {
+  for (uint8_t i = 0; i < num_items && row + 1 < box->rows; ++i) {
     BoxItemRow(&box->text[row++], box->columns, &items[i], i == selected);
   }
-  while (row + 1 < rows) {
+  while (row + 1 < box->rows) {
     BoxBlankRow(&box->text[row++], box->columns);
   }
   BoxEdgeRow(&box->text[row], box->columns, false, NULL);

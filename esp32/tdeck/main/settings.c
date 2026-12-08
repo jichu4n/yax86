@@ -1,10 +1,14 @@
 #include "settings.h"
 
 #include <stdio.h>
+#include <string.h>
 
 #include "console.h"
+#include "core/util.h"
 #include "sdcard.h"
 #include "shared/settings/settings_fatfs.h"
+
+static const char kVolumeKey[] = "volume";
 
 // Map yax86.cfg's 1..255 display_brightness onto the T-Deck's 1..16 backlight
 // steps: 1..16 -> 1, 17..32 -> 2, ..., 241..255 -> 16.
@@ -30,6 +34,20 @@ static uint8_t UnmapDisplayBacklight(uint8_t level) {
 static bool TakeSettingsFont(const char* value, void* context) {
   Settings* settings = context;
   return Font4x9FromName(value, &settings->font);
+}
+
+static CardSettingsKeyResult TakeSettingsExtra(
+    const char* key, const char* value, void* context) {
+  Settings* settings = context;
+  if (strcmp(key, kVolumeKey) == 0) {
+    uint64_t volume = 0;
+    if (!YLogfmtParseUInt(value, &volume) || volume > kSpeakerMaxVolume) {
+      return kCardSettingsKeyIgnoredValue;
+    }
+    settings->volume = (uint8_t)volume;
+    return kCardSettingsKeyHandled;
+  }
+  return kCardSettingsKeyUnknown;
 }
 
 static void OnSettingsIgnored(
@@ -67,6 +85,7 @@ bool SettingsRead(
   CardSettingsInit(&card);
   ApplyCardSettings(settings, &card);
   settings->font = kFont4x9Default;
+  settings->volume = kSettingsDefaultVolume;
   problem[0] = '\0';
 
   if (!SdcardGetInfo().is_fatfs_mounted) {
@@ -75,7 +94,7 @@ bool SettingsRead(
   const CardSettingsHooks hooks = {
       .on_pair = NULL,
       .take_font = TakeSettingsFont,
-      .take_extra = NULL,
+      .take_extra = TakeSettingsExtra,
       .on_ignored = OnSettingsIgnored,
       .context = settings,
   };
@@ -144,6 +163,20 @@ bool SettingsSaveDisplayBacklight(
   return CheckWritableCard(problem) &&
          CardSettingsFatFsSaveDisplayBrightness(
              UnmapDisplayBacklight(level), problem);
+}
+
+bool SettingsSaveVolume(
+    Settings* settings, uint8_t volume,
+    char problem[kConfigFileProblemLength + 1]) {
+  if (volume > kSpeakerMaxVolume) {
+    volume = kSpeakerMaxVolume;
+  }
+  settings->volume = volume;
+  char value[4];
+  snprintf(value, sizeof(value), "%u", (unsigned)volume);
+  const ConfigFileSetting setting = {.key = kVolumeKey, .value = value};
+  return CheckWritableCard(problem) &&
+         CardSettingsFatFsUpdate(&setting, 1, problem);
 }
 
 bool SettingsSaveKeyboardBacklight(

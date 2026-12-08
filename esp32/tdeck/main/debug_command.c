@@ -119,6 +119,7 @@ void DebugCommandReportPeripherals(
   const SpeakerStats speaker = SpeakerGetStats();
   DEBUG_COMMAND_REPLY_GROUP(
       logger, command, "speaker", Y_LOG_BOOL("ok", speaker.is_ok),
+      Y_LOG_UINT("volume", SpeakerGetVolume()),
       Y_LOG_UINT("frequency_hz", speaker.frequency_hz),
       Y_LOG_UINT("output_hz", speaker.output_hz),
       Y_LOG_UINT("changes", speaker.num_changes));

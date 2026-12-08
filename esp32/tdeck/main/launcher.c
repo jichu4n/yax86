@@ -27,6 +27,7 @@
 #include "shared/ui/usb_storage_screen_fatfs.h"
 #include "shared/ui/vm_manager_screen_fatfs.h"
 #include "shared/vm/vm_config_fatfs.h"
+#include "speaker.h"
 #include "status_bar.h"
 #include "usb_storage.h"
 
@@ -513,6 +514,7 @@ bool LauncherRun(
         if (g_settings->has_keyboard_backlight) {
           DisplayPowerSetKeyboardBacklight(g_settings->keyboard_backlight);
         }
+        SpeakerSetVolume(g_settings->volume);
         if (!ok && reload_problem[0] != '\0') {
           char message[kDisplayColumns + 1];
           snprintf(message, sizeof(message), "YAX86.CFG: %s", reload_problem);

@@ -11,12 +11,13 @@
 #include "shared/ui/vm_speed_screen.h"
 
 typedef enum MainMenuItem {
-  kMainFloppyA = 0,
+  kMainDisplayBrightness = 0,
+  kMainVolume,
+  kMainKeyboardBacklight,
+  kMainFloppyA,
   kMainFloppyB,
   kMainSpeed,
   kMainStatus,
-  kMainDisplayBrightness,
-  kMainKeyboardBacklight,
   kMainCtrlAltDel,
   kMainReset,
   kMainPowerOff,
@@ -46,18 +47,20 @@ static bool g_is_choosing_speed;
 static bool g_is_reset_confirmed;
 static bool g_is_power_off_confirmed;
 
-// Visible main-menu items in order: Floppy disk 2 is omitted when the VM has
-// only one floppy drive, and Power off when running without a VM.
+// Visible main-menu items in order: hardware adjustments first, then Floppy
+// disk 1 (and 2 when the VM has two floppy drives), Speed, Status, and session
+// actions (Power off only when running a VM or with a mounted card).
 static uint8_t MainItems(MainMenuItem items[kNumMainItems]) {
   uint8_t num_items = 0;
+  items[num_items++] = kMainDisplayBrightness;
+  items[num_items++] = kMainVolume;
+  items[num_items++] = kMainKeyboardBacklight;
   items[num_items++] = kMainFloppyA;
   if (g_config->num_floppy_drives > 1) {
     items[num_items++] = kMainFloppyB;
   }
   items[num_items++] = kMainSpeed;
   items[num_items++] = kMainStatus;
-  items[num_items++] = kMainDisplayBrightness;
-  items[num_items++] = kMainKeyboardBacklight;
   items[num_items++] = kMainCtrlAltDel;
   items[num_items++] = kMainReset;
   if (g_config->can_power_off) {
@@ -95,6 +98,8 @@ static ScreenResult OnKey(UIKeyEvent event) {
           return VMSpeedScreenOpen(&g_speed_choice, false, NULL);
         case kMainDisplayBrightness:
           return DisplayBrightnessScreenOpen(&g_config->settings);
+        case kMainVolume:
+          return VolumeScreenOpen(&g_config->settings);
         case kMainKeyboardBacklight:
           return KeyboardBacklightScreenOpen(&g_config->settings);
         case kMainStatus:
@@ -158,6 +163,9 @@ static void OnDraw(Box* box) {
         break;
       case kMainDisplayBrightness:
         items[i] = (BoxItem){"Display brightness", true};
+        break;
+      case kMainVolume:
+        items[i] = (BoxItem){"Volume", true};
         break;
       case kMainKeyboardBacklight:
         items[i] = (BoxItem){"Keyboard backlight", true};
