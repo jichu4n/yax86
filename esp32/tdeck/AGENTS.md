@@ -42,7 +42,8 @@ export IDF_PATH=~/esp/esp-idf-v6.1.1
   640KB, in 3.17 seconds of processor time against the bench's 3.12 - drawing,
   the keyboard, the speaker and the console on the other core. The report's
   `boot` group has the counts.
-- **`backlight`** is a command of the T-Deck's own, until there is a setting:
+- **`backlight`** is a debug command of the T-Deck's own for overriding the
+  display and keyboard backlights directly without touching `yax86.cfg`:
   `id=1 cmd=backlight display=8 keyboard=128`, either or both; `debug.ts` has
   no verb for it, so it goes raw.
 
@@ -182,7 +183,8 @@ export IDF_PATH=~/esp/esp-idf-v6.1.1
   access calls `SdcardWaitReadTest()` first so FatFs and `sdmmc_card_t` remain
   single-owner at all times.
 - **Settings are read from and saved to `yax86/yax86.cfg`** (`main/settings.c`,
-  through `shared/config/config_file_fatfs.h`, on the startup task):
+  wrapping `shared/settings/settings.c` and `settings_fatfs.c`, on the startup
+  task):
   `boot_default` (a VM name in `yax86/vm`; cleared with `settings_problem` if
   missing so the first VM listed boots), `boot_delay` (0 to 60 seconds or
   `never`, case-insensitive, 5 without it), `font` (`ymini`, `atari800`,
@@ -291,7 +293,7 @@ export IDF_PATH=~/esp/esp-idf-v6.1.1
   4.2V cell's termination while staying below a low-end USB supply. The
   report's `battery` group has the reading and the lowest and highest since
   startup.
-- **Still unmeasured (#240)**: the board's real shut-off voltage (an
+- **Still unmeasured**: the board's real shut-off voltage (an
   unplugged-to-shutdown log would replace the bottom of the curve) and an
   optional multimeter cross-check across `P3`.
 
@@ -306,5 +308,6 @@ export IDF_PATH=~/esp/esp-idf-v6.1.1
   no flicker, 2 still readable.
 - **The keyboard's is the controller's `0x01, level`**, 0 to 255, sent from
   the keyboard's task. It is off by default, as on the PicoCalc.
-- Both go dark with the panel's timeout and come back with it, and
-  `backlight` sets them until there is a setting.
+- Both go dark with the panel's timeout and come back with it; the Settings
+  menu saves them to `yax86.cfg`, and the `backlight` debug command overrides
+  them directly.

@@ -6,7 +6,7 @@
 #include "lcd.h"
 
 static bool g_is_display_on = true;
-static uint16_t g_display_timeout_s = kSettingsDefaultDisplayTimeout;
+static uint16_t g_display_timeout_s = kCardSettingsDefaultDisplayTimeout;
 static uint8_t g_display_backlight = kLcdMaxBacklight;
 static uint8_t g_keyboard_backlight;
 static int64_t g_last_key_us;
