@@ -1,22 +1,9 @@
-// PicoCalc wrapper over shared/disk/disk_image_fatfs.h: mounts the SD card
-// lazily on first access, unmounts it for USB mass storage, and binds Pico's
-// time_us_64() clock.
+// PicoCalc SD card volume mount/unmount over shared/disk/disk_image.h: mounts
+// the card lazily on first access and unmounts it for USB mass storage.
 #ifndef YAX86_PICOCALC_DISK_IMAGE_H
 #define YAX86_PICOCALC_DISK_IMAGE_H
 
-#include "shared/disk/disk_image_fatfs.h"
-
-// Open the image at path on the card, mounting the card first, which must be
-// one of sizes[0..num_sizes) bytes long, and return whether it opened. The
-// result is also kept in image->status, and its byte length in image->size.
-DiskImageStatus DiskImageOpenSizes(
-    DiskImage* image, const char* path, const uint32_t* sizes,
-    uint8_t num_sizes);
-
-// Open the image at path on the card, mounting the card first, which must be
-// exactly size bytes, and return whether it opened.
-DiskImageStatus DiskImageOpen(
-    DiskImage* image, const char* path, uint32_t size);
+#include "shared/disk/disk_image.h"
 
 // Mount the card's volume, the first time an image or this asks, and return
 // whether it is mounted: kDiskImageOpen if it is, and why not if it is not.

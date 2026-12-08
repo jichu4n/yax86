@@ -1,9 +1,8 @@
 #!/bin/bash
 # Compiles each C file under shared/ in isolation with only the repository root
-# on the include path (core's public headers and other shared/ components; no
-# Pico SDK or ESP-IDF headers), checking C99 compliance and -Wall -Wextra
-# -Wpedantic -Werror. FatFs adapter files (*_fatfs.c) also receive FatFs's
-# unpacked source directory as a system include path.
+# and FatFs's unpacked source directory on the include path (core's public
+# headers, FatFs, and other shared/ components; no Pico SDK or ESP-IDF
+# headers), checking C99 compliance and -Wall -Wextra -Wpedantic -Werror.
 
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 
@@ -30,15 +29,8 @@ if [ ! -f "${FATFS_CACHE}/source/ff.h" ] || [ "${CACHED_SHA}" != "${FATFS_SHA}" 
 fi
 cp shared/fatfs/ffconf.h "${FATFS_CACHE}/source/ffconf.h"
 
-COMMON_FLAGS="-std=c99 -D_POSIX_C_SOURCE=200809L -fsyntax-only -Wall -Wextra -Wpedantic -Werror -I."
+COMMON_FLAGS="-std=c99 -D_POSIX_C_SOURCE=200809L -fsyntax-only -Wall -Wextra -Wpedantic -Werror -I. -isystem ${FATFS_CACHE}/source"
 
 while IFS= read -r f; do
-  case "$f" in
-    *_fatfs.c)
-      $CC $COMMON_FLAGS -isystem "${FATFS_CACHE}/source" "$f"
-      ;;
-    *)
-      $CC $COMMON_FLAGS "$f"
-      ;;
-  esac
+  $CC $COMMON_FLAGS "$f"
 done < <(find shared -name '*.c' | sort)

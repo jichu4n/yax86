@@ -174,12 +174,12 @@ export IDF_PATH=~/esp/esp-idf-v6.1.1
 - **FatFs R0.16 mounts the card at startup**: `main/diskio.c` wires FatFs onto
   `main/sdcard.c` with the repository's `resources/FatFs/ff16.zip` and
   `shared/fatfs/ffconf.h` (matching `pico/picocalc`), and `SdcardStart()`
-  mounts the volume and counts its root entries through `shared/fs/fs_fatfs.h`.
+  mounts the volume and counts its root entries through `shared/fs/fs.h`.
   The `sdcard` report group includes `fatfs` and `root_entries`. FatFs is built
   with `FF_FS_REENTRANT 0` and neither FatFs nor `sdmmc_card_t` is thread-safe,
   so card access has a single owner at all times: startup (`app_main`) performs
-  all startup FatFs calls (`SdcardStart`, `SettingsRead`, `VMListFatFsRead`,
-  `VMConfigFatFsRead`, and `OpenDrives` inside `EmulatorStart`) strictly before
+  all startup FatFs calls (`SdcardStart`, `SettingsRead`, `VMListRead`,
+  `VMConfigRead`, and `OpenDrives` inside `EmulatorStart`) strictly before
   spawning `EmulatorTask`. When a VM boots from the card, `EmulatorTask` takes
   sole ownership of the card and `SdcardRunReadTest()` is skipped; when no VM
   boots, `app_main` marks the read test active (`SdcardBeginReadTest()`) before
@@ -187,8 +187,7 @@ export IDF_PATH=~/esp/esp-idf-v6.1.1
   access calls `SdcardWaitReadTest()` first so FatFs and `sdmmc_card_t` remain
   single-owner at all times.
 - **Settings are read from and saved to `yax86/yax86.cfg`** (`main/settings.c`,
-  wrapping `shared/settings/settings.c` and `settings_fatfs.c`, on the startup
-  task):
+  wrapping `shared/settings/settings.c`, on the startup task):
   `boot_default` (a VM name in `yax86/vm`; cleared with `settings_problem` if
   missing so the first VM listed boots), `boot_delay` (0 to 60 seconds or
   `never`, case-insensitive, 5 without it), `font` (`ymini`, `atari800`,
@@ -212,7 +211,7 @@ export IDF_PATH=~/esp/esp-idf-v6.1.1
   defaults.
 - **Startup launcher, Manage VMs & Settings** (`main/launcher.c`,
   `main/settings_screen.c`, `shared/ui/launcher_menu_screen.c`,
-  `shared/ui/vm_manager_screen_fatfs.c`, `shared/vm/vm_ops_fatfs.c`): runs on
+  `shared/ui/vm_manager_screen.c`, `shared/vm/vm_ops.c`): runs on
   the startup task before `EmulatorStart()` hands FatFs ownership to
   `EmulatorTask`, sharing `main/status_bar.c`, `main/display_power.c`,
   `main/debug_command.c`, and the PSRAM `FileBrowser` (registered in
@@ -229,7 +228,7 @@ export IDF_PATH=~/esp/esp-idf-v6.1.1
   DMA-capable internal SRAM buffer, configure memory/video/speed/drives, rename,
   clone with progress display, and delete with file and cross-VM-user warnings;
   `KeymapToUIKey()` maps letters and `Sym` digits/`-`/`_` to `kUIKeyChar`),
-  open `USB mass storage` (`shared/ui/usb_storage_screen_fatfs.c`,
+  open `USB mass storage` (`shared/ui/usb_storage_screen.c`,
   `main/usb_storage.c`, `main/usb_descriptors.c`, TinyUSB fetched at build
   time in `main/CMakeLists.txt`: switches the ESP32-S3's internal USB PHY on
   demand from USB Serial/JTAG to USB OTG composite CDC + MSC via ESP-IDF's
@@ -253,13 +252,13 @@ export IDF_PATH=~/esp/esp-idf-v6.1.1
   status row). Navigate with the trackball (or `$` + trackball for Page
   Up/Down), select with trackball click, Enter or Space, and go back or close
   with Backspace (or `$` + trackball click for Esc). Pages compose the shared
-  screen components (`floppy_drive_screen_fatfs`, `browser_screen_fatfs`,
+  screen components (`floppy_drive_screen`, `browser_screen`,
   `vm_speed_screen`, `status_screen`, `question_screen`): hardware adjustments
   first - `Display brightness`, `Volume`, and `Keyboard backlight`
   (live-previewed as you move through presets, restored on back/close, and
   persisted to `yax86/yax86.cfg` when a card is mounted) - followed by `Floppy
   disk 1` / `Floppy disk 2` (insert/swap via the shared FatFs file browser, or
-  eject, persisting to `vm.cfg` through `shared/vm/floppy_session_fatfs` when
+  eject, persisting to `vm.cfg` through `shared/vm/floppy_session` when
   running a VM), `Speed` (4.77MHz / Max), live `Status` (refreshing every
   second), `Send Ctrl+Alt+Del` (for the ghosting matrix), `Reset` confirmation
   (flushes open disk images and leaves a restart note before rebooting), and

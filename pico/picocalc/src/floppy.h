@@ -1,11 +1,11 @@
-// PicoCalc wrapper over shared/disk/floppy_fatfs.h, holding the board's two
+// PicoCalc wrapper over shared/disk/floppy.h, holding the board's two
 // floppy drives and binding the built-in 360KB boot image, card mount and
 // Pico clock.
 #ifndef YAX86_PICOCALC_FLOPPY_H
 #define YAX86_PICOCALC_FLOPPY_H
 
 #include "disk_image.h"
-#include "shared/disk/floppy_fatfs.h"
+#include "shared/disk/floppy.h"
 
 // Open each drive's image on the SD card, or the built-in floppy in drive A if
 // is_built_in. Call once, before FloppyAttach().
@@ -17,7 +17,7 @@ void FloppyOpen(
 // Hand the drives to the floppy controller, with their disks in.
 void FloppyAttach(YFDCState* fdc);
 
-// The board's two floppy drives, for shared/vm/floppy_session_fatfs.h.
+// The board's two floppy drives, for shared/vm/floppy_session.h.
 FloppyDrives* FloppyGetDrives(void);
 
 // A drive's image on the card: whether it is open, and what it has cost.

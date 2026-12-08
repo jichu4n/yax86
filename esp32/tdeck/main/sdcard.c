@@ -13,7 +13,7 @@
 #include "freertos/task.h"
 #include "sd_protocol_defs.h"
 #include "sdmmc_cmd.h"
-#include "shared/fs/fs_fatfs.h"
+#include "shared/fs/fs.h"
 
 enum {
   // The SPI clock once the card is up; it is brought up at 400kHz. SD's

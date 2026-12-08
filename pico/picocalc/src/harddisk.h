@@ -1,10 +1,10 @@
-// PicoCalc wrapper over shared/disk/harddisk_fatfs.h, holding the board's two
+// PicoCalc wrapper over shared/disk/harddisk.h, holding the board's two
 // hard disks and binding the card mount and Pico clock.
 #ifndef YAX86_PICOCALC_HARDDISK_H
 #define YAX86_PICOCALC_HARDDISK_H
 
 #include "disk_image.h"
-#include "shared/disk/harddisk_fatfs.h"
+#include "shared/disk/harddisk.h"
 
 // Open each drive's image on the SD card: a path from the card's root, or
 // NULL or empty for none, which leaves the drive kDiskImageEjected. Call

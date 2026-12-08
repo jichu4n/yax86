@@ -9,7 +9,7 @@
 
 #include "settings.h"
 #include "shared/vm/vm_config.h"
-#include "shared/vm/vm_list_fatfs.h"
+#include "shared/vm/vm_list.h"
 
 // Open the VM's disk images on the startup task (before FatFs ownership hands
 // off to the emulator task) and start the emulator's task. vm may be NULL to

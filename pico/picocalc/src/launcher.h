@@ -24,9 +24,9 @@
 
 #include "init.h"
 #include "settings.h"
+#include "shared/vm/vm_config.h"
+#include "shared/vm/vm_list.h"
 #include "southbridge.h"
-#include "vm_config.h"
-#include "vm_list.h"
 
 // What the start after a reboot is to do, left by the menu's Reset and Power
 // off.

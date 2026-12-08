@@ -59,7 +59,7 @@ bool SettingsRead(
     Settings* settings, char problem[kConfigFileProblemLength + 1]);
 
 // Save each setting to `yax86/yax86.cfg` on the startup task through
-// CardSettingsFatFsUpdate(). SettingsSaveBootDefault() updates settings only on
+// CardSettingsUpdate(). SettingsSaveBootDefault() updates settings only on
 // success; the rest update settings immediately because the change is already
 // active in memory.
 bool SettingsSaveBootDefault(

@@ -1,4 +1,4 @@
-// The card's settings (`yax86/yax86.cfg`):
+// The card's settings (`yax86/yax86.cfg`) on a mounted FatFs volume:
 //
 //   boot_default=DOS330
 //   boot_delay=5
@@ -7,9 +7,8 @@
 //   display_brightness=255
 //   keyboard_brightness=0
 //
-// Pure parsing, validation, and formatting without FatFs; file I/O lives in
-// settings_fatfs.h. Board-specific font tables and extra keys are passed in
-// through CardSettingsHooks.
+// Board-specific font tables and extra keys are passed in through
+// CardSettingsHooks.
 #ifndef YAX86_SHARED_SETTINGS_SETTINGS_H
 #define YAX86_SHARED_SETTINGS_SETTINGS_H
 
@@ -44,11 +43,6 @@ enum {
   kCardSettingsMaxBrightness = 255,
   kCardSettingsDefaultDisplayBrightness = 255,
   kCardSettingsDefaultKeyboardBrightness = 0,
-
-  // Buffer sizes (including NUL) for formatted numeric setting values.
-  kCardSettingsBootDelayValueSize = 6,
-  kCardSettingsDisplayTimeoutValueSize = 8,
-  kCardSettingsBrightnessValueSize = 4,
 };
 
 // The card's settings folder (`yax86`) and file (`yax86/yax86.cfg`).
@@ -103,55 +97,49 @@ typedef struct CardSettingsHooks {
   void* context;
 } CardSettingsHooks;
 
-// Parser state passed as context to CardSettingsTakePair().
-typedef struct CardSettingsParser {
-  CardSettings* settings;
-  CardSettingsHooks hooks;
-} CardSettingsParser;
-
 // Reset settings to defaults (empty boot_default, 5s boot_delay, 120s
 // display_timeout, 255 display_brightness, 0 keyboard_brightness, neither
 // brightness marked present).
 void CardSettingsInit(CardSettings* settings);
 
-// Prepare parser for reading into settings (calling CardSettingsInit() first).
-// hooks may be NULL.
-void CardSettingsParserInit(
-    CardSettingsParser* parser, CardSettings* settings,
-    const CardSettingsHooks* hooks);
-
-// ConfigFileTakePair callback taking a CardSettingsParser* as context.
-bool CardSettingsTakePair(
-    const char* key, const char* value, void* context,
+// Read `yax86/yax86.cfg` on a mounted FatFs volume into settings.
+//
+// Always initializes settings to defaults first. If the file is missing,
+// clears problem and returns true with defaults. Unknown keys and unrecognized
+// named values (font or take_extra's kCardSettingsKeyIgnoredValue) are reported
+// to hooks->on_ignored (if non-NULL) and leave their defaults in place. After
+// parsing, validates that a non-empty boot_default refers to an existing VM
+// (`yax86/vm/NAME/vm.cfg`); if not, clears boot_default and describes the
+// problem (keeping any earlier parse problem). Returns false, with the first
+// problem described, if the file could not be read, had a malformed line or
+// invalid value, or named a nonexistent boot_default VM.
+bool CardSettingsRead(
+    CardSettings* settings, const CardSettingsHooks* hooks,
     char problem[kConfigFileProblemLength + 1]);
 
-// Parse NUL-terminated yax86.cfg text in place into settings. Unknown keys and
-// unrecognized named values (font or take_extra's kCardSettingsKeyIgnoredValue)
-// are reported to hooks->on_ignored (if non-NULL) and leave their defaults in
-// place. Returns false, with the first problem described, if a line is
-// malformed or a strict setting is invalid; later valid lines are still read
-// into settings.
-bool CardSettingsParse(
-    char* text, CardSettings* settings, const CardSettingsHooks* hooks,
+// Ensure `yax86` exists and update `yax86/yax86.cfg` on a mounted FatFs volume
+// through ConfigFileUpdate().
+bool CardSettingsUpdate(
+    const ConfigFileSetting* settings, uint8_t num_settings,
     char problem[kConfigFileProblemLength + 1]);
 
-// Format individual settings into ConfigFileSetting entries for
-// ConfigFileFormatUpdate() / ConfigFileFatFsUpdate().
-void CardSettingsFormatBootDefault(
-    const char* name, ConfigFileSetting* setting);
-void CardSettingsFormatBootDelay(
-    uint8_t boot_delay, char value[kCardSettingsBootDelayValueSize],
-    ConfigFileSetting* setting);
-void CardSettingsFormatFont(const char* font_name, ConfigFileSetting* setting);
-void CardSettingsFormatDisplayTimeout(
-    uint16_t seconds, char value[kCardSettingsDisplayTimeoutValueSize],
-    ConfigFileSetting* setting);
-void CardSettingsFormatDisplayBrightness(
-    uint8_t brightness, char value[kCardSettingsBrightnessValueSize],
-    ConfigFileSetting* setting);
-void CardSettingsFormatKeyboardBrightness(
-    uint8_t brightness, char value[kCardSettingsBrightnessValueSize],
-    ConfigFileSetting* setting);
+// Convenience wrappers around CardSettingsUpdate() for individual settings
+// (and both brightness keys together).
+bool CardSettingsSaveBootDefault(
+    const char* name, char problem[kConfigFileProblemLength + 1]);
+bool CardSettingsSaveBootDelay(
+    uint8_t boot_delay, char problem[kConfigFileProblemLength + 1]);
+bool CardSettingsSaveFont(
+    const char* font_name, char problem[kConfigFileProblemLength + 1]);
+bool CardSettingsSaveDisplayTimeout(
+    uint16_t seconds, char problem[kConfigFileProblemLength + 1]);
+bool CardSettingsSaveDisplayBrightness(
+    uint8_t brightness, char problem[kConfigFileProblemLength + 1]);
+bool CardSettingsSaveKeyboardBrightness(
+    uint8_t brightness, char problem[kConfigFileProblemLength + 1]);
+bool CardSettingsSaveBrightness(
+    uint8_t display_brightness, uint8_t keyboard_brightness,
+    char problem[kConfigFileProblemLength + 1]);
 
 #ifdef __cplusplus
 }

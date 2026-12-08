@@ -15,7 +15,7 @@
 #include "sdcard.h"
 #include "settings.h"
 #include "shared/vm/vm_config.h"
-#include "shared/vm/vm_list_fatfs.h"
+#include "shared/vm/vm_list.h"
 
 // What the start after an esp_restart() should do, left by the in-VM menu's
 // Reset and Power off.

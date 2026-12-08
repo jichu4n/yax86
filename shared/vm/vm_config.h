@@ -51,9 +51,6 @@ enum {
   kVMNameLength = 12,
   // The longest problem described.
   kVMProblemLength = kConfigFileProblemLength,
-  // Maximum number of ConfigFileSetting entries produced by
-  // VMConfigFormatSave().
-  kVMConfigMaxSaveSettings = kNumVMDrives + kNumVMFloppyDrives + 3,
 };
 
 // The folder the VMs are in, from the card's root.
@@ -82,8 +79,8 @@ typedef enum VMSpeed {
 
 // A VM's machine settings, outside its drives: video adapter, conventional
 // memory in KB, and speed mode. The has_unknown_* flags mark named values read
-// from vm.cfg that this firmware does not recognize, so VMConfigFormatSave()
-// omits those keys and leaves the original lines untouched until changed.
+// from vm.cfg that this firmware does not recognize, so VMConfigSave() omits
+// those keys and leaves the original lines untouched until changed.
 typedef struct VMMachine {
   YVideoAdapter video_adapter;
   uint16_t memory_kb;
@@ -91,16 +88,6 @@ typedef struct VMMachine {
   bool has_unknown_video_adapter;
   bool has_unknown_speed;
 } VMMachine;
-
-// Scratch storage for the ConfigFileSetting values built by
-// VMConfigFormatSave(), kept in a caller-owned struct so stack-constrained
-// boards can place it in static storage.
-typedef struct VMConfigSaveData {
-  char drive_values[kNumVMDrives][kFSMaxPath + 2];
-  char memory_kb[8];
-  ConfigFileSetting settings[kVMConfigMaxSaveSettings];
-  uint8_t num_settings;
-} VMConfigSaveData;
 
 typedef struct VMConfig {
   VMEntry entry;
@@ -130,14 +117,6 @@ typedef struct VMConfig {
 typedef void (*VMConfigOnIgnored)(
     const char* path, const char* key, const char* value, void* context);
 
-// Parser state passed as context to VMConfigTakePair().
-typedef struct VMConfigParser {
-  VMConfig* config;
-  char folder[kFSMaxPath + 1];
-  VMConfigOnIgnored on_ignored;
-  void* ignored_context;
-} VMConfigParser;
-
 // A floppy drive type's name in vm.cfg and the report (360k, 720k, 1.2m,
 // 1.44m), and its label in menus and on status pages (360KB, 720KB, 1.2MB,
 // 1.44MB).
@@ -162,47 +141,36 @@ bool VMEntryMake(const char* name, VMEntry* entry);
 // 640KB, 1x speed).
 void VMConfigInit(const VMEntry* vm, VMConfig* config);
 
-// Prepare parser for reading vm's configuration into config (calling
-// VMConfigInit() first).
-void VMConfigParserInit(
-    VMConfigParser* parser, const VMEntry* vm, VMConfig* config,
-    VMConfigOnIgnored on_ignored, void* ignored_context);
+// Read vm's configuration file on a mounted FatFs volume into config. Keys
+// and named values this firmware does not know are passed to on_ignored (if
+// non-NULL) and skipped. Returns false, with the first problem described, if
+// the file could not be read or has a malformed line or invalid strict setting;
+// later valid lines are still read into config.
+bool VMConfigRead(
+    const VMEntry* vm, VMConfig* config, VMConfigOnIgnored on_ignored,
+    void* ignored_context, char problem[kVMProblemLength + 1]);
 
-// ConfigFileTakePair callback taking a VMConfigParser* as context.
-bool VMConfigTakePair(
-    const char* key, const char* value, void* context,
-    char problem[kVMProblemLength + 1]);
-
-// Parse NUL-terminated vm.cfg text in place into config. Unknown keys and
-// unknown named values for video_adapter or speed are reported to on_ignored
-// (if non-NULL) and leave their defaults in place. Returns false, with the
-// first problem described, if a line is malformed or a strict setting (drive
-// path, floppy type, memory_kb) is invalid; later valid lines are still read
-// into config.
-bool VMConfigParse(
-    const VMEntry* vm, char* text, VMConfig* config,
-    VMConfigOnIgnored on_ignored, void* ignored_context,
-    char problem[kVMProblemLength + 1]);
-
-// Format a VM's drives, floppy types, and machine settings into
-// out->settings[0..out->num_settings) for ConfigFileFormatUpdate() /
-// ConfigFileFatFsUpdate(). Drive paths are converted relative to vm's folder;
-// NULL removes the drive's line (and its floppy type for floppy drives).
-// video_adapter and speed are omitted when machine->has_unknown_* is set so
-// unrecognized lines in vm.cfg stay untouched. Returns false, with problem
-// described, if a path would be too long.
-bool VMConfigFormatSave(
+// Write a VM's configuration to its file on a mounted FatFs volume, as
+// VMConfigSaveDrive() writes one drive, making the file if there is none.
+// Each drive is a path from the card's root, empty for none, or NULL for a
+// drive not there, whose line is removed; each present floppy drive's type is
+// written (as 360k, 720k, 1.2m or 1.44m, and removed when floppy disk 2 is not
+// there); memory_kb is always written; and video_adapter and speed are omitted
+// when machine->has_unknown_* is set so unrecognized lines in vm.cfg stay
+// untouched. Returns false, with the problem described, if a path would be too
+// long or the file could not be written.
+bool VMConfigSave(
     const VMEntry* vm, const char* const drives[kNumVMDrives],
     const YFDCDriveType floppy_types[kNumVMFloppyDrives],
-    const VMMachine* machine, VMConfigSaveData* out,
-    char problem[kVMProblemLength + 1]);
+    const VMMachine* machine, char problem[kVMProblemLength + 1]);
 
-// Format a single drive's setting (path from card root, or NULL/empty for
-// none) into value and setting, relative to config->entry's folder. Returns
-// false, with problem described, if the relative path would be too long.
-bool VMConfigFormatDriveSetting(
+// Save the image in a VM's drive, a path from the card's root or NULL or empty
+// for none, to its `vm.cfg`, through ConfigFileUpdate(), written as
+// FSRelativePath() makes it from the file's folder. Returns false, with the
+// problem described, if the file could not be read, would be too long, or could
+// not be written.
+bool VMConfigSaveDrive(
     const VMConfig* config, uint8_t drive, const char* path,
-    char value[kFSMaxPath + 2], ConfigFileSetting* setting,
     char problem[kVMProblemLength + 1]);
 
 #ifdef __cplusplus

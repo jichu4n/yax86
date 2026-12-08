@@ -20,12 +20,12 @@
 #include "settings_screen.h"
 #include "shared/boot/boot_watcher.h"
 #include "shared/debug/debug_protocol.h"
-#include "shared/disk/floppy_fatfs.h"
-#include "shared/disk/harddisk_fatfs.h"
+#include "shared/disk/floppy.h"
+#include "shared/disk/harddisk.h"
 #include "shared/fs/fs_path.h"
 #include "shared/pacing/pacer.h"
 #include "shared/ui/screen.h"
-#include "shared/vm/floppy_session_fatfs.h"
+#include "shared/vm/floppy_session.h"
 #include "speaker.h"
 #include "status_bar.h"
 // Generated into the build directory - see main/CMakeLists.txt.
@@ -646,9 +646,9 @@ static void SendStatus(void) {
     const uint8_t flags =
         YPlatformReadMemoryByte(&g_platform, kBIOSKeyboardFlags);
     if (flags & kFlagCapsLock) {
-      column =
-          (uint8_t)(StatusBarPutText(row, column, "CAPS", kStatusBarAttrBright) +
-                    1);
+      column = (uint8_t)(StatusBarPutText(
+                             row, column, "CAPS", kStatusBarAttrBright) +
+                         1);
     }
     if (flags & kFlagNumLock) {
       column =
@@ -656,9 +656,9 @@ static void SendStatus(void) {
                     1);
     }
     if (flags & kFlagScrollLock) {
-      column =
-          (uint8_t)(StatusBarPutText(row, column, "SCRL", kStatusBarAttrBright) +
-                    1);
+      column = (uint8_t)(StatusBarPutText(
+                             row, column, "SCRL", kStatusBarAttrBright) +
+                         1);
     }
     if (flags & kFlagInsert) {
       StatusBarPutText(row, column, "INS", kStatusBarAttrBright);

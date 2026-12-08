@@ -7,7 +7,7 @@
 #include "display.h"
 #include "floppy.h"
 #include "shared/ui/box.h"
-#include "shared/ui/floppy_drive_screen_fatfs.h"
+#include "shared/ui/floppy_drive_screen.h"
 #include "shared/ui/list_box.h"
 #include "shared/ui/question_screen.h"
 #include "shared/ui/ui_hints.h"

@@ -7,6 +7,29 @@
 
 #include "core/util.h"
 
+enum {
+  // Maximum number of ConfigFileSetting entries produced by FormatSave().
+  kMaxSaveSettings = kNumVMDrives + kNumVMFloppyDrives + 3,
+};
+
+// Scratch storage for the ConfigFileSetting values built by FormatSave().
+// VMConfigSave() keeps one in static storage, off the stack, since
+// ConfigFileUpdate() runs under it.
+typedef struct SaveData {
+  char drive_values[kNumVMDrives][kFSMaxPath + 2];
+  char memory_kb[8];
+  ConfigFileSetting settings[kMaxSaveSettings];
+  uint8_t num_settings;
+} SaveData;
+
+// Parser state passed as context to TakePair().
+typedef struct Parser {
+  VMConfig* config;
+  char folder[kFSMaxPath + 1];
+  VMConfigOnIgnored on_ignored;
+  void* ignored_context;
+} Parser;
+
 const char kVMsFolder[] = "yax86/vm";
 static const char kConfigFile[] = "vm.cfg";
 static const char kVideoAdapterKey[] = "video_adapter";
@@ -161,8 +184,8 @@ void VMConfigInit(const VMEntry* vm, VMConfig* config) {
   config->has_unknown_speed = false;
 }
 
-void VMConfigParserInit(
-    VMConfigParser* parser, const VMEntry* vm, VMConfig* config,
+static void ParserInit(
+    Parser* parser, const VMEntry* vm, VMConfig* config,
     VMConfigOnIgnored on_ignored, void* ignored_context) {
   VMConfigInit(vm, config);
   parser->config = config;
@@ -171,10 +194,10 @@ void VMConfigParserInit(
   parser->ignored_context = ignored_context;
 }
 
-bool VMConfigTakePair(
+static bool TakePair(
     const char* key, const char* value, void* context,
     char problem[kVMProblemLength + 1]) {
-  VMConfigParser* parser = context;
+  Parser* parser = context;
   VMConfig* config = parser->config;
   if (strcmp(key, kVideoAdapterKey) == 0) {
     if (VideoAdapterFromName(value, &config->video_adapter)) {
@@ -255,16 +278,7 @@ bool VMConfigTakePair(
   return true;
 }
 
-bool VMConfigParse(
-    const VMEntry* vm, char* text, VMConfig* config,
-    VMConfigOnIgnored on_ignored, void* ignored_context,
-    char problem[kVMProblemLength + 1]) {
-  VMConfigParser parser;
-  VMConfigParserInit(&parser, vm, config, on_ignored, ignored_context);
-  return ConfigFileParse(text, VMConfigTakePair, &parser, problem);
-}
-
-bool VMConfigFormatDriveSetting(
+static bool FormatDriveSetting(
     const VMConfig* config, uint8_t drive, const char* path,
     char value[kFSMaxPath + 2], ConfigFileSetting* setting,
     char problem[kVMProblemLength + 1]) {
@@ -282,10 +296,10 @@ bool VMConfigFormatDriveSetting(
   return true;
 }
 
-bool VMConfigFormatSave(
+static bool FormatSave(
     const VMEntry* vm, const char* const drives[kNumVMDrives],
     const YFDCDriveType floppy_types[kNumVMFloppyDrives],
-    const VMMachine* machine, VMConfigSaveData* out,
+    const VMMachine* machine, SaveData* out,
     char problem[kVMProblemLength + 1]) {
   char folder[kFSMaxPath + 1];
   FSFolderOf(vm->path, folder);
@@ -332,4 +346,35 @@ bool VMConfigFormatSave(
   }
   out->num_settings = num_settings;
   return true;
+}
+
+bool VMConfigRead(
+    const VMEntry* vm, VMConfig* config, VMConfigOnIgnored on_ignored,
+    void* ignored_context, char problem[kVMProblemLength + 1]) {
+  Parser parser;
+  ParserInit(&parser, vm, config, on_ignored, ignored_context);
+  return ConfigFileRead(vm->path, TakePair, &parser, problem) == kConfigFileOk;
+}
+
+bool VMConfigSave(
+    const VMEntry* vm, const char* const drives[kNumVMDrives],
+    const YFDCDriveType floppy_types[kNumVMFloppyDrives],
+    const VMMachine* machine, char problem[kVMProblemLength + 1]) {
+  static SaveData save_data;
+  if (!FormatSave(vm, drives, floppy_types, machine, &save_data, problem)) {
+    return false;
+  }
+  return ConfigFileUpdate(
+      vm->path, save_data.settings, save_data.num_settings, problem);
+}
+
+bool VMConfigSaveDrive(
+    const VMConfig* config, uint8_t drive, const char* path,
+    char problem[kVMProblemLength + 1]) {
+  char value[kFSMaxPath + 2];
+  ConfigFileSetting setting;
+  if (!FormatDriveSetting(config, drive, path, value, &setting, problem)) {
+    return false;
+  }
+  return ConfigFileUpdate(config->entry.path, &setting, 1, problem);
 }

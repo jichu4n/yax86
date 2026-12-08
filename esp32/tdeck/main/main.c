@@ -21,10 +21,10 @@
 #include "launcher.h"
 #include "sdcard.h"
 #include "settings.h"
-#include "shared/ui/browser_screen_fatfs.h"
+#include "shared/ui/browser_screen.h"
 #include "shared/ui/ui_hints.h"
 #include "shared/vm/vm_config.h"
-#include "shared/vm/vm_list_fatfs.h"
+#include "shared/vm/vm_list.h"
 #include "speaker.h"
 
 enum {

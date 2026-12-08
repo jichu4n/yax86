@@ -19,8 +19,8 @@
 #include <stdint.h>
 
 #include "disk_image.h"
+#include "shared/vm/vm_config.h"
 #include "southbridge.h"
-#include "vm_config.h"
 
 // What the emulator gathers for the rows each time it updates them.
 typedef struct EmulatorStatusBarInputs {

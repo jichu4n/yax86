@@ -14,10 +14,10 @@
 #include "shared/ui/display_timeout_screen.h"
 #include "shared/ui/list_box.h"
 #include "shared/ui/ui_hints.h"
+#include "shared/vm/vm_config.h"
 #include "status_bar.h"
 #include "system_clock_screen.h"
 #include "text.h"
-#include "vm_config.h"
 
 typedef enum SettingsItem {
   kSettingsItemSystemClock = 0,
