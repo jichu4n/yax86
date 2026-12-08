@@ -198,7 +198,8 @@ export IDF_PATH=~/esp/esp-idf-v6.1.1
   unquoted word kept, and any number of pairs per line). Keys meant for other
   boards or later firmware are warned and ignored (`settings_key_ignored` /
   `vm_config_key_ignored`), unknown `video_adapter`/`speed` values warn
-  (`vm_config_value_ignored`) and keep defaults, malformed lines or invalid
+  (`vm_config_value_ignored`), run with their defaults, and keep the original
+  line on Configure save until explicitly changed, malformed lines or invalid
   values report the first problem while still reading and applying the rest of
   the file (including `boot_default`), and a missing card or file keeps
   defaults.

@@ -14,11 +14,12 @@ extern "C" {
 #endif  // __cplusplus
 
 // Show the speed modes, with *chosen selected. Choosing one writes it to
-// *chosen before the screen goes back. is_list_sized matches
-// ListBoxDrawItems(): true at power on with no guest screen underneath, false
-// over the guest screen. chosen must outlive the screen. Reports page name
-// "vm_speed".
-ScreenResult VMSpeedScreenOpen(VMSpeed* chosen, bool is_list_sized);
+// *chosen (and sets *did_choose to true if non-NULL; cleared to false on open)
+// before the screen goes back. is_list_sized matches ListBoxDrawItems(): true
+// at power on with no guest screen underneath, false over the guest screen.
+// chosen and did_choose must outlive the screen. Reports page name "vm_speed".
+ScreenResult VMSpeedScreenOpen(
+    VMSpeed* chosen, bool is_list_sized, bool* did_choose);
 
 #ifdef __cplusplus
 }

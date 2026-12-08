@@ -457,8 +457,9 @@ PICO_SDK_PATH=/usr/share/pico-sdk ./pico/picocalc/build.sh pico2
   firmware does not know is logged as `vm_config_key_ignored` on each read,
   with the file's path and the key, and skipped, so a file written by a later
   firmware still reads and a Configure save keeps the line; an unrecognized
-  `video_adapter` or `speed` name is logged as `vm_config_value_ignored` and
-  keeps its default. Malformed lines and invalid strict settings (drive paths,
+  `video_adapter` or `speed` name is logged as `vm_config_value_ignored`, runs
+  with its default, and a Configure save keeps the original line until that
+  setting is explicitly changed. Malformed lines and invalid strict settings (drive paths,
   `fdN_type`, and `memory_kb`) are logged as `vm_config_problem` with the first
   problem kept, while later valid lines are still read so VM copy, rename, and
   delete still see every drive. Loading a VM logs `vm_loaded` with its `path`,

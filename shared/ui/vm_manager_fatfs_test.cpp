@@ -11,6 +11,7 @@
 #include "shared/ui/browser_screen_fatfs.h"
 #include "shared/ui/screen.h"
 #include "shared/ui/ui_hints.h"
+#include "shared/ui/vm_config_screen_fatfs.h"
 #include "shared/ui/vm_manager_screen_fatfs.h"
 #include "shared/vm/vm_config_fatfs.h"
 
@@ -206,6 +207,97 @@ TEST_F(VMManagerFatFsTest, CreateConfigureRenameCloneAndDeleteFlow) {
   EXPECT_STREQ(vms.vms[0].name, "DOS_2");
   EXPECT_STREQ(ctx.boot_default, "");
   EXPECT_TRUE(ctx.problems.empty());
+}
+
+TEST_F(VMManagerFatFsTest, ConfigureSavePreservesUnknownValuesUntilChosen) {
+  ASSERT_EQ(f_mkdir("yax86"), FR_OK);
+  ASSERT_EQ(f_mkdir("yax86/vm"), FR_OK);
+  ASSERT_EQ(f_mkdir("yax86/vm/OTHER"), FR_OK);
+  {
+    FIL file;
+    ASSERT_EQ(
+        f_open(&file, "yax86/vm/OTHER/vm.cfg", FA_CREATE_ALWAYS | FA_WRITE),
+        FR_OK);
+    const char* cfg =
+        "fd1=\"\"\n"
+        "video_adapter=ega\n"
+        "memory_kb=640\n"
+        "speed=turbo\n";
+    UINT written = 0;
+    ASSERT_EQ(f_write(&file, cfg, (UINT)std::strlen(cfg), &written), FR_OK);
+    ASSERT_EQ(f_close(&file), FR_OK);
+  }
+
+  VMList vms = {};
+  VMListFatFsRead(&vms);
+  ASSERT_EQ(vms.num_vms, 1u);
+
+  ManagerTestContext ctx = {};
+  uint8_t copy_buffer[512] = {};
+  const VMManagerConfig config = {
+      .vms = &vms,
+      .copy_buffer = copy_buffer,
+      .copy_buffer_size = sizeof(copy_buffer),
+      .direct_memory_limit_bytes = 640u * 1024u,
+      .context = &ctx,
+      .refresh_vms = nullptr,
+      .boot_default = ctx.boot_default,
+      .save_boot_default = SaveBootDefault,
+      .now_us = nullptr,
+      .set_problem = RecordProblem,
+      .draw_progress = RecordProgress,
+      .logger = nullptr,
+      .log_module = nullptr,
+  };
+  VMManager manager = {.config = config};
+  ScreenStack stack = {};
+  ASSERT_TRUE(ScreenStackShow(&stack, VMConfigScreenOpenExisting(&manager, 0)));
+  EXPECT_STREQ(ScreenStackPageName(&stack), "vm_configure");
+
+  // Open Speed (Memory -> Video adapter -> Speed), press Esc (do not choose),
+  // then move down to Save (FD1 -> FD2 -> HD1 -> HD2 -> Save) and save.
+  PressKey(&stack, kUIKeyDown);  // Video adapter
+  PressKey(&stack, kUIKeyDown);  // Speed
+  PressKey(&stack, kUIKeyEnter);
+  EXPECT_STREQ(ScreenStackPageName(&stack), "vm_speed");
+  PressKey(&stack, kUIKeyEsc);
+  EXPECT_STREQ(ScreenStackPageName(&stack), "vm_configure");
+  for (int i = 0; i < 5; ++i) {
+    PressKey(&stack, kUIKeyDown);
+  }
+  PressKey(&stack, kUIKeyEnter);  // Save
+  EXPECT_FALSE(ScreenStackIsOpen(&stack));
+
+  auto read_raw = []() {
+    FIL file;
+    EXPECT_EQ(f_open(&file, "yax86/vm/OTHER/vm.cfg", FA_READ), FR_OK);
+    char buf[256] = {};
+    UINT n = 0;
+    EXPECT_EQ(f_read(&file, buf, sizeof(buf) - 1, &n), FR_OK);
+    EXPECT_EQ(f_close(&file), FR_OK);
+    return std::string(buf, n);
+  };
+  std::string after_first = read_raw();
+  EXPECT_NE(after_first.find("video_adapter=ega\n"), std::string::npos);
+  EXPECT_NE(after_first.find("speed=turbo\n"), std::string::npos);
+
+  // Re-open Configure, open Speed, explicitly select 4.77MHz (the default!),
+  // and save: speed=1x is now written while video_adapter=ega stays intact.
+  ASSERT_TRUE(ScreenStackShow(&stack, VMConfigScreenOpenExisting(&manager, 0)));
+  PressKey(&stack, kUIKeyDown);   // Video adapter
+  PressKey(&stack, kUIKeyDown);   // Speed
+  PressKey(&stack, kUIKeyEnter);  // Open Speed
+  PressKey(&stack, kUIKeyEnter);  // Explicitly pick 4.77MHz
+  for (int i = 0; i < 5; ++i) {
+    PressKey(&stack, kUIKeyDown);
+  }
+  PressKey(&stack, kUIKeyEnter);  // Save
+  EXPECT_FALSE(ScreenStackIsOpen(&stack));
+
+  std::string after_second = read_raw();
+  EXPECT_NE(after_second.find("video_adapter=ega\n"), std::string::npos);
+  EXPECT_NE(after_second.find("speed=1x\n"), std::string::npos);
+  EXPECT_EQ(after_second.find("speed=turbo"), std::string::npos);
 }
 
 }  // namespace

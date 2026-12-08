@@ -22,7 +22,7 @@ bool VMConfigFatFsSave(
     return false;
   }
   return ConfigFileFatFsUpdate(
-      vm->path, save_data.settings, kVMConfigNumSaveSettings, problem);
+      vm->path, save_data.settings, save_data.num_settings, problem);
 }
 
 bool VMConfigFatFsSaveDrive(

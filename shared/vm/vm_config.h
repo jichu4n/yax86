@@ -51,8 +51,9 @@ enum {
   kVMNameLength = 12,
   // The longest problem described.
   kVMProblemLength = kConfigFileProblemLength,
-  // Number of ConfigFileSetting entries produced by VMConfigFormatSave().
-  kVMConfigNumSaveSettings = kNumVMDrives + kNumVMFloppyDrives + 3,
+  // Maximum number of ConfigFileSetting entries produced by
+  // VMConfigFormatSave().
+  kVMConfigMaxSaveSettings = kNumVMDrives + kNumVMFloppyDrives + 3,
 };
 
 // The folder the VMs are in, from the card's root.
@@ -80,11 +81,15 @@ typedef enum VMSpeed {
 } VMSpeed;
 
 // A VM's machine settings, outside its drives: video adapter, conventional
-// memory in KB, and speed mode.
+// memory in KB, and speed mode. The has_unknown_* flags mark named values read
+// from vm.cfg that this firmware does not recognize, so VMConfigFormatSave()
+// omits those keys and leaves the original lines untouched until changed.
 typedef struct VMMachine {
   YVideoAdapter video_adapter;
   uint16_t memory_kb;
   VMSpeed speed;
+  bool has_unknown_video_adapter;
+  bool has_unknown_speed;
 } VMMachine;
 
 // Scratch storage for the ConfigFileSetting values built by
@@ -93,7 +98,8 @@ typedef struct VMMachine {
 typedef struct VMConfigSaveData {
   char drive_values[kNumVMDrives][kFSMaxPath + 2];
   char memory_kb[8];
-  ConfigFileSetting settings[kVMConfigNumSaveSettings];
+  ConfigFileSetting settings[kVMConfigMaxSaveSettings];
+  uint8_t num_settings;
 } VMConfigSaveData;
 
 typedef struct VMConfig {
@@ -106,12 +112,16 @@ typedef struct VMConfig {
   // Each floppy drive's mechanism type: Y_FDC_DRIVE_TYPE_360KB when not named
   // in the file.
   YFDCDriveType floppy_types[kNumVMFloppyDrives];
-  // The VM's video adapter: Y_VIDEO_ADAPTER_CGA when not named.
+  // The VM's video adapter: Y_VIDEO_ADAPTER_CGA when not named or unknown.
   YVideoAdapter video_adapter;
   // The VM's conventional memory in KB: kVMDefaultMemoryKB when not named.
   uint16_t memory_kb;
-  // The VM's speed mode: kVMSpeed1x when not named.
+  // The VM's speed mode: kVMSpeed1x when not named or unknown.
   VMSpeed speed;
+  // Whether video_adapter or speed in vm.cfg held an unrecognized value (and
+  // was not overridden by a later valid line for the same key).
+  bool has_unknown_video_adapter;
+  bool has_unknown_speed;
 } VMConfig;
 
 // Optional callback notified when a vm.cfg contains an unrecognized key
@@ -175,10 +185,12 @@ bool VMConfigParse(
     char problem[kVMProblemLength + 1]);
 
 // Format a VM's drives, floppy types, and machine settings into
-// out->settings[0..kVMConfigNumSaveSettings) for ConfigFileFormatUpdate() /
+// out->settings[0..out->num_settings) for ConfigFileFormatUpdate() /
 // ConfigFileFatFsUpdate(). Drive paths are converted relative to vm's folder;
 // NULL removes the drive's line (and its floppy type for floppy drives).
-// Returns false, with problem described, if a path would be too long.
+// video_adapter and speed are omitted when machine->has_unknown_* is set so
+// unrecognized lines in vm.cfg stay untouched. Returns false, with problem
+// described, if a path would be too long.
 bool VMConfigFormatSave(
     const VMEntry* vm, const char* const drives[kNumVMDrives],
     const YFDCDriveType floppy_types[kNumVMFloppyDrives],

@@ -157,6 +157,8 @@ void VMConfigInit(const VMEntry* vm, VMConfig* config) {
   config->video_adapter = Y_VIDEO_ADAPTER_CGA;
   config->memory_kb = kVMDefaultMemoryKB;
   config->speed = kVMSpeed1x;
+  config->has_unknown_video_adapter = false;
+  config->has_unknown_speed = false;
 }
 
 void VMConfigParserInit(
@@ -175,10 +177,16 @@ bool VMConfigTakePair(
   VMConfigParser* parser = context;
   VMConfig* config = parser->config;
   if (strcmp(key, kVideoAdapterKey) == 0) {
-    if (!VideoAdapterFromName(value, &config->video_adapter) &&
-        parser->on_ignored != NULL) {
-      parser->on_ignored(
-          config->entry.path, kVideoAdapterKey, value, parser->ignored_context);
+    if (VideoAdapterFromName(value, &config->video_adapter)) {
+      config->has_unknown_video_adapter = false;
+    } else {
+      config->video_adapter = Y_VIDEO_ADAPTER_CGA;
+      config->has_unknown_video_adapter = true;
+      if (parser->on_ignored != NULL) {
+        parser->on_ignored(
+            config->entry.path, kVideoAdapterKey, value,
+            parser->ignored_context);
+      }
     }
     return true;
   }
@@ -209,9 +217,15 @@ bool VMConfigTakePair(
     return true;
   }
   if (strcmp(key, kSpeedKey) == 0) {
-    if (!SpeedFromName(value, &config->speed) && parser->on_ignored != NULL) {
-      parser->on_ignored(
-          config->entry.path, kSpeedKey, value, parser->ignored_context);
+    if (SpeedFromName(value, &config->speed)) {
+      config->has_unknown_speed = false;
+    } else {
+      config->speed = kVMSpeed1x;
+      config->has_unknown_speed = true;
+      if (parser->on_ignored != NULL) {
+        parser->on_ignored(
+            config->entry.path, kSpeedKey, value, parser->ignored_context);
+      }
     }
     return true;
   }
@@ -278,6 +292,7 @@ bool VMConfigFormatSave(
   snprintf(
       out->memory_kb, sizeof(out->memory_kb), "%u",
       (unsigned)machine->memory_kb);
+  uint8_t num_settings = 0;
   for (uint8_t drive = 0; drive < kNumVMDrives; ++drive) {
     out->drive_values[drive][0] = '\0';
     if (drives[drive] != NULL && drives[drive][0] != '\0' &&
@@ -286,29 +301,35 @@ bool VMConfigFormatSave(
           problem, kVMProblemLength + 1, "A disk's path would be too long");
       return false;
     }
-    out->settings[drive].key = kDriveKeys[drive];
-    out->settings[drive].value =
-        drives[drive] != NULL ? out->drive_values[drive] : NULL;
+    out->settings[num_settings++] = (ConfigFileSetting){
+        .key = kDriveKeys[drive],
+        .value = drives[drive] != NULL ? out->drive_values[drive] : NULL,
+    };
   }
   for (uint8_t floppy = 0; floppy < kNumVMFloppyDrives; ++floppy) {
-    out->settings[kNumVMDrives + floppy] = (ConfigFileSetting){
+    out->settings[num_settings++] = (ConfigFileSetting){
         .key = kFloppyDriveTypeKeys[floppy],
         .value = drives[floppy] != NULL
                      ? VMConfigFloppyDriveTypeName(floppy_types[floppy])
                      : NULL,
     };
   }
-  out->settings[kNumVMDrives + kNumVMFloppyDrives] = (ConfigFileSetting){
-      .key = kVideoAdapterKey,
-      .value = VMConfigVideoAdapterName(machine->video_adapter),
-  };
-  out->settings[kNumVMDrives + kNumVMFloppyDrives + 1] = (ConfigFileSetting){
+  if (!machine->has_unknown_video_adapter) {
+    out->settings[num_settings++] = (ConfigFileSetting){
+        .key = kVideoAdapterKey,
+        .value = VMConfigVideoAdapterName(machine->video_adapter),
+    };
+  }
+  out->settings[num_settings++] = (ConfigFileSetting){
       .key = kMemoryKBKey,
       .value = out->memory_kb,
   };
-  out->settings[kNumVMDrives + kNumVMFloppyDrives + 2] = (ConfigFileSetting){
-      .key = kSpeedKey,
-      .value = VMConfigSpeedName(machine->speed),
-  };
+  if (!machine->has_unknown_speed) {
+    out->settings[num_settings++] = (ConfigFileSetting){
+        .key = kSpeedKey,
+        .value = VMConfigSpeedName(machine->speed),
+    };
+  }
+  out->num_settings = num_settings;
   return true;
 }
