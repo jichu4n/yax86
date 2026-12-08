@@ -8,7 +8,7 @@
 
 #include "ff.h"
 #include "shared/fs/fatfs_test_disk.h"
-#include "shared/fs/fs_fatfs.h"
+#include "shared/fs/fs.h"
 
 namespace {
 

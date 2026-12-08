@@ -414,8 +414,9 @@ PICO_SDK_PATH=/usr/share/pico-sdk ./pico/picocalc/build.sh pico2
 - **The card's data is three models**, each a struct and the functions
   that act on one through a pointer, with the caller owning the instance:
   `src/settings.c`, the card's settings; `src/vm_config.c`, one VM's
-  `vm.cfg`; and `src/vm_list.c`, the list of VMs and what changes them as
-  folders, which are create, edit configuration, rename, clone and delete.
+  `vm.cfg`; and `shared/vm/vm_list.c` / `shared/vm/vm_ops.c`, the list of VMs
+  and what changes them as folders, which are create, edit configuration,
+  rename, clone and delete.
   Rename and delete keep `boot_default` naming a VM that is there.
 - **A VM is a folder in `yax86/vm`**, `src/vm_config.c`, holding `vm.cfg`,
   which names its drives' images, its video adapter and its memory size, and
@@ -578,7 +579,7 @@ PICO_SDK_PATH=/usr/share/pico-sdk ./pico/picocalc/build.sh pico2
   `shared/ui/display_timeout_screen.c` and `shared/ui/boot_delay_screen.c`, and so are USB
   mass storage, the page while it exports, and the question before an unsafe
   disconnect, in `src/usb_storage*_screen.c`; and Manage VMs and every page
-  under it, in `shared/ui/vm_manager_screen_fatfs.c` and
+  under it, in `shared/ui/vm_manager_screen.c` and
   `shared/ui/vm_*screen*.c`; and the list
   itself, in `shared/ui/launcher_menu_screen.c`.
 - **An `on_resume` returns a result, as a key does**, so a parent can act on
@@ -640,7 +641,7 @@ PICO_SDK_PATH=/usr/share/pico-sdk ./pico/picocalc/build.sh pico2
 ## Managing VMs
 
 - **Manage VMs, from the list, makes, edits, renames, clones and deletes
-  VMs**, through `shared/vm/vm_ops_fatfs.c`: a page listing the VMs and then New VM
+  VMs**, through `shared/vm/vm_ops.c`: a page listing the VMs and then New VM
   (after a separator line if there are any VMs), a page for each VM with its
   memory size and video adapter on one line (`Memory: 640K (paged)  Video:
   CGA`) and then the images in its drives - two drives a line, A and B then
@@ -649,7 +650,7 @@ PICO_SDK_PATH=/usr/share/pico-sdk ./pico/picocalc/build.sh pico2
   of VMs to manage again with the VM renamed or made chosen - after Configure,
   the VM's page - and the list at power on waits for a key, as after USB mass
   storage.
-- **The VM manager's screen holds a `VMManager`, in `shared/ui/vm_manager_fatfs.c`, and
+- **The VM manager's screen holds a `VMManager`, in `shared/ui/vm_manager.c`, and
   passes it down**: the launcher's VM list and callbacks, the copy buffer, and what a
   screen changed. Each change is carried out by the screen that confirms
   it: the name screen renames and clones, the question deletes, the form
@@ -766,7 +767,7 @@ PICO_SDK_PATH=/usr/share/pico-sdk ./pico/picocalc/build.sh pico2
   what it makes, listing a folder, and whole folders: their size, a copy
   and a delete, walking down to four folders deep with one pair of paths
   added to and put back, so a level costs the stack only its lengths.
-- `shared/fs/file_list_fatfs.c` lists a folder for the menu's browser: `..`, folders,
+- `shared/fs/file_list.c` lists a folder for the menu's browser: `..`, folders,
   then files matching the accepted image sizes, each by name, with hidden and
   system entries left out. It holds 64, and says when a folder had more. Names
   are 8.3, as FatFs is built without long names.
@@ -1041,17 +1042,17 @@ PICO_SDK_PATH=/usr/share/pico-sdk ./pico/picocalc/build.sh pico2
   whether the menu shows or not.
 - **The menu is screens**, as launcher mode's pages are, through
   `shared/ui/screen.h`. `src/emulator_menu_screen.c` is the main page, and opens
-  the others: `shared/ui/floppy_drive_screen_fatfs.c` for each drive,
+  the others: `shared/ui/floppy_drive_screen.c` for each drive,
   `shared/ui/vm_speed_screen.c` for Speed, `shared/ui/status_screen.c` for
   Status, and `shared/ui/question_screen.c` for Reset and Power off. A drive's
-  page opens the browser, `shared/ui/browser_screen_fatfs.c`, which launcher
+  page opens the browser, `shared/ui/browser_screen.c`, which launcher
   mode uses too.
 - **The menu works on the emulator session**, `src/emulator_session.c`,
   which is how its pages see and change the emulator. `src/emulator.c`
   holds it, and each page passes it to the pages it opens, as the
   launcher's Manage VMs pages pass the `VMManager`. The session delegates
   floppy disk insert, eject, and `vm.cfg` persistence to
-  `shared/vm/floppy_session_fatfs.c`. Inserting a disk closes the menu.
+  `shared/vm/floppy_session.c`. Inserting a disk closes the menu.
 - **Reset and Power off only decide**: a question answered yes closes the
   menu with an `EmulatorMenuExit`, and `src/emulator.c` carries it out.
 - **The status page's lines are the emulator's**: `src/emulator.c` passes a
@@ -1077,8 +1078,8 @@ PICO_SDK_PATH=/usr/share/pico-sdk ./pico/picocalc/build.sh pico2
   screen with keys of its own checks `event.is_pressed`, handles its own keys,
   and hands the rest to `ListBoxHandleKey()`: the name being typed, Backspace up
   a folder in the browser, Esc ignored on the list.
-- **The file browser both modes use is `shared/ui/file_browser_fatfs.c`**
-  (wrapped by `shared/ui/browser_screen_fatfs.c`), which says
+- **The file browser both modes use is `shared/ui/file_browser.c`**
+  (wrapped by `shared/ui/browser_screen.c`), which says
   which image was chosen and leaves what to do with it to its user.
 - **The VM is paused while it is open**: no batches run and no frames
   are drawn, and on closing, pacing starts again from the present rather

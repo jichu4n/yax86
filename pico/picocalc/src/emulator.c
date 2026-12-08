@@ -30,6 +30,7 @@
 #include "shared/pacing/pacer.h"
 #include "shared/ui/screen.h"
 #include "shared/ui/status_screen.h"
+#include "shared/vm/vm_list.h"
 #include "southbridge.h"
 #include "speaker.h"
 #include "stack_usage.h"
@@ -37,7 +38,6 @@
 #include "typing.h"
 #include "usb_storage.h"
 #include "vm_config.h"
-#include "vm_list.h"
 #include "yax86_pico.h"
 
 // Whether the guest's screen is drawn. Building with it off gives an image
@@ -152,7 +152,9 @@ static bool IsBootOver(void) { return BootWatcherIsOver(&g_status.boot); }
 
 // Host time since power on, and how much of it went to running the VM
 // rather than waiting for real time to catch up with it.
-static uint64_t ElapsedUs(void) { return PacerElapsedUs(&g_pacer, time_us_64()); }
+static uint64_t ElapsedUs(void) {
+  return PacerElapsedUs(&g_pacer, time_us_64());
+}
 
 // Host time the VM has been paused for, while the menu showed.
 static uint64_t PausedUs(void) { return PacerPausedUs(&g_pacer, time_us_64()); }
@@ -563,9 +565,8 @@ static __noinline void ReportDrives(const DebugCommand* command) {
 
 // The VM's speed mode and pacing.
 static __noinline void ReportPacing(const DebugCommand* command) {
-  const uint32_t target_x100 = g_speed_mode == kVMSpeedMax
-                                   ? g_pacer.target_x100
-                                   : kPacerMinRatioX100;
+  const uint32_t target_x100 =
+      g_speed_mode == kVMSpeedMax ? g_pacer.target_x100 : kPacerMinRatioX100;
   DEBUG_COMMAND_REPLY_GROUP(
       &g_runtime_logger, command, "speed",
       Y_LOG_STRING("mode", VMConfigSpeedName(g_speed_mode)),
@@ -958,8 +959,7 @@ static void RunVM(bool is_vm_ready) {
   bool is_running = is_vm_ready;
   absolute_time_t next_status_at = get_absolute_time();
   DisplayPowerDisarm();
-  PacerInit(
-      &g_pacer, &g_platform, time_us_64(), g_speed_mode == kVMSpeedMax);
+  PacerInit(&g_pacer, &g_platform, time_us_64(), g_speed_mode == kVMSpeedMax);
 
   for (;;) {
     InitClockTrialTick();

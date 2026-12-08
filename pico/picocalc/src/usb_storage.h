@@ -27,7 +27,7 @@
 #include <stdint.h>
 
 #include "disk_image.h"
-#include "shared/ui/usb_storage_screen_fatfs.h"
+#include "shared/ui/usb_storage_screen.h"
 
 typedef USBStorageStats UsbStorageStats;
 

@@ -7,7 +7,7 @@
 #include "display.h"
 #include "emulator_status_bar.h"
 #include "runtime_log.h"
-#include "shared/vm/floppy_session_fatfs.h"
+#include "shared/vm/floppy_session.h"
 
 static DiskImageStatus CardStatus(Y_UNUSED void* context) {
   return DiskImageMountCard();

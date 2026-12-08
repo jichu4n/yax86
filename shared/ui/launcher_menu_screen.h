@@ -19,7 +19,7 @@
 #include <stdint.h>
 
 #include "shared/ui/screen.h"
-#include "shared/vm/vm_list_fatfs.h"
+#include "shared/vm/vm_list.h"
 
 #ifdef __cplusplus
 extern "C" {

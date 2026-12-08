@@ -4,7 +4,7 @@
 
 #include "ff.h"
 #include "shared/config/config_file_fatfs.h"
-#include "shared/fs/fs_fatfs.h"
+#include "shared/fs/fs.h"
 
 bool CardSettingsFatFsRead(
     CardSettings* settings, const CardSettingsHooks* hooks,

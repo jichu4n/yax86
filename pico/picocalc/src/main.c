@@ -20,10 +20,10 @@
 #include "init.h"
 #include "launcher.h"
 #include "settings.h"
-#include "shared/ui/browser_screen_fatfs.h"
+#include "shared/ui/browser_screen.h"
+#include "shared/vm/vm_list.h"
 #include "stack_usage.h"
 #include "vm_config.h"
-#include "vm_list.h"
 #include "yax86_pico.h"
 
 // What initializing the system found.

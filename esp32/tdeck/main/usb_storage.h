@@ -15,8 +15,8 @@
 #include <stdbool.h>
 #include <stdint.h>
 
-#include "shared/disk/disk_image_fatfs.h"
-#include "shared/ui/usb_storage_screen_fatfs.h"
+#include "shared/disk/disk_image.h"
+#include "shared/ui/usb_storage_screen.h"
 
 // Switch the internal USB PHY to USB OTG and export the entire SD card (which
 // the caller has already unmounted). Returns false if USB OTG could not start.

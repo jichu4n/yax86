@@ -1,6 +1,5 @@
 #include "disk_image.h"
 
-#include "pico/time.h"
 #include "sdcard.h"
 
 static FATFS g_volume;
@@ -37,21 +36,4 @@ DiskImageStatus DiskImageMountCard(void) {
 
 bool DiskImageEnsureCardMounted(void) {
   return DiskImageMountCard() == kDiskImageOpen;
-}
-
-DiskImageStatus DiskImageOpenSizes(
-    DiskImage* image, const char* path, const uint32_t* sizes,
-    uint8_t num_sizes) {
-  const DiskImageStatus mounted = DiskImageMountCard();
-  if (mounted != kDiskImageOpen) {
-    image->path = path;
-    image->status = mounted;
-    return mounted;
-  }
-  return DiskImageFatFsOpenSizes(image, path, sizes, num_sizes, time_us_64);
-}
-
-DiskImageStatus DiskImageOpen(
-    DiskImage* image, const char* path, uint32_t size) {
-  return DiskImageOpenSizes(image, path, &size, 1);
 }

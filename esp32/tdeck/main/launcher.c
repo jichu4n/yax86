@@ -24,8 +24,8 @@
 #include "shared/ui/box.h"
 #include "shared/ui/launcher_menu_screen.h"
 #include "shared/ui/screen.h"
-#include "shared/ui/usb_storage_screen_fatfs.h"
-#include "shared/ui/vm_manager_screen_fatfs.h"
+#include "shared/ui/usb_storage_screen.h"
+#include "shared/ui/vm_manager_screen.h"
 #include "shared/vm/vm_config_fatfs.h"
 #include "status_bar.h"
 #include "usb_storage.h"
@@ -421,7 +421,7 @@ bool LauncherRun(
   if (!sd->is_fatfs_mounted) {
     return false;
   }
-  VMListFatFsRead(vms);
+  VMListRead(vms);
   if (vms->num_vms == 0 && !(was_noted && note.intent == kStartIntentMenu)) {
     return false;
   }
@@ -518,7 +518,7 @@ bool LauncherRun(
           snprintf(message, sizeof(message), "YAX86.CFG: %s", reload_problem);
           SetProblem(message);
         }
-        VMListFatFsRead(g_vms);
+        VMListRead(g_vms);
         next_selected = 0;
         if (g_settings->boot_default[0] != '\0') {
           const uint8_t found = VMListFind(g_vms, g_settings->boot_default);

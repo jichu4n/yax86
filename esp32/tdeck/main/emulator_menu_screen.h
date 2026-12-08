@@ -9,7 +9,7 @@
 #include <stdint.h>
 
 #include "settings_screen.h"
-#include "shared/ui/floppy_drive_screen_fatfs.h"
+#include "shared/ui/floppy_drive_screen.h"
 #include "shared/ui/screen.h"
 #include "shared/ui/status_screen.h"
 #include "shared/vm/vm_config.h"

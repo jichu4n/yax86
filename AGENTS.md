@@ -89,7 +89,7 @@ Rules for C components in `shared/`:
   only, and host naming rules (never the core's `Y` prefix). No header bundler.
 - **Native tests and isolation**: native GoogleTest tests built with the top
   level and run by `tools/run-tests.sh`, plus `tools/check-shared.sh`
-  compiling each component alone with only `-I.`.
+  compiling each component alone with only `-I.` and FatFs on `-isystem`.
 - **Extract only when a second board needs it**: board-specific code stays in
   its board until then; a chip driver moves to `shared/drivers/` against a
   passed-in register or bus callback once a second platform uses the chip.
@@ -175,11 +175,11 @@ build-native/core/tests/cpu/cpu_hardware_tests --gtest_filter='*Opcode8D*'
   unconditional, since an implicit declaration is an error by default only
   from GCC 14 and Clang 16. It runs first: it takes a quarter of a second.
 - **`tools/check-shared.sh`** runs `$CC -std=c99 -D_POSIX_C_SOURCE=200809L
-  -fsyntax-only -Wall -Wextra -Wpedantic -Werror -I.` over every C file in
-  `shared/` (passing FatFs's unpacked source directory via `-isystem` only to
-  `*_fatfs.c`). With only the repository root on the include path, it enforces
-  that `shared/` C components stay C99/POSIX.1-2008, warning-free, and free of
-  Pico SDK or ESP-IDF headers.
+  -fsyntax-only -Wall -Wextra -Wpedantic -Werror -I.` (with FatFs's unpacked
+  source directory on `-isystem`) over every C file in `shared/`. With only the
+  repository root and FatFs on the include path, it enforces that `shared/` C
+  components stay C99/POSIX.1-2008, warning-free, and free of Pico SDK or
+  ESP-IDF headers.
 - **`tools/check-public-symbols.sh`** compares `nm -g` of
   `libyax86_core.a` with `core/public_symbols.txt`, each symbol with its type
   letter (`T YBIOSGetROMData`), so it catches a definition missing its
