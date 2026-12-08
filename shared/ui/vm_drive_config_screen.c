@@ -5,8 +5,8 @@
 
 #include "core/fdc.h"
 #include "core/hdc.h"
-#include "ff.h"
 #include "shared/disk/disk_image.h"
+#include "shared/fs/fs.h"
 #include "shared/ui/box.h"
 #include "shared/ui/browser_screen.h"
 #include "shared/ui/list_box.h"
@@ -211,10 +211,10 @@ static void ReconcileFloppyTypeChange(void) {
     g_choice->blank_size = 0;
   }
   if (g_choice->path[0] != '\0') {
-    FILINFO info;
-    if (f_stat(g_choice->path, &info) != FR_OK ||
+    uint32_t size = 0;
+    if (!FSFileSize(g_choice->path, &size) ||
         !YFDCDoesDriveTypeSupportFormat(
-            g_choice->floppy_type, YFDCFindFormat((uint32_t)info.fsize))) {
+            g_choice->floppy_type, YFDCFindFormat(size))) {
       g_choice->path[0] = '\0';
     }
   }

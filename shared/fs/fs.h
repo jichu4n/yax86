@@ -17,6 +17,10 @@ extern "C" {
 // Whether path is a file or a folder on the card.
 bool FSExists(const char* path);
 
+// Read the byte length of the file at path into *size. Returns false if path
+// does not exist or is a folder.
+bool FSFileSize(const char* path, uint32_t* size);
+
 // Why the card would not do something, as a problem says it: "the card is
 // full".
 const char* FSDescribeResult(FRESULT result);

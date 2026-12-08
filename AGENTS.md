@@ -77,11 +77,10 @@ Rules for C components in `shared/`:
 - **Components, not a HAL**: a board uses what it needs and ignores the rest;
   nothing requires a board to have an SD card, a battery or a launcher.
 - **No SDK headers**: only libc, the core's public interface (`core/*.h`),
-  FatFs where a component is explicitly about it, and other `shared/`
-  components.
-- **Pass dependencies in**: everything hardware- or OS-dependent is passed in,
-  never fetched (file I/O, time, screen geometry, bus access). Keep pure logic
-  separate from I/O.
+  FatFs, and other `shared/` components.
+- **Pass hardware in**: what depends on a board or its OS is passed in, never
+  fetched: time, screen geometry, bus access. Storage is FatFs, called
+  directly; the board provides `diskio` and mounts the volume.
 - **Ordinary `.c`/`.h` files**: C99 with POSIX.1-2008 libc
   (`-D_POSIX_C_SOURCE=200809L`, so `<strings.h>` `strcasecmp()` /
   `strncasecmp()`, which both Pico SDK and ESP-IDF newlib provide, are

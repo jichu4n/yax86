@@ -60,6 +60,12 @@ TEST_F(FSTest, ExistsListSizeCopyAndDelete) {
   EXPECT_TRUE(FSExists("src/vm.cfg"));
   EXPECT_FALSE(FSExists("SRC/MISSING.CFG"));
 
+  uint32_t file_size = 0;
+  EXPECT_TRUE(FSFileSize("src/vm.cfg", &file_size));
+  EXPECT_EQ(file_size, std::strlen("memory_kb=640\n"));
+  EXPECT_FALSE(FSFileSize("SRC", &file_size));
+  EXPECT_FALSE(FSFileSize("SRC/MISSING.CFG", &file_size));
+
   std::vector<std::string> names;
   EXPECT_EQ(FSListFolder("SRC", CollectNames, &names), FR_OK);
   std::sort(names.begin(), names.end());

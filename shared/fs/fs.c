@@ -14,6 +14,15 @@ bool FSExists(const char* path) {
   return f_stat(path, &info) == FR_OK;
 }
 
+bool FSFileSize(const char* path, uint32_t* size) {
+  FILINFO info;
+  if (f_stat(path, &info) != FR_OK || (info.fattrib & AM_DIR)) {
+    return false;
+  }
+  *size = (uint32_t)info.fsize;
+  return true;
+}
+
 const char* FSDescribeResult(FRESULT result) {
   switch (result) {
     case FR_DENIED:
