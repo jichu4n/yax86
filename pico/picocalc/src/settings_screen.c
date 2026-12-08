@@ -80,7 +80,7 @@ static __noinline void SaveBootDelay(uint8_t boot_delay) {
   char problem[kVMProblemLength + 1];
   if (SettingsSaveBootDelay(g_settings, boot_delay, problem)) {
     SYSTEM_INFO(
-        "boot_delay_saved", boot_delay == kSettingsBootDelayNever
+        "boot_delay_saved", boot_delay == kCardSettingsBootDelayNever
                                 ? Y_LOG_STRING("value", "never")
                                 : Y_LOG_UINT("value", boot_delay));
     return;

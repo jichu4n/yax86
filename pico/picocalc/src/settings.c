@@ -74,7 +74,7 @@ __noinline SystemClock SettingsReadSystemClock(void) {
     return clock;
   }
   char problem[kConfigFileProblemLength + 1];
-  ConfigFileFatFsRead(kSettingsPath, TakeSystemClockOnly, &clock, problem);
+  ConfigFileFatFsRead(kCardSettingsPath, TakeSystemClockOnly, &clock, problem);
   return clock;
 }
 
@@ -92,9 +92,7 @@ static bool TakeSettingsFont(const char* value, void* context) {
 }
 
 static CardSettingsKeyResult TakeSettingsExtra(
-    const char* key, const char* value, void* context,
-    char problem[kConfigFileProblemLength + 1]) {
-  (void)problem;
+    const char* key, const char* value, void* context) {
   Settings* settings = context;
   if (strcmp(key, kSystemClockKey) == 0) {
     return SettingsSystemClockFromName(value, &settings->system_clock)

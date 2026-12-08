@@ -28,7 +28,7 @@ enum {
   // Default T-Deck display (1..kLcdMaxBacklight) and keyboard (0..255)
   // backlight levels when yax86.cfg does not name them.
   kSettingsDefaultDisplayBacklight = kLcdMaxBacklight,
-  kSettingsDefaultKeyboardBacklight = kSettingsDefaultKeyboardBrightness,
+  kSettingsDefaultKeyboardBacklight = kCardSettingsDefaultKeyboardBrightness,
 };
 
 typedef struct Settings {

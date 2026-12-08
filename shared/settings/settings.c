@@ -6,8 +6,8 @@
 
 #include "core/util.h"
 
-const char kSettingsDir[] = "yax86";
-const char kSettingsPath[] = "yax86/yax86.cfg";
+const char kCardSettingsDir[] = "yax86";
+const char kCardSettingsPath[] = "yax86/yax86.cfg";
 
 static const char kBootDefaultKey[] = "boot_default";
 static const char kBootDelayKey[] = "boot_delay";
@@ -19,10 +19,10 @@ static const char kKeyboardBrightnessKey[] = "keyboard_brightness";
 
 void CardSettingsInit(CardSettings* settings) {
   settings->boot_default[0] = '\0';
-  settings->boot_delay = kSettingsDefaultBootDelay;
-  settings->display_timeout = kSettingsDefaultDisplayTimeout;
-  settings->display_brightness = kSettingsDefaultDisplayBrightness;
-  settings->keyboard_brightness = kSettingsDefaultKeyboardBrightness;
+  settings->boot_delay = kCardSettingsDefaultBootDelay;
+  settings->display_timeout = kCardSettingsDefaultDisplayTimeout;
+  settings->display_brightness = kCardSettingsDefaultDisplayBrightness;
+  settings->keyboard_brightness = kCardSettingsDefaultKeyboardBrightness;
   settings->has_display_brightness = false;
   settings->has_keyboard_brightness = false;
 }
@@ -58,15 +58,16 @@ bool CardSettingsTakePair(
   }
   if (strcmp(key, kBootDelayKey) == 0) {
     if (strcasecmp(value, kBootDelayNeverValue) == 0) {
-      settings->boot_delay = kSettingsBootDelayNever;
+      settings->boot_delay = kCardSettingsBootDelayNever;
       return true;
     }
     uint64_t seconds = 0;
-    if (!YLogfmtParseUInt(value, &seconds) || seconds > kSettingsMaxBootDelay) {
+    if (!YLogfmtParseUInt(value, &seconds) ||
+        seconds > kCardSettingsMaxBootDelay) {
       snprintf(
           problem, kConfigFileProblemLength + 1,
-          "boot_delay is not 0 to %u or %s", (unsigned)kSettingsMaxBootDelay,
-          kBootDelayNeverValue);
+          "boot_delay is not 0 to %u or %s",
+          (unsigned)kCardSettingsMaxBootDelay, kBootDelayNeverValue);
       return false;
     }
     settings->boot_delay = (uint8_t)seconds;
@@ -84,11 +85,11 @@ bool CardSettingsTakePair(
   if (strcmp(key, kDisplayTimeoutKey) == 0) {
     uint64_t seconds = 0;
     if (!YLogfmtParseUInt(value, &seconds) ||
-        seconds > kSettingsMaxDisplayTimeout) {
+        seconds > kCardSettingsMaxDisplayTimeout) {
       snprintf(
           problem, kConfigFileProblemLength + 1,
           "display_timeout is not 0 to %u",
-          (unsigned)kSettingsMaxDisplayTimeout);
+          (unsigned)kCardSettingsMaxDisplayTimeout);
       return false;
     }
     settings->display_timeout = (uint16_t)seconds;
@@ -97,13 +98,13 @@ bool CardSettingsTakePair(
   if (strcmp(key, kDisplayBrightnessKey) == 0) {
     uint64_t brightness = 0;
     if (!YLogfmtParseUInt(value, &brightness) ||
-        brightness < kSettingsMinDisplayBrightness ||
-        brightness > kSettingsMaxBrightness) {
+        brightness < kCardSettingsMinDisplayBrightness ||
+        brightness > kCardSettingsMaxBrightness) {
       snprintf(
           problem, kConfigFileProblemLength + 1,
           "display_brightness is not %u to %u",
-          (unsigned)kSettingsMinDisplayBrightness,
-          (unsigned)kSettingsMaxBrightness);
+          (unsigned)kCardSettingsMinDisplayBrightness,
+          (unsigned)kCardSettingsMaxBrightness);
       return false;
     }
     settings->display_brightness = (uint8_t)brightness;
@@ -113,11 +114,11 @@ bool CardSettingsTakePair(
   if (strcmp(key, kKeyboardBrightnessKey) == 0) {
     uint64_t brightness = 0;
     if (!YLogfmtParseUInt(value, &brightness) ||
-        brightness > kSettingsMaxBrightness) {
+        brightness > kCardSettingsMaxBrightness) {
       snprintf(
           problem, kConfigFileProblemLength + 1,
           "keyboard_brightness is not 0 to %u",
-          (unsigned)kSettingsMaxBrightness);
+          (unsigned)kCardSettingsMaxBrightness);
       return false;
     }
     settings->keyboard_brightness = (uint8_t)brightness;
@@ -126,7 +127,7 @@ bool CardSettingsTakePair(
   }
   if (parser->hooks.take_extra != NULL) {
     const CardSettingsKeyResult extra =
-        parser->hooks.take_extra(key, value, parser->hooks.context, problem);
+        parser->hooks.take_extra(key, value, parser->hooks.context);
     if (extra == kCardSettingsKeyHandled) {
       return true;
     }
@@ -135,9 +136,6 @@ bool CardSettingsTakePair(
         parser->hooks.on_ignored(key, value, parser->hooks.context);
       }
       return true;
-    }
-    if (extra == kCardSettingsKeyProblem) {
-      return false;
     }
   }
   // Ignore keys meant for other boards or later firmware.
@@ -162,12 +160,14 @@ void CardSettingsFormatBootDefault(
 }
 
 void CardSettingsFormatBootDelay(
-    uint8_t boot_delay, char value[kSettingsBootDelayValueSize],
+    uint8_t boot_delay, char value[kCardSettingsBootDelayValueSize],
     ConfigFileSetting* setting) {
-  if (boot_delay == kSettingsBootDelayNever) {
-    snprintf(value, kSettingsBootDelayValueSize, "%s", kBootDelayNeverValue);
+  if (boot_delay == kCardSettingsBootDelayNever) {
+    snprintf(
+        value, kCardSettingsBootDelayValueSize, "%s", kBootDelayNeverValue);
   } else {
-    snprintf(value, kSettingsBootDelayValueSize, "%u", (unsigned)boot_delay);
+    snprintf(
+        value, kCardSettingsBootDelayValueSize, "%u", (unsigned)boot_delay);
   }
   setting->key = kBootDelayKey;
   setting->value = value;
@@ -179,25 +179,26 @@ void CardSettingsFormatFont(const char* font_name, ConfigFileSetting* setting) {
 }
 
 void CardSettingsFormatDisplayTimeout(
-    uint16_t seconds, char value[kSettingsDisplayTimeoutValueSize],
+    uint16_t seconds, char value[kCardSettingsDisplayTimeoutValueSize],
     ConfigFileSetting* setting) {
-  snprintf(value, kSettingsDisplayTimeoutValueSize, "%u", (unsigned)seconds);
+  snprintf(
+      value, kCardSettingsDisplayTimeoutValueSize, "%u", (unsigned)seconds);
   setting->key = kDisplayTimeoutKey;
   setting->value = value;
 }
 
 void CardSettingsFormatDisplayBrightness(
-    uint8_t brightness, char value[kSettingsBrightnessValueSize],
+    uint8_t brightness, char value[kCardSettingsBrightnessValueSize],
     ConfigFileSetting* setting) {
-  snprintf(value, kSettingsBrightnessValueSize, "%u", (unsigned)brightness);
+  snprintf(value, kCardSettingsBrightnessValueSize, "%u", (unsigned)brightness);
   setting->key = kDisplayBrightnessKey;
   setting->value = value;
 }
 
 void CardSettingsFormatKeyboardBrightness(
-    uint8_t brightness, char value[kSettingsBrightnessValueSize],
+    uint8_t brightness, char value[kCardSettingsBrightnessValueSize],
     ConfigFileSetting* setting) {
-  snprintf(value, kSettingsBrightnessValueSize, "%u", (unsigned)brightness);
+  snprintf(value, kCardSettingsBrightnessValueSize, "%u", (unsigned)brightness);
   setting->key = kKeyboardBrightnessKey;
   setting->value = value;
 }

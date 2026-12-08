@@ -26,34 +26,34 @@ extern "C" {
 enum {
   // How long the launcher list waits for a key before starting the default VM,
   // in seconds, without settings, and at most.
-  kSettingsDefaultBootDelay = 5,
-  kSettingsMaxBootDelay = 60,
+  kCardSettingsDefaultBootDelay = 5,
+  kCardSettingsMaxBootDelay = 60,
   // Value of CardSettings.boot_delay for boot_delay=never: show the list and
-  // wait for a key with no countdown. Outside 0 to kSettingsMaxBootDelay, and
-  // never a number of seconds.
-  kSettingsBootDelayNever = UINT8_MAX,
+  // wait for a key with no countdown. Outside 0 to kCardSettingsMaxBootDelay,
+  // and never a number of seconds.
+  kCardSettingsBootDelayNever = UINT8_MAX,
 
   // How long the display stays on with no key pressed, in seconds, without
   // settings, and at most; 0 keeps it on.
-  kSettingsDefaultDisplayTimeout = 120,
-  kSettingsMaxDisplayTimeout = 3600,
+  kCardSettingsDefaultDisplayTimeout = 120,
+  kCardSettingsMaxDisplayTimeout = 3600,
 
   // Active display and keyboard brightness range in yax86.cfg. Display
   // brightness is at least 1 so an active display is never completely dark.
-  kSettingsMinDisplayBrightness = 1,
-  kSettingsMaxBrightness = 255,
-  kSettingsDefaultDisplayBrightness = 255,
-  kSettingsDefaultKeyboardBrightness = 0,
+  kCardSettingsMinDisplayBrightness = 1,
+  kCardSettingsMaxBrightness = 255,
+  kCardSettingsDefaultDisplayBrightness = 255,
+  kCardSettingsDefaultKeyboardBrightness = 0,
 
   // Buffer sizes (including NUL) for formatted numeric setting values.
-  kSettingsBootDelayValueSize = 6,
-  kSettingsDisplayTimeoutValueSize = 8,
-  kSettingsBrightnessValueSize = 4,
+  kCardSettingsBootDelayValueSize = 6,
+  kCardSettingsDisplayTimeoutValueSize = 8,
+  kCardSettingsBrightnessValueSize = 4,
 };
 
 // The card's settings folder (`yax86`) and file (`yax86/yax86.cfg`).
-extern const char kSettingsDir[];
-extern const char kSettingsPath[];
+extern const char kCardSettingsDir[];
+extern const char kCardSettingsPath[];
 
 // The board-independent settings stored in `yax86/yax86.cfg`.
 typedef struct CardSettings {
@@ -79,8 +79,6 @@ typedef enum CardSettingsKeyResult {
   // Key is known, but its named value is unrecognized; report via on_ignored
   // with value != NULL and keep the default.
   kCardSettingsKeyIgnoredValue,
-  // Key is known, but its value is invalid; problem has been described.
-  kCardSettingsKeyProblem,
 } CardSettingsKeyResult;
 
 // Optional callback notified when yax86.cfg contains an unrecognized key
@@ -99,8 +97,7 @@ typedef struct CardSettingsHooks {
   bool (*take_font)(const char* value, void* context);
   // Called for keys not handled by CardSettings, if non-NULL.
   CardSettingsKeyResult (*take_extra)(
-      const char* key, const char* value, void* context,
-      char problem[kConfigFileProblemLength + 1]);
+      const char* key, const char* value, void* context);
   // Called for unrecognized keys or ignored named values, if non-NULL.
   CardSettingsOnIgnored on_ignored;
   void* context;
@@ -143,17 +140,17 @@ bool CardSettingsParse(
 void CardSettingsFormatBootDefault(
     const char* name, ConfigFileSetting* setting);
 void CardSettingsFormatBootDelay(
-    uint8_t boot_delay, char value[kSettingsBootDelayValueSize],
+    uint8_t boot_delay, char value[kCardSettingsBootDelayValueSize],
     ConfigFileSetting* setting);
 void CardSettingsFormatFont(const char* font_name, ConfigFileSetting* setting);
 void CardSettingsFormatDisplayTimeout(
-    uint16_t seconds, char value[kSettingsDisplayTimeoutValueSize],
+    uint16_t seconds, char value[kCardSettingsDisplayTimeoutValueSize],
     ConfigFileSetting* setting);
 void CardSettingsFormatDisplayBrightness(
-    uint8_t brightness, char value[kSettingsBrightnessValueSize],
+    uint8_t brightness, char value[kCardSettingsBrightnessValueSize],
     ConfigFileSetting* setting);
 void CardSettingsFormatKeyboardBrightness(
-    uint8_t brightness, char value[kSettingsBrightnessValueSize],
+    uint8_t brightness, char value[kCardSettingsBrightnessValueSize],
     ConfigFileSetting* setting);
 
 #ifdef __cplusplus

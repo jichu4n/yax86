@@ -14,7 +14,7 @@ bool CardSettingsFatFsRead(
   problem[0] = '\0';
 
   const ConfigFileResult result = ConfigFileFatFsRead(
-      kSettingsPath, CardSettingsTakePair, &parser, problem);
+      kCardSettingsPath, CardSettingsTakePair, &parser, problem);
   if (result == kConfigFileMissing) {
     problem[0] = '\0';
     return true;
@@ -38,12 +38,13 @@ bool CardSettingsFatFsUpdate(
     const ConfigFileSetting* settings, uint8_t num_settings,
     char problem[kConfigFileProblemLength + 1]) {
   problem[0] = '\0';
-  const FRESULT dir = f_mkdir(kSettingsDir);
+  const FRESULT dir = f_mkdir(kCardSettingsDir);
   if (dir != FR_OK && dir != FR_EXIST) {
     snprintf(problem, kConfigFileProblemLength + 1, "could not create yax86");
     return false;
   }
-  return ConfigFileFatFsUpdate(kSettingsPath, settings, num_settings, problem);
+  return ConfigFileFatFsUpdate(
+      kCardSettingsPath, settings, num_settings, problem);
 }
 
 bool CardSettingsFatFsSaveBootDefault(
@@ -55,7 +56,7 @@ bool CardSettingsFatFsSaveBootDefault(
 
 bool CardSettingsFatFsSaveBootDelay(
     uint8_t boot_delay, char problem[kConfigFileProblemLength + 1]) {
-  char value[kSettingsBootDelayValueSize];
+  char value[kCardSettingsBootDelayValueSize];
   ConfigFileSetting setting;
   CardSettingsFormatBootDelay(boot_delay, value, &setting);
   return CardSettingsFatFsUpdate(&setting, 1, problem);
@@ -70,7 +71,7 @@ bool CardSettingsFatFsSaveFont(
 
 bool CardSettingsFatFsSaveDisplayTimeout(
     uint16_t seconds, char problem[kConfigFileProblemLength + 1]) {
-  char value[kSettingsDisplayTimeoutValueSize];
+  char value[kCardSettingsDisplayTimeoutValueSize];
   ConfigFileSetting setting;
   CardSettingsFormatDisplayTimeout(seconds, value, &setting);
   return CardSettingsFatFsUpdate(&setting, 1, problem);
@@ -78,7 +79,7 @@ bool CardSettingsFatFsSaveDisplayTimeout(
 
 bool CardSettingsFatFsSaveDisplayBrightness(
     uint8_t brightness, char problem[kConfigFileProblemLength + 1]) {
-  char value[kSettingsBrightnessValueSize];
+  char value[kCardSettingsBrightnessValueSize];
   ConfigFileSetting setting;
   CardSettingsFormatDisplayBrightness(brightness, value, &setting);
   return CardSettingsFatFsUpdate(&setting, 1, problem);
@@ -86,7 +87,7 @@ bool CardSettingsFatFsSaveDisplayBrightness(
 
 bool CardSettingsFatFsSaveKeyboardBrightness(
     uint8_t brightness, char problem[kConfigFileProblemLength + 1]) {
-  char value[kSettingsBrightnessValueSize];
+  char value[kCardSettingsBrightnessValueSize];
   ConfigFileSetting setting;
   CardSettingsFormatKeyboardBrightness(brightness, value, &setting);
   return CardSettingsFatFsUpdate(&setting, 1, problem);
@@ -95,8 +96,8 @@ bool CardSettingsFatFsSaveKeyboardBrightness(
 bool CardSettingsFatFsSaveBrightness(
     uint8_t display_brightness, uint8_t keyboard_brightness,
     char problem[kConfigFileProblemLength + 1]) {
-  char display_value[kSettingsBrightnessValueSize];
-  char keyboard_value[kSettingsBrightnessValueSize];
+  char display_value[kCardSettingsBrightnessValueSize];
+  char keyboard_value[kCardSettingsBrightnessValueSize];
   ConfigFileSetting pairs[2];
   CardSettingsFormatDisplayBrightness(
       display_brightness, display_value, &pairs[0]);

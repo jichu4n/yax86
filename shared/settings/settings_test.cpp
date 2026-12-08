@@ -2,7 +2,6 @@
 
 #include <gtest/gtest.h>
 
-#include <cstdio>
 #include <cstring>
 #include <string>
 #include <utility>
@@ -15,7 +14,6 @@ struct TestHookState {
   std::vector<std::string> ignored;
   std::string font = "default";
   std::string extra = "default";
-  bool reject_extra_as_problem = false;
 };
 
 void OnPair(const char* key, const char* value, void* context) {
@@ -33,18 +31,12 @@ bool TakeFont(const char* value, void* context) {
 }
 
 CardSettingsKeyResult TakeExtra(
-    const char* key, const char* value, void* context,
-    char problem[kConfigFileProblemLength + 1]) {
+    const char* key, const char* value, void* context) {
   auto* state = static_cast<TestHookState*>(context);
   if (std::strcmp(key, "extra_mode") == 0) {
     if (std::strcmp(value, "fast") == 0) {
       state->extra = value;
       return kCardSettingsKeyHandled;
-    }
-    if (state->reject_extra_as_problem) {
-      std::snprintf(
-          problem, kConfigFileProblemLength + 1, "extra_mode is invalid");
-      return kCardSettingsKeyProblem;
     }
     return kCardSettingsKeyIgnoredValue;
   }
@@ -66,10 +58,11 @@ TEST(SettingsTest, DefaultsFromEmptyText) {
   char problem[kConfigFileProblemLength + 1] = {};
   ASSERT_TRUE(CardSettingsParse(text, &settings, nullptr, problem)) << problem;
   EXPECT_STREQ(settings.boot_default, "");
-  EXPECT_EQ(settings.boot_delay, kSettingsDefaultBootDelay);
-  EXPECT_EQ(settings.display_timeout, kSettingsDefaultDisplayTimeout);
-  EXPECT_EQ(settings.display_brightness, kSettingsDefaultDisplayBrightness);
-  EXPECT_EQ(settings.keyboard_brightness, kSettingsDefaultKeyboardBrightness);
+  EXPECT_EQ(settings.boot_delay, kCardSettingsDefaultBootDelay);
+  EXPECT_EQ(settings.display_timeout, kCardSettingsDefaultDisplayTimeout);
+  EXPECT_EQ(settings.display_brightness, kCardSettingsDefaultDisplayBrightness);
+  EXPECT_EQ(
+      settings.keyboard_brightness, kCardSettingsDefaultKeyboardBrightness);
   EXPECT_FALSE(settings.has_display_brightness);
   EXPECT_FALSE(settings.has_keyboard_brightness);
 }
@@ -96,7 +89,7 @@ TEST(SettingsTest, ParseFullConfigWithHooks) {
   ASSERT_TRUE(CardSettingsParse(text, &settings, &hooks, problem)) << problem;
 
   EXPECT_STREQ(settings.boot_default, "DOS330");
-  EXPECT_EQ(settings.boot_delay, kSettingsBootDelayNever);
+  EXPECT_EQ(settings.boot_delay, kCardSettingsBootDelayNever);
   EXPECT_EQ(settings.display_timeout, 0u);
   EXPECT_EQ(settings.display_brightness, 128u);
   EXPECT_EQ(settings.keyboard_brightness, 64u);
@@ -180,28 +173,12 @@ TEST(SettingsTest, InvalidValuesKeepReadingAndReportFirstProblem) {
   // Earlier valid boot_default is not wiped by the later invalid one, and later
   // valid brightness lines are still applied.
   EXPECT_STREQ(settings.boot_default, "DOS330");
-  EXPECT_EQ(settings.boot_delay, kSettingsDefaultBootDelay);
-  EXPECT_EQ(settings.display_timeout, kSettingsDefaultDisplayTimeout);
+  EXPECT_EQ(settings.boot_delay, kCardSettingsDefaultBootDelay);
+  EXPECT_EQ(settings.display_timeout, kCardSettingsDefaultDisplayTimeout);
   EXPECT_EQ(settings.display_brightness, 200u);
   EXPECT_EQ(settings.keyboard_brightness, 32u);
   EXPECT_TRUE(settings.has_display_brightness);
   EXPECT_TRUE(settings.has_keyboard_brightness);
-}
-
-TEST(SettingsTest, ExtraHookProblemFailsAndKeepsReading) {
-  char text[] =
-      "extra_mode=bad\n"
-      "boot_delay=10\n";
-  TestHookState state;
-  state.reject_extra_as_problem = true;
-  const CardSettingsHooks hooks = {
-      nullptr, nullptr, TakeExtra, OnIgnored, &state,
-  };
-  CardSettings settings = {};
-  char problem[kConfigFileProblemLength + 1] = {};
-  EXPECT_FALSE(CardSettingsParse(text, &settings, &hooks, problem));
-  EXPECT_STREQ(problem, "line 1: extra_mode is invalid");
-  EXPECT_EQ(settings.boot_delay, 10u);
 }
 
 TEST(SettingsTest, RejectsInvalidBootDefaultAndBrightnessBounds) {
@@ -232,14 +209,15 @@ TEST(SettingsTest, RejectsInvalidBootDefaultAndBrightnessBounds) {
 }
 
 TEST(SettingsTest, FormatHelpersRoundTripThroughConfigFileFormatUpdate) {
-  char delay_buf[kSettingsBootDelayValueSize];
-  char timeout_buf[kSettingsDisplayTimeoutValueSize];
-  char display_buf[kSettingsBrightnessValueSize];
-  char keyboard_buf[kSettingsBrightnessValueSize];
+  char delay_buf[kCardSettingsBootDelayValueSize];
+  char timeout_buf[kCardSettingsDisplayTimeoutValueSize];
+  char display_buf[kCardSettingsBrightnessValueSize];
+  char keyboard_buf[kCardSettingsBrightnessValueSize];
 
   ConfigFileSetting updates[6];
   CardSettingsFormatBootDefault("BENCH", &updates[0]);
-  CardSettingsFormatBootDelay(kSettingsBootDelayNever, delay_buf, &updates[1]);
+  CardSettingsFormatBootDelay(
+      kCardSettingsBootDelayNever, delay_buf, &updates[1]);
   CardSettingsFormatFont("ymini", &updates[2]);
   CardSettingsFormatDisplayTimeout(300, timeout_buf, &updates[3]);
   CardSettingsFormatDisplayBrightness(191, display_buf, &updates[4]);
@@ -260,7 +238,7 @@ TEST(SettingsTest, FormatHelpersRoundTripThroughConfigFileFormatUpdate) {
   CardSettings parsed = {};
   ASSERT_TRUE(CardSettingsParse(output, &parsed, &hooks, problem)) << problem;
   EXPECT_STREQ(parsed.boot_default, "BENCH");
-  EXPECT_EQ(parsed.boot_delay, kSettingsBootDelayNever);
+  EXPECT_EQ(parsed.boot_delay, kCardSettingsBootDelayNever);
   EXPECT_EQ(state.font, "ymini");
   EXPECT_EQ(parsed.display_timeout, 300u);
   EXPECT_EQ(parsed.display_brightness, 191u);

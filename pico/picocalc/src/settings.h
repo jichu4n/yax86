@@ -94,10 +94,10 @@ bool SettingsSaveBootDefault(
     Settings* settings, const char* name,
     char problem[kConfigFileProblemLength + 1]);
 
-// Set boot_delay on settings (0 to kSettingsMaxBootDelay, or
-// kSettingsBootDelayNever, written as never), and save it to the card's file.
-// Like SettingsSaveFont(), settings takes the new value whether or not saving
-// succeeded.
+// Set boot_delay on settings (0 to kCardSettingsMaxBootDelay, or
+// kCardSettingsBootDelayNever, written as never), and save it to the card's
+// file. Like SettingsSaveFont(), settings takes the new value whether or not
+// saving succeeded.
 bool SettingsSaveBootDelay(
     Settings* settings, uint8_t boot_delay,
     char problem[kConfigFileProblemLength + 1]);

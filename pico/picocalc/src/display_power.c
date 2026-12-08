@@ -52,7 +52,7 @@ static bool SyncActiveBacklights(void) {
 
 static void ObserveBrightness(uint8_t display, uint8_t keyboard) {
   bool did_change = false;
-  if (display >= kSettingsMinDisplayBrightness &&
+  if (display >= kCardSettingsMinDisplayBrightness &&
       display != g_settings->display_brightness) {
     g_settings->display_brightness = display;
     did_change = true;
@@ -142,7 +142,7 @@ void DisplayPowerApplySettings(Settings* settings) {
         SouthbridgeReadBacklights(&live_display, &live_keyboard)) {
       // A brightness change made while USB mass storage owned the card was not
       // in the file just read back; keep it so the next tick writes it.
-      if (live_display >= kSettingsMinDisplayBrightness) {
+      if (live_display >= kCardSettingsMinDisplayBrightness) {
         settings->display_brightness = live_display;
       }
       settings->keyboard_brightness = live_keyboard;
@@ -152,9 +152,9 @@ void DisplayPowerApplySettings(Settings* settings) {
         SouthbridgeReadBacklights(&live_display, &live_keyboard)) {
       if (!settings->has_display_brightness) {
         settings->display_brightness =
-            live_display >= kSettingsMinDisplayBrightness
+            live_display >= kCardSettingsMinDisplayBrightness
                 ? live_display
-                : kSettingsDefaultDisplayBrightness;
+                : kCardSettingsDefaultDisplayBrightness;
       }
       if (!settings->has_keyboard_brightness) {
         settings->keyboard_brightness = live_keyboard;
@@ -172,7 +172,7 @@ void DisplayPowerApplySettings(Settings* settings) {
     // so the next poll does not treat that rounding as a shortcut press.
     const SouthbridgeBacklights applied = SouthbridgeGetBacklights();
     if (applied.is_known) {
-      if (applied.display >= kSettingsMinDisplayBrightness) {
+      if (applied.display >= kCardSettingsMinDisplayBrightness) {
         settings->display_brightness = applied.display;
       }
       settings->keyboard_brightness = applied.keyboard;

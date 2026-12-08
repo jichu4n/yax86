@@ -362,7 +362,7 @@ static Y_NOINLINE void RunReport(const DebugCommand* command) {
   DEBUG_COMMAND_REPLY_GROUP(
       &g_startup_logger, command, "menu", Y_LOG_BOOL("open", true),
       Y_LOG_STRING("page", ScreenStackPageName(&g_screen_stack)),
-      g_settings->boot_delay == kSettingsBootDelayNever
+      g_settings->boot_delay == kCardSettingsBootDelayNever
           ? Y_LOG_STRING("boot_delay", "never")
           : Y_LOG_UINT("boot_delay", g_settings->boot_delay));
   DebugCommandReplyOk(&g_startup_logger, command);
@@ -459,9 +459,9 @@ bool LauncherRun(
     return true;
   }
 
-  const bool is_counting = !was_noted &&
-                           settings->boot_delay != kSettingsBootDelayNever &&
-                           settings->boot_delay > 0 && vms->num_vms > 0;
+  const bool is_counting =
+      !was_noted && settings->boot_delay != kCardSettingsBootDelayNever &&
+      settings->boot_delay > 0 && vms->num_vms > 0;
   OpenMenu(
       selected, is_counting
                     ? (uint32_t)settings->boot_delay * kMillisecondsPerSecond

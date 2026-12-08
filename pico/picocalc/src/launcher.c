@@ -363,9 +363,9 @@ static __noinline StartResult Start(uint8_t* copy_buffer, VMConfig* vm) {
       LoadSelectedVM(selected, vm)) {
     return kStartLoadedVM;
   }
-  const bool is_counting = !was_noted &&
-                           g_settings->boot_delay != kSettingsBootDelayNever &&
-                           g_settings->boot_delay > 0 && g_vms->num_vms > 0;
+  const bool is_counting =
+      !was_noted && g_settings->boot_delay != kCardSettingsBootDelayNever &&
+      g_settings->boot_delay > 0 && g_vms->num_vms > 0;
   if (were_settings_read && g_init_status->clock_revert != kClockRevertNone) {
     char message[kTextColumns + 1];
     InitFormatClockRevert(g_init_status, message, sizeof(message));
@@ -413,7 +413,7 @@ static void Report(const DebugCommand* command) {
   DEBUG_COMMAND_REPLY_GROUP(
       &g_runtime_logger, command, "menu", Y_LOG_BOOL("open", true),
       Y_LOG_STRING("page", ScreenStackPageName(&g_screen_stack)),
-      g_settings->boot_delay == kSettingsBootDelayNever
+      g_settings->boot_delay == kCardSettingsBootDelayNever
           ? Y_LOG_STRING("boot_delay", "never")
           : Y_LOG_UINT("boot_delay", g_settings->boot_delay),
       Y_LOG_UINT(

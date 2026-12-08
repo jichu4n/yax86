@@ -420,9 +420,10 @@ static ScreenResult OnResume(void) {
       if (SettingsSaveBootDelay(
               g_config.settings, g_boot_delay_choice, problem)) {
         SETTINGS_INFO(
-            "boot_delay_saved", g_boot_delay_choice == kSettingsBootDelayNever
-                                    ? Y_LOG_STRING("value", "never")
-                                    : Y_LOG_UINT("value", g_boot_delay_choice));
+            "boot_delay_saved",
+            g_boot_delay_choice == kCardSettingsBootDelayNever
+                ? Y_LOG_STRING("value", "never")
+                : Y_LOG_UINT("value", g_boot_delay_choice));
       } else {
         char message[kDisplayColumns + 1];
         snprintf(

@@ -61,10 +61,11 @@ TEST_F(SettingsFatFsTest, MissingFileReturnsTrueWithDefaults) {
   ASSERT_TRUE(CardSettingsFatFsRead(&settings, nullptr, problem));
   EXPECT_STREQ(problem, "");
   EXPECT_STREQ(settings.boot_default, "");
-  EXPECT_EQ(settings.boot_delay, kSettingsDefaultBootDelay);
-  EXPECT_EQ(settings.display_timeout, kSettingsDefaultDisplayTimeout);
-  EXPECT_EQ(settings.display_brightness, kSettingsDefaultDisplayBrightness);
-  EXPECT_EQ(settings.keyboard_brightness, kSettingsDefaultKeyboardBrightness);
+  EXPECT_EQ(settings.boot_delay, kCardSettingsDefaultBootDelay);
+  EXPECT_EQ(settings.display_timeout, kCardSettingsDefaultDisplayTimeout);
+  EXPECT_EQ(settings.display_brightness, kCardSettingsDefaultDisplayBrightness);
+  EXPECT_EQ(
+      settings.keyboard_brightness, kCardSettingsDefaultKeyboardBrightness);
   EXPECT_FALSE(settings.has_display_brightness);
   EXPECT_FALSE(settings.has_keyboard_brightness);
 }
@@ -72,9 +73,10 @@ TEST_F(SettingsFatFsTest, MissingFileReturnsTrueWithDefaults) {
 TEST_F(SettingsFatFsTest, CreatesFolderAndSavesAllSettings) {
   char problem[kConfigFileProblemLength + 1] = {};
   // Starts on a blank volume with no yax86/ folder yet.
-  ASSERT_TRUE(CardSettingsFatFsSaveBootDelay(kSettingsBootDelayNever, problem))
+  ASSERT_TRUE(
+      CardSettingsFatFsSaveBootDelay(kCardSettingsBootDelayNever, problem))
       << problem;
-  EXPECT_TRUE(FSExists(kSettingsPath));
+  EXPECT_TRUE(FSExists(kCardSettingsPath));
 
   ASSERT_TRUE(CardSettingsFatFsSaveFont("miniwi", problem)) << problem;
   ASSERT_TRUE(CardSettingsFatFsSaveDisplayTimeout(600, problem)) << problem;
@@ -92,7 +94,7 @@ TEST_F(SettingsFatFsTest, CreatesFolderAndSavesAllSettings) {
   CardSettings read_back = {};
   ASSERT_TRUE(CardSettingsFatFsRead(&read_back, &hooks, problem)) << problem;
   EXPECT_STREQ(read_back.boot_default, "DOS330");
-  EXPECT_EQ(read_back.boot_delay, kSettingsBootDelayNever);
+  EXPECT_EQ(read_back.boot_delay, kCardSettingsBootDelayNever);
   EXPECT_EQ(font, "miniwi");
   EXPECT_EQ(read_back.display_timeout, 600u);
   EXPECT_EQ(read_back.display_brightness, 200u);
@@ -103,7 +105,7 @@ TEST_F(SettingsFatFsTest, CreatesFolderAndSavesAllSettings) {
 
 TEST_F(SettingsFatFsTest, MissingBootDefaultVMClearedAndReported) {
   ASSERT_EQ(f_mkdir("yax86"), FR_OK);
-  WriteFile(kSettingsPath, "boot_default=MISSING\nboot_delay=12\n");
+  WriteFile(kCardSettingsPath, "boot_default=MISSING\nboot_delay=12\n");
 
   CardSettings settings = {};
   char problem[kConfigFileProblemLength + 1] = {};
@@ -116,7 +118,7 @@ TEST_F(SettingsFatFsTest, MissingBootDefaultVMClearedAndReported) {
 TEST_F(SettingsFatFsTest, EarlierParseProblemPreservedWhenBootDefaultMissing) {
   ASSERT_EQ(f_mkdir("yax86"), FR_OK);
   WriteFile(
-      kSettingsPath,
+      kCardSettingsPath,
       "boot_delay=999\n"
       "boot_default=MISSING\n"
       "display_timeout=45\n");
