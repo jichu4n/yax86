@@ -1,15 +1,20 @@
 // One drive's configuration, from a VM's configuration: disabled, empty, a
 // new blank image, or an existing image found in the browser, as the drive
 // offers them.
-#ifndef YAX86_PICOCALC_VM_DRIVE_CONFIG_SCREEN_H
-#define YAX86_PICOCALC_VM_DRIVE_CONFIG_SCREEN_H
+#ifndef YAX86_SHARED_UI_VM_DRIVE_CONFIG_SCREEN_FATFS_H
+#define YAX86_SHARED_UI_VM_DRIVE_CONFIG_SCREEN_FATFS_H
 
 #include <stdbool.h>
 #include <stdint.h>
 
 #include "core/fdc.h"
-#include "shared/fs/fs_fatfs.h"
+#include "shared/fs/fs_path.h"
 #include "shared/ui/screen.h"
+#include "shared/ui/vm_manager_fatfs.h"
+
+#ifdef __cplusplus
+extern "C" {
+#endif  // __cplusplus
 
 // What a VM's configuration has chosen for a drive, which can be a new
 // blank image that vm.cfg could not yet name.
@@ -29,7 +34,12 @@ typedef struct VMDriveChoice {
 // Show the choices for drive, one of the VM's, with what *chosen has. A
 // choice is written to *chosen before the screen goes back; an image is
 // found in the browser first, starting in the folder of the one chosen, if
-// one is. chosen must outlive the screen.
-ScreenResult VMDriveConfigScreenOpen(uint8_t drive, VMDriveChoice* chosen);
+// one is. vm_manager and chosen must outlive the screen.
+ScreenResult VMDriveConfigScreenOpen(
+    const VMManager* vm_manager, uint8_t drive, VMDriveChoice* chosen);
 
-#endif  // YAX86_PICOCALC_VM_DRIVE_CONFIG_SCREEN_H
+#ifdef __cplusplus
+}
+#endif  // __cplusplus
+
+#endif  // YAX86_SHARED_UI_VM_DRIVE_CONFIG_SCREEN_FATFS_H

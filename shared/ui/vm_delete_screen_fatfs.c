@@ -1,11 +1,10 @@
-#include "vm_delete_screen.h"
+#include "shared/ui/vm_delete_screen_fatfs.h"
 
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdio.h>
 
-#include "display.h"
-#include "runtime_log.h"
+#include "core/util.h"
 #include "shared/ui/box.h"
 #include "shared/ui/list_box.h"
 
@@ -27,26 +26,33 @@ static VMManager* g_vm_manager;
 static ListBox g_list_box;
 // The VM, an index in the list, and what deleting it would take.
 static uint8_t g_vm;
-static VMListContents g_contents;
+static VMOpsContents g_contents;
 
 ScreenResult VMDeleteScreenOpen(VMManager* vm_manager, uint8_t index) {
   g_vm_manager = vm_manager;
   g_vm = index;
-  VMListDescribe(vm_manager->vms, &vm_manager->vms->vms[index], &g_contents);
+  VMOpsFatFsDescribe(
+      vm_manager->config.vms, &vm_manager->config.vms->vms[index], &g_contents);
   g_list_box.selected = kDeleteCancel;
   return ScreenOpen(&kVMDeleteScreen);
 }
 
-static __noinline ScreenResult Delete(void) {
-  const VMEntry vm = g_vm_manager->vms->vms[g_vm];
+static Y_NOINLINE ScreenResult Delete(void) {
+  const VMEntry vm = g_vm_manager->config.vms->vms[g_vm];
   char problem[kVMProblemLength + 1];
-  const bool was_deleted = VMListDelete(g_vm_manager->settings, &vm, problem);
+  const VMOpsBootDefault boot_default = VMManagerBootDefault(g_vm_manager);
+  const bool was_deleted = VMOpsFatFsDelete(&boot_default, &vm, problem);
   // Gone from the list, it leaves the first VM selected.
   VMManagerNoteChange(g_vm_manager, vm.name, false);
   if (was_deleted) {
-    SYSTEM_INFO("vm_deleted", Y_LOG_STRING("name", vm.name));
+    if (g_vm_manager->config.logger != NULL &&
+        g_vm_manager->config.log_module != NULL) {
+      Y_LOG(
+          g_vm_manager->config.logger, g_vm_manager->config.log_module,
+          Y_LOG_LEVEL_INFO, "vm_deleted", Y_LOG_STRING("name", vm.name));
+    }
   } else {
-    VMManagerShowProblem("vm_not_deleted", &vm, problem);
+    VMManagerShowProblem(g_vm_manager, "vm_not_deleted", &vm, problem);
   }
   return ScreenBack();
 }
@@ -90,14 +96,14 @@ static void JoinNames(
   }
 }
 
-static void OnDraw(DisplayBox* box) {
-  const uint8_t named = g_contents.num_files < kVMListNumNamed
+static void OnDraw(Box* box) {
+  const uint8_t named = g_contents.num_files < kVMOpsNumNamed
                             ? g_contents.num_files
-                            : kVMListNumNamed;
+                            : kVMOpsNumNamed;
   char question[kListBoxNarrowColumns];
   snprintf(
       question, sizeof(question), "Delete %s?",
-      g_vm_manager->vms->vms[g_vm].name);
+      g_vm_manager->config.vms->vms[g_vm].name);
   char files[kListBoxNarrowColumns - 4];
   JoinNames(
       files, sizeof(files), g_contents.files, named, g_contents.num_files);
@@ -125,7 +131,10 @@ static void OnDraw(DisplayBox* box) {
       g_list_box.selected, true);
 }
 
-static const char* Hint(void) { return kListBoxHint; }
+static const char* Hint(void) {
+  return g_vm_manager->config.list_hint != NULL ? g_vm_manager->config.list_hint
+                                                : kListBoxHint;
+}
 
 static const char* PageName(void) { return "vm_delete"; }
 

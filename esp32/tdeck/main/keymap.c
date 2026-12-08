@@ -476,7 +476,8 @@ bool KeymapNextTyping(KeyboardEvent* event) {
   return true;
 }
 
-UIKeyEvent KeymapToUIKey(KeyboardEvent event, bool is_fn_held) {
+UIKeyEvent KeymapToUIKey(
+    KeyboardEvent event, bool is_fn_held, bool is_sym_held) {
   UIKeyEvent ui = {
       .key = kUIKeyNone,
       .is_pressed = event.is_pressed,
@@ -508,6 +509,20 @@ UIKeyEvent KeymapToUIKey(KeyboardEvent event, bool is_fn_held) {
       ui.key = kUIKeyBackspace;
       break;
     default:
+      if (event.key < kKeyNumMatrixKeys) {
+        if (is_sym_held) {
+          if (kMatrixKeys[event.key].sym != 0) {
+            ui.key = kUIKeyChar;
+            ui.character = kMatrixKeys[event.key].sym;
+          }
+        } else if (!is_fn_held) {
+          const char* name = KeyboardKeyName(event.key);
+          if (name[0] >= 'a' && name[0] <= 'z' && name[1] == '\0') {
+            ui.key = kUIKeyChar;
+            ui.character = name[0];
+          }
+        }
+      }
       break;
   }
   return ui;

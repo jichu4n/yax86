@@ -86,7 +86,10 @@ bool KeymapNextTyping(KeyboardEvent* event);
 
 // Translate a T-Deck physical key event into a portable UIKeyEvent for menus.
 // is_fn_held is whether $ is currently held (turning trackball up/down into
-// Page Up/Down and trackball click into Esc).
-UIKeyEvent KeymapToUIKey(KeyboardEvent event, bool is_fn_held);
+// Page Up/Down and trackball click into Esc), and is_sym_held is whether Sym
+// is currently held (turning matrix keys into their printed symbol characters,
+// including digits, '-' and '_', for text-entry screens).
+UIKeyEvent KeymapToUIKey(
+    KeyboardEvent event, bool is_fn_held, bool is_sym_held);
 
 #endif  // YAX86_TDECK_KEYMAP_H

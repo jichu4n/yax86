@@ -21,6 +21,7 @@
 #include "launcher.h"
 #include "sdcard.h"
 #include "settings.h"
+#include "shared/ui/browser_screen_fatfs.h"
 #include "shared/vm/vm_config.h"
 #include "shared/vm/vm_list_fatfs.h"
 #include "speaker.h"
@@ -32,8 +33,15 @@ enum {
 };
 
 // Kept in PSRAM off the startup task's stack and out of scarce internal DRAM.
+// Shared between launcher mode (Manage VMs) and emulator mode (floppy menu).
 EXT_RAM_BSS_ATTR static VMList g_vms;
 EXT_RAM_BSS_ATTR static VMConfig g_vm;
+EXT_RAM_BSS_ATTR static FileBrowser g_file_browser;
+
+static bool IsCardMountedForBrowser(void) {
+  SdcardWaitReadTest();
+  return SdcardGetInfo().is_fatfs_mounted;
+}
 
 static void PowerOn(void) {
   static const uint8_t kHighPins[] = {
@@ -51,6 +59,7 @@ void app_main(void) {
   DisplayStart(kFont4x9Default);
   // After the display, which brings up the SPI bus the card shares.
   const SdcardInfo sd = SdcardStart();
+  BrowserScreenSetStorage(&g_file_browser, IsCardMountedForBrowser);
   Settings settings;
   char settings_problem[kConfigFileProblemLength + 1];
   const bool were_settings_read = SettingsRead(&settings, settings_problem);

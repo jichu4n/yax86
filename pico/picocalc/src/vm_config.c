@@ -2,22 +2,10 @@
 
 #include <stdio.h>
 
-#include "config_file.h"
 #include "disk_image.h"
 #include "pico/platform.h"
 #include "runtime_log.h"
 #include "shared/vm/vm_config_fatfs.h"
-
-static const char* const kFloppyDriveTypeLabels[Y_FDC_NUM_DRIVE_TYPES] = {
-    [Y_FDC_DRIVE_TYPE_NONE] = "360KB",    [Y_FDC_DRIVE_TYPE_360KB] = "360KB",
-    [Y_FDC_DRIVE_TYPE_720KB] = "720KB",   [Y_FDC_DRIVE_TYPE_1200KB] = "1.2MB",
-    [Y_FDC_DRIVE_TYPE_1440KB] = "1.44MB",
-};
-
-const char* VMConfigFloppyDriveTypeLabel(YFDCDriveType type) {
-  return kFloppyDriveTypeLabels
-      [type < Y_FDC_NUM_DRIVE_TYPES ? type : Y_FDC_DRIVE_TYPE_360KB];
-}
 
 static __noinline void LogIgnoredKey(
     const char* path, const char* key, void* context) {
@@ -35,28 +23,4 @@ bool VMConfigRead(
     return false;
   }
   return VMConfigFatFsRead(vm, config, LogIgnoredKey, NULL, problem);
-}
-
-bool VMConfigSaveDrive(
-    const VMConfig* config, uint8_t drive, const char* path,
-    char problem[kVMProblemLength + 1]) {
-  if (DiskImageMountCard() != kDiskImageOpen) {
-    snprintf(problem, kVMProblemLength + 1, "no SD card to write");
-    return false;
-  }
-  return VMConfigFatFsSaveDrive(config, drive, path, problem);
-}
-
-bool VMConfigSave(
-    const VMEntry* vm, const char* const drives[kNumVMDrives],
-    const YFDCDriveType floppy_types[kNumVMFloppyDrives],
-    const VMMachine* machine, char problem[kVMProblemLength + 1]) {
-  // Kept off the stack, with ConfigFileUpdate() under it.
-  static VMConfigSaveData save_data;
-  if (!VMConfigFormatSave(
-          vm, drives, floppy_types, machine, &save_data, problem)) {
-    return false;
-  }
-  return ConfigFileUpdate(
-      vm->path, save_data.settings, kVMConfigNumSaveSettings, problem);
 }

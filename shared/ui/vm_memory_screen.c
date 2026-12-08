@@ -1,13 +1,11 @@
-#include "vm_memory_screen.h"
+#include "shared/ui/vm_memory_screen.h"
 
 #include <stddef.h>
 #include <stdint.h>
 #include <stdio.h>
 
-#include "display.h"
 #include "shared/ui/box.h"
 #include "shared/ui/list_box.h"
-#include "yax86_pico.h"
 
 static const uint16_t kPresets[] = {
     128, 256, 384, 512, 640,
@@ -21,13 +19,16 @@ extern const Screen kVMMemoryScreen;
 
 // The list box: the item selected, and whether it is out of date.
 static ListBox g_list_box;
-// The form's choice for the memory size, in KB.
-static uint16_t* g_chosen;
+// The form's choice for the memory size, in KB, and the board's direct limit
+// and status-row hint.
+static VMMemoryScreenConfig g_config;
 
-void VMMemoryFormat(uint16_t memory_kb, char* buffer, size_t size) {
+void VMMemoryFormat(
+    uint16_t memory_kb, uint32_t direct_memory_limit_bytes, char* buffer,
+    size_t size) {
   snprintf(
       buffer, size, "%uK%s", (unsigned)memory_kb,
-      (uint32_t)memory_kb * 1024 > kPicoGuestSRAMSize ? " (paged)" : "");
+      (uint32_t)memory_kb * 1024 > direct_memory_limit_bytes ? " (paged)" : "");
 }
 
 // Index of the preset matching memory_kb, or the closest preset for a
@@ -47,16 +48,16 @@ static uint8_t PresetForMemoryKB(uint16_t memory_kb) {
   return best;
 }
 
-ScreenResult VMMemoryScreenOpen(uint16_t* chosen) {
-  g_chosen = chosen;
-  g_list_box.selected = PresetForMemoryKB(*chosen);
+ScreenResult VMMemoryScreenOpen(const VMMemoryScreenConfig* config) {
+  g_config = *config;
+  g_list_box.selected = PresetForMemoryKB(*g_config.chosen);
   return ScreenOpen(&kVMMemoryScreen);
 }
 
 static ScreenResult OnKey(UIKeyEvent event) {
   switch (ListBoxHandleKeyEvent(&g_list_box, event, kNumPresets)) {
     case kListBoxActionSelect:
-      *g_chosen = kPresets[g_list_box.selected];
+      *g_config.chosen = kPresets[g_list_box.selected];
       return ScreenBack();
     case kListBoxActionBack:
       return ScreenBack();
@@ -65,18 +66,22 @@ static ScreenResult OnKey(UIKeyEvent event) {
   }
 }
 
-static void OnDraw(DisplayBox* box) {
+static void OnDraw(Box* box) {
   char labels[kNumPresets][kVMMemoryLabelLength + 1];
   BoxItem items[kNumPresets];
   for (uint8_t i = 0; i < kNumPresets; ++i) {
-    VMMemoryFormat(kPresets[i], labels[i], sizeof(labels[i]));
+    VMMemoryFormat(
+        kPresets[i], g_config.direct_memory_limit_bytes, labels[i],
+        sizeof(labels[i]));
     items[i] = (BoxItem){labels[i], false};
   }
   ListBoxDrawItems(
       box, "Memory", NULL, 0, items, kNumPresets, g_list_box.selected, true);
 }
 
-static const char* Hint(void) { return kListBoxHint; }
+static const char* Hint(void) {
+  return g_config.hint != NULL ? g_config.hint : kListBoxHint;
+}
 
 static const char* PageName(void) { return "vm_memory"; }
 

@@ -24,7 +24,6 @@
 #include "shared/disk/harddisk_fatfs.h"
 #include "shared/fs/fs_path.h"
 #include "shared/pacing/pacer.h"
-#include "shared/ui/browser_screen_fatfs.h"
 #include "shared/ui/screen.h"
 #include "shared/vm/floppy_session_fatfs.h"
 #include "speaker.h"
@@ -109,7 +108,6 @@ static ScreenStack g_screen_stack;
 static EmulatorMenuExit g_menu_exit;
 EXT_RAM_BSS_ATTR static Settings g_settings;
 EXT_RAM_BSS_ATTR static EmulatorMenuConfig g_menu_config;
-EXT_RAM_BSS_ATTR static FileBrowser g_file_browser;
 EXT_RAM_BSS_ATTR static StatusScreenLine g_status_lines[kStatusScreenNumLines];
 static StatusScreenConfig g_status_config;
 static BoxShown g_box_shown;
@@ -117,6 +115,7 @@ static bool g_is_box_pending;
 static bool g_is_left_shift_held;
 static bool g_is_right_shift_held;
 static bool g_is_dollar_held;
+static bool g_is_sym_held;
 // Physical keys held when the menu closed whose releases should not go to the
 // guest as stray break codes.
 static uint64_t g_swallowed_releases;
@@ -404,7 +403,7 @@ static void OpenMenu(void) {
   g_menu_config = (EmulatorMenuConfig){
       .num_floppy_drives =
           g_has_vm && !g_vm->is_present[kVMDriveFD2] ? 1 : kNumFloppyDrives,
-      .can_power_off = g_has_vm,
+      .can_power_off = g_has_vm || SdcardGetInfo().is_fatfs_mounted,
       .floppy =
           {
               .context = NULL,
@@ -468,6 +467,8 @@ static void TakeKey(KeyboardEvent event) {
   const uint64_t bit = 1ull << event.key;
   if (event.key == kKeyDollar) {
     g_is_dollar_held = event.is_pressed;
+  } else if (event.key == kKeySym) {
+    g_is_sym_held = event.is_pressed;
   }
   const bool menu_was_open = ScreenStackIsOpen(&g_screen_stack);
   const bool is_hotkey = TrackMenuHotkey(event);
@@ -492,7 +493,8 @@ static void TakeKey(KeyboardEvent event) {
   if (is_hotkey) {
     ScreenStackHide(&g_screen_stack);
   } else if (!ScreenStackHandleKey(
-                 &g_screen_stack, KeymapToUIKey(event, g_is_dollar_held))) {
+                 &g_screen_stack,
+                 KeymapToUIKey(event, g_is_dollar_held, g_is_sym_held))) {
     RUNTIME_ERROR("menu_stack_overflow");
     ScreenStackHide(&g_screen_stack);
   }
@@ -922,7 +924,7 @@ static void TakeCommands(void) {
   const int64_t start_us = esp_timer_get_time();
   bool did_run = false;
   DebugCommand command;
-  while (DebugCommandPollTDeck(&g_runtime_logger, &command)) {
+  while (DebugCommandPoll(&g_runtime_logger, &command)) {
     RunCommand(&command);
     did_run = true;
   }
@@ -1011,7 +1013,6 @@ void EmulatorStart(const Settings* settings, const VMList* vms, VMConfig* vm) {
   g_speed_mode = g_has_vm ? vm->speed : kVMSpeed1x;
   g_settings = *settings;
   g_font = settings->font;
-  BrowserScreenSetStorage(&g_file_browser, IsCardMountedForMenu);
   OpenDrives();
   static StaticTask_t task;
   static StackType_t stack[kTaskStackSize];

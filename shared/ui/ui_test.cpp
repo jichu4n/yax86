@@ -12,7 +12,10 @@
 #include "shared/ui/question_screen.h"
 #include "shared/ui/screen.h"
 #include "shared/ui/status_screen.h"
+#include "shared/ui/vm_floppy_type_screen.h"
+#include "shared/ui/vm_memory_screen.h"
 #include "shared/ui/vm_speed_screen.h"
+#include "shared/ui/vm_video_adapter_screen.h"
 
 namespace {
 
@@ -547,6 +550,104 @@ TEST(UILauncherMenuScreenTest, CountsDownCancelsOnKeyAndRunsActions) {
   EXPECT_FALSE(ScreenStackIsOpen(&stack));
   EXPECT_EQ(exit.reason, kLauncherMenuExitAction);
   EXPECT_EQ(exit.action, 0u);
+}
+
+TEST(UIVMMemoryScreenTest, LabelsPagedAboveLimitAndSelectsClosestPreset) {
+  char label[kVMMemoryLabelLength + 1] = {};
+  VMMemoryFormat(128, 128u * 1024u, label, sizeof(label));
+  EXPECT_STREQ(label, "128K");
+  VMMemoryFormat(256, 128u * 1024u, label, sizeof(label));
+  EXPECT_STREQ(label, "256K (paged)");
+  VMMemoryFormat(
+      640, Y_PLATFORM_MAX_CONVENTIONAL_MEMORY_SIZE, label, sizeof(label));
+  EXPECT_STREQ(label, "640K");
+
+  // Hand-edited 300K maps to closest preset (256K).
+  uint16_t memory_kb = 300;
+  ScreenStack stack = {};
+  const VMMemoryScreenConfig cfg = {
+      .chosen = &memory_kb,
+      .direct_memory_limit_bytes = 128u * 1024u,
+      .hint = "MemHint",
+  };
+  ASSERT_TRUE(ScreenStackShow(&stack, VMMemoryScreenOpen(&cfg)));
+  EXPECT_STREQ(ScreenStackPageName(&stack), "vm_memory");
+  EXPECT_STREQ(ScreenStackHint(&stack), "MemHint");
+  Box box = {};
+  EXPECT_TRUE(ScreenStackDraw(&stack, &box));
+  EXPECT_NE(
+      RowChars(box.text[2], box.columns).find("256K (paged)"),
+      std::string::npos);
+  EXPECT_EQ(box.text[2].attrs[2], kBoxAttrSelected);
+
+  // Move down to 384K and select.
+  EXPECT_TRUE(ScreenStackHandleKey(
+      &stack, UIKeyEvent{.key = kUIKeyDown, .is_pressed = true}));
+  EXPECT_TRUE(ScreenStackHandleKey(
+      &stack, UIKeyEvent{.key = kUIKeyEnter, .is_pressed = true}));
+  EXPECT_FALSE(ScreenStackIsOpen(&stack));
+  EXPECT_EQ(memory_kb, 384u);
+}
+
+TEST(UIVMVideoAdapterScreenTest, SelectsInitialAdapterAndWritesChoice) {
+  YVideoAdapter adapter = Y_VIDEO_ADAPTER_MDA;
+  ScreenStack stack = {};
+  const VMVideoAdapterScreenConfig cfg = {
+      .chosen = &adapter,
+      .hint = nullptr,
+  };
+  ASSERT_TRUE(ScreenStackShow(&stack, VMVideoAdapterScreenOpen(&cfg)));
+  EXPECT_STREQ(ScreenStackPageName(&stack), "vm_video_adapter");
+  EXPECT_STREQ(ScreenStackHint(&stack), kListBoxHint);
+  Box box = {};
+  EXPECT_TRUE(ScreenStackDraw(&stack, &box));
+  EXPECT_EQ(box.text[2].attrs[2], kBoxAttrSelected);
+
+  // Move up to CGA and select.
+  EXPECT_TRUE(ScreenStackHandleKey(
+      &stack, UIKeyEvent{.key = kUIKeyUp, .is_pressed = true}));
+  EXPECT_TRUE(ScreenStackHandleKey(
+      &stack, UIKeyEvent{.key = kUIKeyEnter, .is_pressed = true}));
+  EXPECT_FALSE(ScreenStackIsOpen(&stack));
+  EXPECT_EQ(adapter, Y_VIDEO_ADAPTER_CGA);
+}
+
+TEST(UIVMFloppyTypeScreenTest, HandlesOptionalDisabledAndDriveTypes) {
+  // Without is_present (FD1): no Disabled row.
+  YFDCDriveType type = Y_FDC_DRIVE_TYPE_360KB;
+  ScreenStack stack = {};
+  const VMFloppyTypeScreenConfig fd1_cfg = {
+      .chosen = &type,
+      .is_present = nullptr,
+      .hint = nullptr,
+  };
+  ASSERT_TRUE(ScreenStackShow(&stack, VMFloppyTypeScreenOpen(&fd1_cfg)));
+  EXPECT_STREQ(ScreenStackPageName(&stack), "vm_floppy_type");
+  EXPECT_TRUE(ScreenStackHandleKey(
+      &stack, UIKeyEvent{.key = kUIKeyDown, .is_pressed = true}));
+  EXPECT_TRUE(ScreenStackHandleKey(
+      &stack, UIKeyEvent{.key = kUIKeyEnter, .is_pressed = true}));
+  EXPECT_FALSE(ScreenStackIsOpen(&stack));
+  EXPECT_EQ(type, Y_FDC_DRIVE_TYPE_720KB);
+
+  // With is_present (FD2): Disabled row at index 0.
+  bool is_present = true;
+  const VMFloppyTypeScreenConfig fd2_cfg = {
+      .chosen = &type,
+      .is_present = &is_present,
+      .hint = "FloppyHint",
+  };
+  ASSERT_TRUE(ScreenStackShow(&stack, VMFloppyTypeScreenOpen(&fd2_cfg)));
+  EXPECT_STREQ(ScreenStackHint(&stack), "FloppyHint");
+  // Currently at 720KB (row 2): move up twice to Disabled (row 0).
+  EXPECT_TRUE(ScreenStackHandleKey(
+      &stack, UIKeyEvent{.key = kUIKeyUp, .is_pressed = true}));
+  EXPECT_TRUE(ScreenStackHandleKey(
+      &stack, UIKeyEvent{.key = kUIKeyUp, .is_pressed = true}));
+  EXPECT_TRUE(ScreenStackHandleKey(
+      &stack, UIKeyEvent{.key = kUIKeyEnter, .is_pressed = true}));
+  EXPECT_FALSE(ScreenStackIsOpen(&stack));
+  EXPECT_FALSE(is_present);
 }
 
 }  // namespace

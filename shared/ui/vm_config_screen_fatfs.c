@@ -1,4 +1,4 @@
-#include "vm_config_screen.h"
+#include "shared/ui/vm_config_screen_fatfs.h"
 
 #include <ctype.h>
 #include <stdbool.h>
@@ -7,21 +7,23 @@
 
 #include "core/fdc.h"
 #include "core/hdc.h"
-#include "disk_image.h"
-#include "display.h"
-#include "pico/stdlib.h"
-#include "runtime_log.h"
+#include "core/util.h"
+#include "shared/disk/disk_image_fatfs.h"
 #include "shared/ui/box.h"
 #include "shared/ui/list_box.h"
+#include "shared/ui/vm_drive_config_screen_fatfs.h"
+#include "shared/ui/vm_memory_screen.h"
 #include "shared/ui/vm_speed_screen.h"
-#include "status_bar.h"
-#include "vm_drive_config_screen.h"
-#include "vm_memory_screen.h"
-#include "vm_video_adapter_screen.h"
+#include "shared/ui/vm_video_adapter_screen.h"
 
 enum {
   kMicrosecondsPerMillisecond = 1000,
 };
+
+static const char kDefaultFormNameHint[] =
+    "Type the name  \x18\x19=Move  Backspace=Erase  Esc=Cancel";
+static const char kDefaultFormHint[] =
+    "\x18\x19=Move  Enter=Select  Esc=Cancel";
 
 typedef enum FormItem {
   kFormName = 0,
@@ -95,9 +97,10 @@ ScreenResult VMConfigScreenOpenExisting(VMManager* vm_manager, uint8_t index) {
   g_vm_manager = vm_manager;
   g_is_existing = true;
   g_vm = index;
-  static VMConfig config;
+  VMConfig config;
   char problem[kVMProblemLength + 1];
-  VMConfigRead(&vm_manager->vms->vms[index], &config, problem);
+  VMManagerReadConfig(
+      vm_manager, &vm_manager->config.vms->vms[index], &config, problem);
   for (uint8_t drive = 0; drive < kNumVMDrives; ++drive) {
     FSCopyPath(config.drives[drive], g_drives[drive].path);
     g_drives[drive].blank_size = 0;
@@ -119,7 +122,7 @@ ScreenResult VMConfigScreenOpenExisting(VMManager* vm_manager, uint8_t index) {
 }
 
 // The drives as the form has them, its strings the form's.
-static void FormDrives(VMListDrives* drives) {
+static void FormDrives(VMOpsDrives* drives) {
   for (uint8_t drive = 0; drive < kNumVMDrives; ++drive) {
     drives->paths[drive] =
         g_drives[drive].is_present ? g_drives[drive].path : NULL;
@@ -132,69 +135,84 @@ static void FormDrives(VMListDrives* drives) {
   }
 }
 
-static __noinline ScreenResult Create(void) {
-  VMListDrives drives;
+static Y_NOINLINE ScreenResult Create(void) {
+  VMOpsDrives drives;
   FormDrives(&drives);
   VMEntry created;
   char problem[kVMProblemLength + 1];
   char what[kListBoxNarrowColumns];
   snprintf(what, sizeof(what), "Writing %s's blank disks...", g_name);
-  const uint64_t start_us = time_us_64();
+  const uint64_t start_us = VMManagerNowUs(g_vm_manager);
   // Blank disks are written through the guest's RAM, which is zeroed after.
   FSTransfer transfer = VMManagerBeginCopy(g_vm_manager, "New VM", what);
-  const VMListResult result =
-      VMListCreate(g_name, &drives, &g_machine, &transfer, &created, problem);
+  const VMOpsResult result = VMOpsFatFsCreate(
+      g_name, &drives, &g_machine, &transfer, &created, problem);
   VMManagerEndCopy(g_vm_manager);
-  if (result == kVMListRefused) {
-    StatusBarSetProblem(problem);
+  if (result == kVMOpsRefused) {
+    VMManagerSetProblem(g_vm_manager, problem);
     return ScreenStays();
   }
   VMManagerNoteChange(g_vm_manager, created.name, false);
-  if (result == kVMListDone) {
-    SYSTEM_INFO(
-        "vm_created", Y_LOG_STRING("name", created.name),
-        Y_LOG_STRING(
-            "video_adapter", VMConfigVideoAdapterName(g_machine.video_adapter)),
-        Y_LOG_UINT("memory_kb", g_machine.memory_kb),
-        Y_LOG_BOOL("blank_fd1", drives.blank_sizes[kVMDriveFD1] != 0),
-        Y_LOG_BOOL("blank_fd2", drives.blank_sizes[kVMDriveFD2] != 0),
-        Y_LOG_BOOL("blank_hd1", drives.blank_sizes[kVMDriveHD1] != 0),
-        Y_LOG_BOOL("blank_hd2", drives.blank_sizes[kVMDriveHD2] != 0),
-        Y_LOG_UINT(
-            "ms", (time_us_64() - start_us) / kMicrosecondsPerMillisecond));
+  if (result == kVMOpsDone) {
+    if (g_vm_manager->config.logger != NULL &&
+        g_vm_manager->config.log_module != NULL) {
+      Y_LOG(
+          g_vm_manager->config.logger, g_vm_manager->config.log_module,
+          Y_LOG_LEVEL_INFO, "vm_created", Y_LOG_STRING("name", created.name),
+          Y_LOG_STRING(
+              "video_adapter",
+              VMConfigVideoAdapterName(g_machine.video_adapter)),
+          Y_LOG_UINT("memory_kb", g_machine.memory_kb),
+          Y_LOG_BOOL("blank_fd1", drives.blank_sizes[kVMDriveFD1] != 0),
+          Y_LOG_BOOL("blank_fd2", drives.blank_sizes[kVMDriveFD2] != 0),
+          Y_LOG_BOOL("blank_hd1", drives.blank_sizes[kVMDriveHD1] != 0),
+          Y_LOG_BOOL("blank_hd2", drives.blank_sizes[kVMDriveHD2] != 0),
+          Y_LOG_UINT(
+              "ms", (VMManagerNowUs(g_vm_manager) - start_us) /
+                        kMicrosecondsPerMillisecond));
+    }
   } else {
-    StatusBarSetProblem(problem);
-    SYSTEM_WARN(
-        "vm_not_created", Y_LOG_STRING("name", created.name),
-        Y_LOG_STRING("problem", problem));
+    VMManagerSetProblem(g_vm_manager, problem);
+    if (g_vm_manager->config.logger != NULL &&
+        g_vm_manager->config.log_module != NULL) {
+      Y_LOG(
+          g_vm_manager->config.logger, g_vm_manager->config.log_module,
+          Y_LOG_LEVEL_WARN, "vm_not_created",
+          Y_LOG_STRING("name", created.name), Y_LOG_STRING("problem", problem));
+    }
   }
   return ScreenBack();
 }
 
-static __noinline ScreenResult Save(void) {
-  const VMEntry vm = g_vm_manager->vms->vms[g_vm];
-  VMListDrives drives;
+static Y_NOINLINE ScreenResult Save(void) {
+  const VMEntry vm = g_vm_manager->config.vms->vms[g_vm];
+  VMOpsDrives drives;
   FormDrives(&drives);
   char problem[kVMProblemLength + 1];
   char what[kListBoxNarrowColumns];
   snprintf(what, sizeof(what), "Writing %s's blank disks...", vm.name);
   FSTransfer transfer = VMManagerBeginCopy(g_vm_manager, "Configure", what);
-  const VMListResult result =
-      VMListEdit(&vm, &drives, &g_machine, &transfer, problem);
+  const VMOpsResult result =
+      VMOpsFatFsEdit(&vm, &drives, &g_machine, &transfer, problem);
   VMManagerEndCopy(g_vm_manager);
-  if (result == kVMListRefused) {
-    StatusBarSetProblem(problem);
+  if (result == kVMOpsRefused) {
+    VMManagerSetProblem(g_vm_manager, problem);
     return ScreenStays();
   }
   VMManagerNoteChange(g_vm_manager, vm.name, true);
-  if (result == kVMListDone) {
-    SYSTEM_INFO(
-        "vm_edited", Y_LOG_STRING("name", vm.name),
-        Y_LOG_STRING(
-            "video_adapter", VMConfigVideoAdapterName(g_machine.video_adapter)),
-        Y_LOG_UINT("memory_kb", g_machine.memory_kb));
+  if (result == kVMOpsDone) {
+    if (g_vm_manager->config.logger != NULL &&
+        g_vm_manager->config.log_module != NULL) {
+      Y_LOG(
+          g_vm_manager->config.logger, g_vm_manager->config.log_module,
+          Y_LOG_LEVEL_INFO, "vm_edited", Y_LOG_STRING("name", vm.name),
+          Y_LOG_STRING(
+              "video_adapter",
+              VMConfigVideoAdapterName(g_machine.video_adapter)),
+          Y_LOG_UINT("memory_kb", g_machine.memory_kb));
+    }
   } else {
-    VMManagerShowProblem("vm_not_edited", &vm, problem);
+    VMManagerShowProblem(g_vm_manager, "vm_not_edited", &vm, problem);
   }
   return ScreenBack();
 }
@@ -221,8 +239,8 @@ static bool TypeName(UIKeyEvent event) {
 }
 
 // Carry out the item selected: create or save the VM, move on from the
-// name to the memory size, or open the memory's, the video adapter's or a
-// drive's choices.
+// name to the memory size, or open the memory's, the video adapter's, speed's,
+// or a drive's choices.
 static ScreenResult OnSelect(void) {
   const uint8_t item = SelectedItem();
   if (item == kFormCreate) {
@@ -233,19 +251,31 @@ static ScreenResult OnSelect(void) {
     return ScreenStays();
   }
   if (item == kFormMemory) {
-    return VMMemoryScreenOpen(&g_machine.memory_kb);
+    const VMMemoryScreenConfig config = {
+        .chosen = &g_machine.memory_kb,
+        .direct_memory_limit_bytes =
+            g_vm_manager->config.direct_memory_limit_bytes,
+        .hint = g_vm_manager->config.list_hint,
+    };
+    return VMMemoryScreenOpen(&config);
   }
   if (item == kFormVideoAdapter) {
-    return VMVideoAdapterScreenOpen(&g_machine.video_adapter);
+    const VMVideoAdapterScreenConfig config = {
+        .chosen = &g_machine.video_adapter,
+        .hint = g_vm_manager->config.list_hint,
+    };
+    return VMVideoAdapterScreenOpen(&config);
   }
   if (item == kFormSpeed) {
-    return VMSpeedScreenOpen(&(VMSpeedScreenConfig){
+    const VMSpeedScreenConfig config = {
         .chosen = &g_machine.speed,
         .is_list_sized = true,
-    });
+        .hint = g_vm_manager->config.list_hint,
+    };
+    return VMSpeedScreenOpen(&config);
   }
   const uint8_t drive = (uint8_t)(item - kFormDriveA);
-  return VMDriveConfigScreenOpen(drive, &g_drives[drive]);
+  return VMDriveConfigScreenOpen(g_vm_manager, drive, &g_drives[drive]);
 }
 
 static ScreenResult OnKey(UIKeyEvent event) {
@@ -272,7 +302,7 @@ static ScreenResult OnKey(UIKeyEvent event) {
 // A new VM's name, typed in place with a cursor while it is selected, and the
 // drives, with what each holds - or for an existing VM, the drives alone,
 // under its name.
-static void OnDraw(DisplayBox* box) {
+static void OnDraw(Box* box) {
   char rows[kNumFormItems][kListBoxNarrowColumns];
   BoxItem items[kNumFormItems];
   const char* cursor =
@@ -309,7 +339,9 @@ static void OnDraw(DisplayBox* box) {
     items[item] = (BoxItem){rows[item], true};
   }
   char memory[kVMMemoryLabelLength + 1];
-  VMMemoryFormat(g_machine.memory_kb, memory, sizeof(memory));
+  VMMemoryFormat(
+      g_machine.memory_kb, g_vm_manager->config.direct_memory_limit_bytes,
+      memory, sizeof(memory));
   snprintf(
       rows[kFormMemory], sizeof(rows[kFormMemory]), "%-15s %s", "Memory",
       memory);
@@ -324,15 +356,19 @@ static void OnDraw(DisplayBox* box) {
   items[kFormSpeed] = (BoxItem){rows[kFormSpeed], true};
   items[kFormCreate] = (BoxItem){g_is_existing ? "Save" : "Create", false};
   ListBoxDrawItems(
-      box, g_is_existing ? g_vm_manager->vms->vms[g_vm].name : "New VM", NULL,
-      0, &items[FirstItem()], (uint8_t)(kNumFormItems - FirstItem()),
+      box, g_is_existing ? g_vm_manager->config.vms->vms[g_vm].name : "New VM",
+      NULL, 0, &items[FirstItem()], (uint8_t)(kNumFormItems - FirstItem()),
       g_list_box.selected, true);
 }
 
 static const char* Hint(void) {
-  return SelectedItem() == kFormName
-             ? "Type the name  \x18\x19=Move  Backspace=Erase  Esc=Cancel"
-             : "\x18\x19=Move  Enter=Select  Esc=Cancel";
+  if (SelectedItem() == kFormName) {
+    return g_vm_manager->config.form_name_hint != NULL
+               ? g_vm_manager->config.form_name_hint
+               : kDefaultFormNameHint;
+  }
+  return g_vm_manager->config.form_hint != NULL ? g_vm_manager->config.form_hint
+                                                : kDefaultFormHint;
 }
 
 static const char* PageName(void) {

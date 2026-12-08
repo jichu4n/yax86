@@ -68,6 +68,11 @@ void SdcardRunReadTest(void);
 // was scheduled or once it has completed.
 void SdcardWaitReadTest(void);
 
+// Return the word-aligned DMA-capable internal SRAM transfer buffer (used by
+// SdcardRunReadTest() after the launcher exits) and its length in bytes, for
+// whole-file copies and blank-disk writes during launcher mode.
+uint8_t* SdcardGetTransferBuffer(uint32_t* size);
+
 SdcardInfo SdcardGetInfo(void);
 
 const char* SdcardStateName(SdcardState state);

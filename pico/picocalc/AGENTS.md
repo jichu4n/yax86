@@ -564,7 +564,8 @@ PICO_SDK_PATH=/usr/share/pico-sdk ./pico/picocalc/build.sh pico2
   `shared/ui/display_timeout_screen.c` and `shared/ui/boot_delay_screen.c`, and so are USB
   mass storage, the page while it exports, and the question before an unsafe
   disconnect, in `src/usb_storage*_screen.c`; and Manage VMs and every page
-  under it, in `src/vm_manager_screen.c` and `src/vm_*screen.c`; and the list
+  under it, in `shared/ui/vm_manager_screen_fatfs.c` and
+  `shared/ui/vm_*screen*.c`; and the list
   itself, in `shared/ui/launcher_menu_screen.c`.
 - **An `on_resume` returns a result, as a key does**, so a parent can act on
   what its child left: the USB page, finding exporting ended, goes back too,
@@ -623,7 +624,7 @@ PICO_SDK_PATH=/usr/share/pico-sdk ./pico/picocalc/build.sh pico2
 ## Managing VMs
 
 - **Manage VMs, from the list, makes, edits, renames, clones and deletes
-  VMs**, through `src/vm_list.c`: a page listing the VMs and then New VM
+  VMs**, through `shared/vm/vm_ops_fatfs.c`: a page listing the VMs and then New VM
   (after a separator line if there are any VMs), a page for each VM with its
   memory size and video adapter on one line (`Memory: 640K (paged)  Video:
   CGA`) and then the images in its drives - two drives a line, A and B then
@@ -632,8 +633,8 @@ PICO_SDK_PATH=/usr/share/pico-sdk ./pico/picocalc/build.sh pico2
   of VMs to manage again with the VM renamed or made chosen - after Configure,
   the VM's page - and the list at power on waits for a key, as after USB mass
   storage.
-- **The VM manager's screen holds a `VMManager`, in `src/vm_manager.c`, and
-  passes it down**: the launcher's VM list and settings, the copy buffer, and what a
+- **The VM manager's screen holds a `VMManager`, in `shared/ui/vm_manager_fatfs.c`, and
+  passes it down**: the launcher's VM list and callbacks, the copy buffer, and what a
   screen changed. Each change is carried out by the screen that confirms
   it: the name screen renames and clones, the question deletes, the form
   creates and saves. A name or drives that will not do leave that screen

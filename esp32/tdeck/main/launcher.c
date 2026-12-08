@@ -24,6 +24,7 @@
 #include "shared/ui/box.h"
 #include "shared/ui/launcher_menu_screen.h"
 #include "shared/ui/screen.h"
+#include "shared/ui/vm_manager_screen_fatfs.h"
 #include "shared/vm/vm_config_fatfs.h"
 #include "status_bar.h"
 
@@ -51,6 +52,15 @@ typedef struct StartNote {
 RTC_NOINIT_ATTR static StartNote g_start_note;
 
 static const char kLauncherHint[] = "\x18\x19=Move  Click/Enter=Select";
+static const char kListHint[] = "\x18\x19=Move  Click/Enter=Select  Bksp=Back";
+static const char kBrowserHint[] =
+    "\x18\x19=Move  Click/Enter=Open  Bksp=Up  $+Click=Cancel";
+static const char kFormHint[] =
+    "\x18\x19=Move  Click/Enter=Select  $+Click=Cancel";
+static const char kFormNameHint[] =
+    "Type name  \x18\x19=Move  Bksp=Erase  $+Click=Cancel";
+static const char kRenameHint[] = "Enter=Rename  Bksp=Erase  $+Click=Cancel";
+static const char kCloneHint[] = "Enter=Clone  Bksp=Erase  $+Click=Cancel";
 
 static VMList* g_vms;
 static Settings* g_settings;
@@ -58,6 +68,7 @@ static ScreenStack g_screen_stack;
 static LauncherMenuExit g_exit;
 
 static bool g_is_dollar_held;
+static bool g_is_sym_held;
 static uint8_t g_shown_columns;
 static uint8_t g_shown_rows;
 static bool g_has_shown_box;
@@ -95,7 +106,7 @@ static void SetProblemCb(Y_UNUSED void* context, const char* message) {
 
 static void ClearProblem(void) { g_problem[0] = '\0'; }
 
-static void SendStatus(void) {
+static void SendStatusHint(const char* hint) {
   DisplayTextRow* row = DisplayBeginStatus();
   if (row == NULL) {
     return;
@@ -106,11 +117,25 @@ static void SendStatus(void) {
         row, 1, kStatusBarHintEndColumn, g_problem, kStatusBarAttrBright);
   } else {
     StatusBarPutTextBounded(
-        row, 1, kStatusBarHintEndColumn, ScreenStackHint(&g_screen_stack),
-        kStatusBarAttrNormal);
+        row, 1, kStatusBarHintEndColumn, hint, kStatusBarAttrNormal);
   }
   StatusBarPutBattery(row, kStatusBarBatteryColumn, StatusBarGetBattery());
   DisplayEndStatus();
+}
+
+static void SendStatus(void) {
+  SendStatusHint(ScreenStackHint(&g_screen_stack));
+}
+
+static void CommitBox(const DisplayBox* box) {
+  if (g_has_shown_box &&
+      (box->columns < g_shown_columns || box->rows < g_shown_rows)) {
+    DisplayClear();
+  }
+  DisplayEndBox();
+  g_shown_columns = box->columns;
+  g_shown_rows = box->rows;
+  g_has_shown_box = true;
 }
 
 static void LogIgnoredVMKey(const char* path, const char* key, void* context) {
@@ -165,6 +190,60 @@ static Y_NOINLINE bool LoadSelectedVM(uint8_t index, VMConfig* vm) {
   return false;
 }
 
+static bool ReadVMConfig(
+    const VMEntry* vm, VMConfig* config, char problem[kVMProblemLength + 1],
+    Y_UNUSED void* context) {
+  return VMConfigFatFsRead(vm, config, LogIgnoredVMKey, NULL, problem);
+}
+
+static bool SaveVMManagerBootDefault(
+    const char* name, Y_UNUSED void* context,
+    char problem[kVMProblemLength + 1]) {
+  return SettingsSaveBootDefault(g_settings, name, problem);
+}
+
+static void SetVMManagerProblem(const char* problem, Y_UNUSED void* context) {
+  SetProblem(problem);
+}
+
+static void DrawVMManagerProgress(
+    const char* title, const char* what, uint64_t done, uint64_t total,
+    Y_UNUSED void* context) {
+  SendStatusHint("");
+  DisplayBox* box = DisplayBeginBox();
+  if (box == NULL) {
+    return;
+  }
+  VMManagerFormatProgressBox(box, title, what, done, total);
+  CommitBox(box);
+}
+
+static ScreenResult OpenVMManager(Y_UNUSED void* context) {
+  uint32_t copy_buffer_size = 0;
+  uint8_t* copy_buffer = SdcardGetTransferBuffer(&copy_buffer_size);
+  const VMManagerConfig config = {
+      .vms = g_vms,
+      .copy_buffer = copy_buffer,
+      .copy_buffer_size = copy_buffer_size,
+      .direct_memory_limit_bytes = Y_PLATFORM_MAX_CONVENTIONAL_MEMORY_SIZE,
+      .read_vm_config = ReadVMConfig,
+      .boot_default = g_settings->boot_default,
+      .save_boot_default = SaveVMManagerBootDefault,
+      .now_us = NowUs,
+      .set_problem = SetVMManagerProblem,
+      .draw_progress = DrawVMManagerProgress,
+      .logger = &g_startup_logger,
+      .log_module = &kRuntimeLogModule,
+      .list_hint = kListHint,
+      .browser_hint = kBrowserHint,
+      .form_hint = kFormHint,
+      .form_name_hint = kFormNameHint,
+      .rename_hint = kRenameHint,
+      .clone_hint = kCloneHint,
+  };
+  return VMManagerScreenOpen(&config);
+}
+
 static ScreenResult OpenSettings(Y_UNUSED void* context) {
   const SettingsScreenConfig config = {
       .settings = g_settings,
@@ -178,6 +257,7 @@ static ScreenResult OpenSettings(Y_UNUSED void* context) {
 }
 
 static const LauncherMenuAction kLauncherActions[] = {
+    {"Manage VMs", OpenVMManager},
     {"Settings", OpenSettings},
 };
 
@@ -207,14 +287,7 @@ static void DrawScreen(void) {
   if (!ScreenStackDraw(&g_screen_stack, box)) {
     return;
   }
-  if (g_has_shown_box &&
-      (box->columns < g_shown_columns || box->rows < g_shown_rows)) {
-    DisplayClear();
-  }
-  DisplayEndBox();
-  g_shown_columns = box->columns;
-  g_shown_rows = box->rows;
-  g_has_shown_box = true;
+  CommitBox(box);
 }
 
 static Y_NOINLINE void RunReport(const DebugCommand* command) {
@@ -253,7 +326,7 @@ static void RunCommand(const DebugCommand* command) {
 
 static void TakeCommands(void) {
   DebugCommand command;
-  while (DebugCommandPollTDeck(&g_startup_logger, &command)) {
+  while (DebugCommandPoll(&g_startup_logger, &command)) {
     RunCommand(&command);
   }
 }
@@ -264,8 +337,10 @@ static bool TakeKey(KeyboardEvent event) {
   }
   if (event.key == kKeyDollar) {
     g_is_dollar_held = event.is_pressed;
+  } else if (event.key == kKeySym) {
+    g_is_sym_held = event.is_pressed;
   }
-  const UIKeyEvent ui = KeymapToUIKey(event, g_is_dollar_held);
+  const UIKeyEvent ui = KeymapToUIKey(event, g_is_dollar_held, g_is_sym_held);
   if (ui.is_pressed) {
     ClearProblem();
   }
@@ -293,7 +368,7 @@ bool LauncherRun(
     return false;
   }
   VMListFatFsRead(vms);
-  if (vms->num_vms == 0) {
+  if (vms->num_vms == 0 && !(was_noted && note.intent == kStartIntentMenu)) {
     return false;
   }
 
@@ -324,7 +399,7 @@ bool LauncherRun(
       }
     }
   } else if (
-      were_settings_read && settings->boot_delay == 0 &&
+      were_settings_read && settings->boot_delay == 0 && vms->num_vms > 0 &&
       LoadSelectedVM(selected, vm)) {
     ClearProblem();
     return true;
@@ -332,7 +407,7 @@ bool LauncherRun(
 
   const bool is_counting = !was_noted &&
                            settings->boot_delay != kSettingsBootDelayNever &&
-                           settings->boot_delay > 0;
+                           settings->boot_delay > 0 && vms->num_vms > 0;
   OpenMenu(
       selected, is_counting
                     ? (uint32_t)settings->boot_delay * kMillisecondsPerSecond
@@ -340,6 +415,7 @@ bool LauncherRun(
 
   DisplayPowerResetTimer();
   g_is_dollar_held = false;
+  g_is_sym_held = false;
   int64_t next_status_us = 0;
 
   for (;;) {
@@ -361,7 +437,7 @@ bool LauncherRun(
     }
     if (!ScreenStackIsOpen(&g_screen_stack)) {
       if (g_exit.reason == kLauncherMenuExitStartVM &&
-          LoadSelectedVM(g_exit.vm, vm)) {
+          g_exit.vm < vms->num_vms && LoadSelectedVM(g_exit.vm, vm)) {
         if (!DisplayPowerIsOn()) {
           DisplayPowerSetOn(true, &g_startup_logger);
         }
