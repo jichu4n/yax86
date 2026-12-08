@@ -85,6 +85,8 @@ idf_component_register(
         "${YAX86_ROOT}/shared/fs/fs_path.c"
         "${YAX86_ROOT}/shared/fs/fs_fatfs.c"
         "${YAX86_ROOT}/shared/pacing/pacer.c"
+        "${YAX86_ROOT}/shared/settings/settings.c"
+        "${YAX86_ROOT}/shared/settings/settings_fatfs.c"
         "${YAX86_ROOT}/shared/ui/boot_delay_screen.c"
         "${YAX86_ROOT}/shared/ui/box.c"
         "${YAX86_ROOT}/shared/ui/browser_screen_fatfs.c"

@@ -1,25 +1,10 @@
 #include "settings.h"
 
 #include <stdio.h>
-#include <string.h>
-#include <strings.h>
 
 #include "console.h"
-#include "core/util.h"
-#include "ff.h"
 #include "sdcard.h"
-#include "shared/config/config_file_fatfs.h"
-#include "shared/fs/fs_fatfs.h"
-
-static const char kSettingsDir[] = "yax86";
-static const char kSettingsPath[] = "yax86/yax86.cfg";
-static const char kBootDefaultKey[] = "boot_default";
-static const char kBootDelayKey[] = "boot_delay";
-static const char kBootDelayNeverValue[] = "never";
-static const char kFontKey[] = "font";
-static const char kDisplayTimeoutKey[] = "display_timeout";
-static const char kDisplayBrightnessKey[] = "display_brightness";
-static const char kKeyboardBrightnessKey[] = "keyboard_brightness";
+#include "shared/settings/settings_fatfs.h"
 
 // Map yax86.cfg's 1..255 display_brightness onto the T-Deck's 1..16 backlight
 // steps: 1..16 -> 1, 17..32 -> 2, ..., 241..255 -> 16.
@@ -42,136 +27,68 @@ static uint8_t UnmapDisplayBacklight(uint8_t level) {
   return (uint8_t)(level * 16 - 1);
 }
 
-static bool TakeSettingsPair(
-    const char* key, const char* value, void* context,
-    char problem[kConfigFileProblemLength + 1]) {
+static bool TakeSettingsFont(const char* value, void* context) {
   Settings* settings = context;
-  if (strcmp(key, kBootDefaultKey) == 0) {
-    VMEntry entry;
-    if (value[0] != '\0' && !VMEntryMake(value, &entry)) {
-      snprintf(
-          problem, kConfigFileProblemLength + 1,
-          "boot_default is not a VM's name");
-      return false;
-    }
-    snprintf(
-        settings->boot_default, sizeof(settings->boot_default), "%s", value);
-    return true;
+  return Font4x9FromName(value, &settings->font);
+}
+
+static void OnSettingsIgnored(
+    const char* key, const char* value, void* context) {
+  (void)context;
+  if (value != NULL) {
+    STARTUP_WARN(
+        "settings_value_ignored", Y_LOG_STRING("key", key),
+        Y_LOG_STRING("value", value));
+  } else {
+    STARTUP_WARN("settings_key_ignored", Y_LOG_STRING("key", key));
   }
-  if (strcmp(key, kBootDelayKey) == 0) {
-    if (strcasecmp(value, kBootDelayNeverValue) == 0) {
-      settings->boot_delay = kSettingsBootDelayNever;
-      return true;
-    }
-    uint64_t seconds = 0;
-    if (!YLogfmtParseUInt(value, &seconds) || seconds > kSettingsMaxBootDelay) {
-      snprintf(
-          problem, kConfigFileProblemLength + 1,
-          "boot_delay is not 0 to %u or never",
-          (unsigned)kSettingsMaxBootDelay);
-      return false;
-    }
-    settings->boot_delay = (uint8_t)seconds;
-    return true;
-  }
-  if (strcmp(key, kFontKey) == 0) {
-    if (!Font4x9FromName(value, &settings->font)) {
-      STARTUP_WARN(
-          "settings_value_ignored", Y_LOG_STRING("key", kFontKey),
-          Y_LOG_STRING("value", value));
-    }
-    return true;
-  }
-  if (strcmp(key, kDisplayTimeoutKey) == 0) {
-    uint64_t seconds = 0;
-    if (!YLogfmtParseUInt(value, &seconds) ||
-        seconds > kSettingsMaxDisplayTimeout) {
-      snprintf(
-          problem, kConfigFileProblemLength + 1,
-          "display_timeout is not 0 to %u",
-          (unsigned)kSettingsMaxDisplayTimeout);
-      return false;
-    }
-    settings->display_timeout = (uint16_t)seconds;
-    return true;
-  }
-  if (strcmp(key, kDisplayBrightnessKey) == 0) {
-    uint64_t brightness = 0;
-    if (!YLogfmtParseUInt(value, &brightness) ||
-        brightness < kSettingsMinDisplayBrightness ||
-        brightness > kSettingsMaxBrightness) {
-      snprintf(
-          problem, kConfigFileProblemLength + 1,
-          "display_brightness is not %u to %u",
-          (unsigned)kSettingsMinDisplayBrightness,
-          (unsigned)kSettingsMaxBrightness);
-      return false;
-    }
-    settings->display_backlight = MapDisplayBrightness((uint8_t)brightness);
-    settings->has_display_backlight = true;
-    return true;
-  }
-  if (strcmp(key, kKeyboardBrightnessKey) == 0) {
-    uint64_t brightness = 0;
-    if (!YLogfmtParseUInt(value, &brightness) ||
-        brightness > kSettingsMaxBrightness) {
-      snprintf(
-          problem, kConfigFileProblemLength + 1,
-          "keyboard_brightness is not 0 to %u",
-          (unsigned)kSettingsMaxBrightness);
-      return false;
-    }
-    settings->keyboard_backlight = (uint8_t)brightness;
-    settings->has_keyboard_backlight = true;
-    return true;
-  }
-  // Ignore keys meant for other boards or later firmware.
-  STARTUP_WARN("settings_key_ignored", Y_LOG_STRING("key", key));
-  return true;
+}
+
+static void ApplyCardSettings(Settings* settings, const CardSettings* card) {
+  snprintf(
+      settings->boot_default, sizeof(settings->boot_default), "%s",
+      card->boot_default);
+  settings->boot_delay = card->boot_delay;
+  settings->display_timeout = card->display_timeout;
+  settings->display_backlight =
+      card->has_display_brightness
+          ? MapDisplayBrightness(card->display_brightness)
+          : kSettingsDefaultDisplayBacklight;
+  settings->keyboard_backlight = card->has_keyboard_brightness
+                                     ? card->keyboard_brightness
+                                     : kSettingsDefaultKeyboardBacklight;
+  settings->has_display_backlight = card->has_display_brightness;
+  settings->has_keyboard_backlight = card->has_keyboard_brightness;
 }
 
 bool SettingsRead(
     Settings* settings, char problem[kConfigFileProblemLength + 1]) {
-  settings->boot_default[0] = '\0';
-  settings->boot_delay = kSettingsDefaultBootDelay;
+  CardSettings card;
+  CardSettingsInit(&card);
+  ApplyCardSettings(settings, &card);
   settings->font = kFont4x9Default;
-  settings->display_timeout = kSettingsDefaultDisplayTimeout;
-  settings->display_backlight = kSettingsDefaultDisplayBacklight;
-  settings->keyboard_backlight = kSettingsDefaultKeyboardBacklight;
-  settings->has_display_backlight = false;
-  settings->has_keyboard_backlight = false;
   problem[0] = '\0';
 
   if (!SdcardGetInfo().is_fatfs_mounted) {
     return true;
   }
-  const ConfigFileResult result =
-      ConfigFileFatFsRead(kSettingsPath, TakeSettingsPair, settings, problem);
-  if (result == kConfigFileMissing) {
-    problem[0] = '\0';
-    return true;
-  }
-  bool ok = result != kConfigFileProblem;
-  VMEntry entry;
-  if (settings->boot_default[0] != '\0' &&
-      (!VMEntryMake(settings->boot_default, &entry) || !FSExists(entry.path))) {
-    if (ok) {
-      snprintf(
-          problem, kConfigFileProblemLength + 1, "no VM named %s",
-          settings->boot_default);
-      ok = false;
-    }
-    settings->boot_default[0] = '\0';
-  }
+  const CardSettingsHooks hooks = {
+      .on_pair = NULL,
+      .take_font = TakeSettingsFont,
+      .take_extra = NULL,
+      .on_ignored = OnSettingsIgnored,
+      .context = settings,
+  };
+  const bool ok = CardSettingsFatFsRead(&card, &hooks, problem);
+  ApplyCardSettings(settings, &card);
   if (!ok) {
     STARTUP_WARN("settings_problem", Y_LOG_STRING("problem", problem));
   }
   return ok;
 }
 
-static bool SaveSetting(
-    const char* key, const char* value,
-    char problem[kConfigFileProblemLength + 1]) {
+static bool CheckWritableCard(char problem[kConfigFileProblemLength + 1]) {
+  problem[0] = '\0';
   const SdcardInfo sd = SdcardGetInfo();
   if (sd.state == kSdcardNoCard) {
     snprintf(problem, kConfigFileProblemLength + 1, "no SD card");
@@ -181,19 +98,14 @@ static bool SaveSetting(
     snprintf(problem, kConfigFileProblemLength + 1, "no FAT filesystem");
     return false;
   }
-  const FRESULT dir = f_mkdir(kSettingsDir);
-  if (dir != FR_OK && dir != FR_EXIST) {
-    snprintf(problem, kConfigFileProblemLength + 1, "could not create yax86");
-    return false;
-  }
-  const ConfigFileSetting setting = {.key = key, .value = value};
-  return ConfigFileFatFsUpdate(kSettingsPath, &setting, 1, problem);
+  return true;
 }
 
 bool SettingsSaveBootDefault(
     Settings* settings, const char* name,
     char problem[kConfigFileProblemLength + 1]) {
-  if (!SaveSetting(kBootDefaultKey, name, problem)) {
+  if (!CheckWritableCard(problem) ||
+      !CardSettingsFatFsSaveBootDefault(name, problem)) {
     return false;
   }
   snprintf(settings->boot_default, sizeof(settings->boot_default), "%s", name);
@@ -204,29 +116,24 @@ bool SettingsSaveBootDelay(
     Settings* settings, uint8_t boot_delay,
     char problem[kConfigFileProblemLength + 1]) {
   settings->boot_delay = boot_delay;
-  char number[4];
-  const char* value = kBootDelayNeverValue;
-  if (boot_delay != kSettingsBootDelayNever) {
-    snprintf(number, sizeof(number), "%u", (unsigned)boot_delay);
-    value = number;
-  }
-  return SaveSetting(kBootDelayKey, value, problem);
+  return CheckWritableCard(problem) &&
+         CardSettingsFatFsSaveBootDelay(boot_delay, problem);
 }
 
 bool SettingsSaveFont(
     Settings* settings, Font4x9 font,
     char problem[kConfigFileProblemLength + 1]) {
   settings->font = font;
-  return SaveSetting(kFontKey, Font4x9Name(font), problem);
+  return CheckWritableCard(problem) &&
+         CardSettingsFatFsSaveFont(Font4x9Name(font), problem);
 }
 
 bool SettingsSaveDisplayTimeout(
     Settings* settings, uint16_t seconds,
     char problem[kConfigFileProblemLength + 1]) {
   settings->display_timeout = seconds;
-  char value[8];
-  snprintf(value, sizeof(value), "%u", (unsigned)seconds);
-  return SaveSetting(kDisplayTimeoutKey, value, problem);
+  return CheckWritableCard(problem) &&
+         CardSettingsFatFsSaveDisplayTimeout(seconds, problem);
 }
 
 bool SettingsSaveDisplayBacklight(
@@ -234,9 +141,9 @@ bool SettingsSaveDisplayBacklight(
     char problem[kConfigFileProblemLength + 1]) {
   settings->display_backlight = level;
   settings->has_display_backlight = true;
-  char value[4];
-  snprintf(value, sizeof(value), "%u", (unsigned)UnmapDisplayBacklight(level));
-  return SaveSetting(kDisplayBrightnessKey, value, problem);
+  return CheckWritableCard(problem) &&
+         CardSettingsFatFsSaveDisplayBrightness(
+             UnmapDisplayBacklight(level), problem);
 }
 
 bool SettingsSaveKeyboardBacklight(
@@ -244,7 +151,6 @@ bool SettingsSaveKeyboardBacklight(
     char problem[kConfigFileProblemLength + 1]) {
   settings->keyboard_backlight = level;
   settings->has_keyboard_backlight = true;
-  char value[4];
-  snprintf(value, sizeof(value), "%u", (unsigned)level);
-  return SaveSetting(kKeyboardBrightnessKey, value, problem);
+  return CheckWritableCard(problem) &&
+         CardSettingsFatFsSaveKeyboardBrightness(level, problem);
 }

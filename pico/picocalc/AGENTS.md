@@ -610,9 +610,11 @@ PICO_SDK_PATH=/usr/share/pico-sdk ./pico/picocalc/build.sh pico2
   with no card still boots; without a card, at once, with no list. No image on the card is looked for by name:
   every image a VM uses is one its `vm.cfg` names.
 - **`shared/config/config_file.c` and `config_file_fatfs.c` read and update
-  every configuration file** (wrapped by `src/config_file.c` to mount the card
-  first): `ConfigFileRead()` hands each pair to the caller, and
-  `ConfigFileUpdate()` sets keys to new values. An update changes only
+  every configuration file** (with `shared/settings/settings.c` and
+  `settings_fatfs.c` parsing and saving `yax86/yax86.cfg`, wrapped by
+  `src/settings.c` for PicoCalc's font table, `system_clock_mhz`, and card
+  mounting): `ConfigFileFatFsRead()` hands each pair to the caller, and
+  `ConfigFileFatFsUpdate()` sets keys to new values. An update changes only
   those pairs, where they stand: comments, other pairs and line ends stay,
   a key with no pair gains a line at the end, and a missing file is
   created. Values are written with the core's `YLogfmtLine`, so they are

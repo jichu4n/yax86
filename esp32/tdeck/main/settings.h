@@ -21,29 +21,14 @@
 #include <stdint.h>
 
 #include "lcd.h"
-#include "shared/config/config_file.h"
 #include "shared/fonts/font_4x9.h"
-#include "shared/vm/vm_config.h"
+#include "shared/settings/settings.h"
 
 enum {
-  // How long the launcher list waits for a key before starting the default VM,
-  // in seconds, without settings, and at most; kSettingsBootDelayNever waits
-  // with no countdown.
-  kSettingsDefaultBootDelay = 5,
-  kSettingsMaxBootDelay = 60,
-  kSettingsBootDelayNever = UINT8_MAX,
-
-  // How long the display stays on with no key pressed, in seconds, without
-  // settings, and at most; 0 keeps it on.
-  kSettingsDefaultDisplayTimeout = 120,
-  kSettingsMaxDisplayTimeout = 3600,
-
-  // Active display and keyboard brightness range in yax86.cfg (1..255 and
-  // 0..255, matching PicoCalc).
-  kSettingsMinDisplayBrightness = 1,
-  kSettingsMaxBrightness = 255,
+  // Default T-Deck display (1..kLcdMaxBacklight) and keyboard (0..255)
+  // backlight levels when yax86.cfg does not name them.
   kSettingsDefaultDisplayBacklight = kLcdMaxBacklight,
-  kSettingsDefaultKeyboardBacklight = 0,
+  kSettingsDefaultKeyboardBacklight = kSettingsDefaultKeyboardBrightness,
 };
 
 typedef struct Settings {
@@ -68,7 +53,7 @@ bool SettingsRead(
     Settings* settings, char problem[kConfigFileProblemLength + 1]);
 
 // Save each setting to `yax86/yax86.cfg` on the startup task through
-// ConfigFileFatFsUpdate(). SettingsSaveBootDefault() updates settings only on
+// CardSettingsFatFsUpdate(). SettingsSaveBootDefault() updates settings only on
 // success; the rest update settings immediately because the change is already
 // active in memory.
 bool SettingsSaveBootDefault(

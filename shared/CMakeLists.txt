@@ -90,6 +90,18 @@ add_library(yax86_shared_pacing STATIC
 target_include_directories(yax86_shared_pacing PUBLIC "${CMAKE_SOURCE_DIR}")
 target_link_libraries(yax86_shared_pacing PUBLIC yax86_core)
 
+add_library(yax86_shared_settings STATIC
+  settings/settings.c
+)
+target_include_directories(yax86_shared_settings PUBLIC "${CMAKE_SOURCE_DIR}")
+target_link_libraries(yax86_shared_settings PUBLIC yax86_core yax86_shared_config yax86_shared_vm)
+
+add_library(yax86_shared_settings_fatfs STATIC
+  settings/settings_fatfs.c
+)
+target_include_directories(yax86_shared_settings_fatfs PUBLIC "${CMAKE_SOURCE_DIR}")
+target_link_libraries(yax86_shared_settings_fatfs PUBLIC yax86_shared_settings yax86_shared_config_fatfs yax86_shared_fs_fatfs yax86_shared_fatfs)
+
 add_library(yax86_shared_ui STATIC
   ui/boot_delay_screen.c
   ui/box.c
@@ -179,6 +191,17 @@ gtest_discover_tests(fs_fatfs_tests)
 add_executable(pacer_tests pacing/pacer_test.cpp)
 target_link_libraries(pacer_tests PRIVATE yax86_shared_pacing gtest_main)
 gtest_discover_tests(pacer_tests)
+
+add_executable(settings_tests settings/settings_test.cpp)
+target_link_libraries(settings_tests PRIVATE yax86_shared_settings gtest_main)
+gtest_discover_tests(settings_tests)
+
+add_executable(settings_fatfs_tests
+  settings/settings_fatfs_test.cpp
+  fs/fatfs_test_disk.cpp
+)
+target_link_libraries(settings_fatfs_tests PRIVATE yax86_shared_settings_fatfs gtest_main)
+gtest_discover_tests(settings_fatfs_tests)
 
 add_executable(ui_tests ui/ui_test.cpp)
 target_link_libraries(ui_tests PRIVATE yax86_shared_ui gtest_main)

@@ -134,7 +134,6 @@ add_executable(yax86_picocalc
     src/display.c
     src/display_power.c
     src/system_clock_screen.c
-    src/config_file.c
     src/settings.c
     src/settings_screen.c
     src/vm_config.c
@@ -171,6 +170,8 @@ add_executable(yax86_picocalc
     "${YAX86_ROOT}/shared/fs/fs_path.c"
     "${YAX86_ROOT}/shared/fs/fs_fatfs.c"
     "${YAX86_ROOT}/shared/pacing/pacer.c"
+    "${YAX86_ROOT}/shared/settings/settings.c"
+    "${YAX86_ROOT}/shared/settings/settings_fatfs.c"
     "${YAX86_ROOT}/shared/ui/boot_delay_screen.c"
     "${YAX86_ROOT}/shared/ui/box.c"
     "${YAX86_ROOT}/shared/ui/browser_screen_fatfs.c"

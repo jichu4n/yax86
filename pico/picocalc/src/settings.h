@@ -26,32 +26,9 @@
 #include <stdbool.h>
 #include <stdint.h>
 
-#include "config_file.h"
 #include "shared/fonts/font_4x10.h"
+#include "shared/settings/settings.h"
 #include "vm_config.h"
-
-enum {
-  // How long the list at power on waits for a key, in seconds, without
-  // settings, and at most.
-  kSettingsDefaultBootDelay = 5,
-  kSettingsMaxBootDelay = 60,
-  // Value of Settings.boot_delay for boot_delay=never: show the list and wait
-  // for a key with no countdown. Outside 0 to kSettingsMaxBootDelay, and never
-  // a number of seconds.
-  kSettingsBootDelayNever = UINT8_MAX,
-
-  // How long the display stays on with no key pressed, in seconds, without
-  // settings, and at most; 0 keeps it on.
-  kSettingsDefaultDisplayTimeout = 120,
-  kSettingsMaxDisplayTimeout = 3600,
-
-  // Active display and keyboard backlight levels. Display brightness is at
-  // least 1 so an active display is never completely dark.
-  kSettingsMinDisplayBrightness = 1,
-  kSettingsMaxBrightness = 255,
-  kSettingsDefaultDisplayBrightness = 255,
-  kSettingsDefaultKeyboardBrightness = 0,
-};
 
 // System clock presets applied at power on.
 typedef enum SystemClock {
@@ -95,22 +72,22 @@ SystemClock SettingsReadSystemClock(void);
 //
 // Settings the file leaves out keep their defaults, as does every setting if
 // there is no card or no file. Each key and value is logged as it is read,
-// and a key this firmware does not know is skipped with a warning.
+// and a key or named font/clock value this firmware does not know is skipped
+// with a warning.
 //
-// Returns false, with the problem described and logged as settings_problem,
-// in two cases:
-//   - The file cannot be read, a line cannot be parsed, or a known key has a
-//     bad value. Reading stops there, so settings has the values read before
-//     it and the defaults for the rest: a problem before boot_delay leaves
-//     the 5-second countdown, while one after boot_delay=never keeps never.
+// Returns false, with the first problem described and logged as
+// settings_problem, in two cases:
+//   - The file cannot be read, a line cannot be parsed, or a strict key has a
+//     bad value. Reading continues past malformed lines and bad values, so
+//     other valid settings in the file still take effect.
 //   - boot_default names a VM that does not exist. boot_default is then left
 //     empty, so the first VM listed is the default.
 bool SettingsRead(
     Settings* settings, char problem[kConfigFileProblemLength + 1]);
 
 // Make the VM named name the boot_default of settings and of the card's
-// file, through ConfigFileUpdate(); or with name empty, clear it, so that
-// the first VM listed is the default. Returns false, with the problem
+// file, through CardSettingsFatFsUpdate(); or with name empty, clear it, so
+// that the first VM listed is the default. Returns false, with the problem
 // described and settings left as they were, if the file could not be read
 // or written.
 bool SettingsSaveBootDefault(
@@ -118,38 +95,37 @@ bool SettingsSaveBootDefault(
     char problem[kConfigFileProblemLength + 1]);
 
 // Set boot_delay on settings (0 to kSettingsMaxBootDelay, or
-// kSettingsBootDelayNever, written as never), and save it to the card's file
-// through ConfigFileUpdate(). Like SettingsSaveFont(), settings takes the new
-// value whether or not saving succeeded.
+// kSettingsBootDelayNever, written as never), and save it to the card's file.
+// Like SettingsSaveFont(), settings takes the new value whether or not saving
+// succeeded.
 bool SettingsSaveBootDelay(
     Settings* settings, uint8_t boot_delay,
     char problem[kConfigFileProblemLength + 1]);
 
-// Make font the font of settings, and save it to the card's file through
-// ConfigFileUpdate(). Returns false, with the problem described, if the file
-// could not be read or written; settings has the font either way, as it is
-// in use whether or not it was saved.
+// Make font the font of settings, and save it to the card's file. Returns
+// false, with the problem described, if the file could not be read or written;
+// settings has the font either way, as it is in use whether or not it was
+// saved.
 bool SettingsSaveFont(
     Settings* settings, Font4x10 font,
     char problem[kConfigFileProblemLength + 1]);
 
-// Set display_timeout on settings, and save it to the card's file through
-// ConfigFileUpdate(). Like SettingsSaveFont(), settings takes the new timeout
-// whether or not saving succeeded.
+// Set display_timeout on settings, and save it to the card's file. Like
+// SettingsSaveFont(), settings takes the new timeout whether or not saving
+// succeeded.
 bool SettingsSaveDisplayTimeout(
     Settings* settings, uint16_t seconds,
     char problem[kConfigFileProblemLength + 1]);
 
 // Set display_brightness and keyboard_brightness on settings, and save both to
-// the card's file through ConfigFileUpdate().
+// the card's file.
 bool SettingsSaveBrightness(
     Settings* settings, uint8_t display_brightness, uint8_t keyboard_brightness,
     char problem[kConfigFileProblemLength + 1]);
 
-// Save system_clock_mhz to the card's file through ConfigFileUpdate(), and set
-// system_clock on settings (if non-NULL) on success. Returns false, with the
-// problem described and settings left as they were, if the file could not be
-// read or written.
+// Save system_clock_mhz to the card's file, and set system_clock on settings
+// (if non-NULL) on success. Returns false, with the problem described and
+// settings left as they were, if the file could not be read or written.
 bool SettingsSaveSystemClock(
     Settings* settings, SystemClock clock,
     char problem[kConfigFileProblemLength + 1]);
