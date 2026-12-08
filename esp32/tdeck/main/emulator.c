@@ -392,6 +392,7 @@ static void OpenMenu(void) {
   SendScancodes(KeymapHandleEvent(
       (KeyboardEvent){.key = kKeyRightShift, .is_pressed = false}, now_ms));
   PacerPause(&g_pacer, NowUs());
+  SpeakerSetPaused(true);
   g_box_shown.is_drawn = false;
   g_is_box_pending = false;
   g_status_config = (StatusScreenConfig){
@@ -428,6 +429,7 @@ static void OpenMenu(void) {
   if (!ScreenStackShow(
           &g_screen_stack, EmulatorMenuScreenOpen(&g_menu_config))) {
     RUNTIME_ERROR("menu_open_failed");
+    SpeakerSetPaused(false);
     PacerResume(&g_pacer, &g_platform, NowUs());
     return;
   }
@@ -449,6 +451,7 @@ static void CloseMenu(void) {
     g_swallowed_releases |= 1ull << kKeyRightShift;
   }
   PacerResume(&g_pacer, &g_platform, NowUs());
+  SpeakerSetPaused(false);
   RedrawGuest();
   if (g_menu_exit == kEmulatorMenuExitCtrlAltDel) {
     RUNTIME_INFO("ctrl_alt_del");

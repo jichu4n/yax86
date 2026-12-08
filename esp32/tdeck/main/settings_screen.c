@@ -15,22 +15,25 @@
 #include "shared/ui/display_timeout_screen.h"
 #include "shared/ui/list_box.h"
 #include "shared/ui/ui_hints.h"
+#include "speaker.h"
 
 typedef enum SettingsItem {
-  kSettingsItemFont = 0,
+  kSettingsItemDisplayBrightness = 0,
+  kSettingsItemVolume,
+  kSettingsItemKeyboardBacklight,
+  kSettingsItemFont,
   kSettingsItemDisplayTimeout,
   kSettingsItemBootDelay,
-  kSettingsItemDisplayBrightness,
-  kSettingsItemKeyboardBacklight,
   kNumSettingsItems,
 } SettingsItem;
 
 static const BoxItem kSettingsItems[kNumSettingsItems] = {
+    [kSettingsItemDisplayBrightness] = {"Display brightness", true},
+    [kSettingsItemVolume] = {"Volume", true},
+    [kSettingsItemKeyboardBacklight] = {"Keyboard backlight", true},
     [kSettingsItemFont] = {"Font", true},
     [kSettingsItemDisplayTimeout] = {"Display timeout", true},
     [kSettingsItemBootDelay] = {"Boot delay", true},
-    [kSettingsItemDisplayBrightness] = {"Display brightness", true},
-    [kSettingsItemKeyboardBacklight] = {"Keyboard backlight", true},
 };
 
 typedef struct LevelPreset {
@@ -42,6 +45,10 @@ static const LevelPreset kDisplayBrightnessPresets[] = {
     {"Minimum", 1}, {"25%", 4}, {"50%", 8}, {"75%", 12}, {"100%", 16},
 };
 
+static const LevelPreset kVolumePresets[] = {
+    {"Mute", 0}, {"25%", 25}, {"50%", 50}, {"75%", 75}, {"100%", 100},
+};
+
 static const LevelPreset kKeyboardBacklightPresets[] = {
     {"Off", 0}, {"Low", 32}, {"Medium", 96}, {"High", 176}, {"Max", 255},
 };
@@ -49,6 +56,7 @@ static const LevelPreset kKeyboardBacklightPresets[] = {
 enum {
   kNumDisplayBrightnessPresets = sizeof(kDisplayBrightnessPresets) /
       sizeof(kDisplayBrightnessPresets[0]),
+  kNumVolumePresets = sizeof(kVolumePresets) / sizeof(kVolumePresets[0]),
   kNumKeyboardBacklightPresets = sizeof(kKeyboardBacklightPresets) /
       sizeof(kKeyboardBacklightPresets[0]),
 };
@@ -56,13 +64,15 @@ enum {
 extern const Screen kSettingsScreen;
 extern const Screen kFontScreen;
 extern const Screen kDisplayBrightnessScreen;
+extern const Screen kVolumeScreen;
 extern const Screen kKeyboardBacklightScreen;
 
-typedef enum BacklightPreviewKind {
-  kBacklightPreviewNone = 0,
-  kBacklightPreviewDisplay,
-  kBacklightPreviewKeyboard,
-} BacklightPreviewKind;
+typedef enum LevelPreviewKind {
+  kLevelPreviewNone = 0,
+  kLevelPreviewDisplay,
+  kLevelPreviewVolume,
+  kLevelPreviewKeyboard,
+} LevelPreviewKind;
 
 static SettingsScreenConfig g_config;
 static ListBox g_list_box;
@@ -72,8 +82,8 @@ static uint16_t g_timeout_choice;
 static bool g_is_choosing_timeout;
 static uint8_t g_boot_delay_choice;
 static bool g_is_choosing_boot_delay;
-static BacklightPreviewKind g_preview_kind;
-static uint8_t g_initial_backlight;
+static LevelPreviewKind g_preview_kind;
+static uint8_t g_initial_level;
 
 #define SETTINGS_INFO(...)                                                     \
   do {                                                                         \
@@ -102,12 +112,15 @@ static void ReportProblem(const char* message) {
 }
 
 void SettingsScreenCancelPreview(void) {
-  if (g_preview_kind == kBacklightPreviewDisplay) {
-    DisplayPowerSetDisplayBacklight(g_initial_backlight);
-  } else if (g_preview_kind == kBacklightPreviewKeyboard) {
-    DisplayPowerSetKeyboardBacklight(g_initial_backlight);
+  if (g_preview_kind == kLevelPreviewDisplay) {
+    DisplayPowerSetDisplayBacklight(g_initial_level);
+  } else if (g_preview_kind == kLevelPreviewVolume) {
+    SpeakerStopPreviewBeep();
+    SpeakerSetVolume(g_initial_level);
+  } else if (g_preview_kind == kLevelPreviewKeyboard) {
+    DisplayPowerSetKeyboardBacklight(g_initial_level);
   }
-  g_preview_kind = kBacklightPreviewNone;
+  g_preview_kind = kLevelPreviewNone;
 }
 
 static uint8_t ClosestPreset(
@@ -191,11 +204,10 @@ const Screen kFontScreen = {
 // ============================================================================
 
 static ScreenResult OpenDisplayBrightness(void) {
-  g_initial_backlight = DisplayPowerGetDisplayBacklight();
-  g_preview_kind = kBacklightPreviewDisplay;
+  g_initial_level = DisplayPowerGetDisplayBacklight();
+  g_preview_kind = kLevelPreviewDisplay;
   g_sub_list_box.selected = ClosestPreset(
-      kDisplayBrightnessPresets, kNumDisplayBrightnessPresets,
-      g_initial_backlight);
+      kDisplayBrightnessPresets, kNumDisplayBrightnessPresets, g_initial_level);
   return ScreenOpen(&kDisplayBrightnessScreen);
 }
 
@@ -211,7 +223,7 @@ static ScreenResult DisplayBrightnessOnKey(UIKeyEvent event) {
     case kListBoxActionSelect: {
       const uint8_t level =
           kDisplayBrightnessPresets[g_sub_list_box.selected].value;
-      g_preview_kind = kBacklightPreviewNone;
+      g_preview_kind = kLevelPreviewNone;
       DisplayPowerSetDisplayBacklight(level);
       if (!CanSave()) {
         g_config.settings->display_backlight = level;
@@ -269,15 +281,95 @@ const Screen kDisplayBrightnessScreen = {
 };
 
 // ============================================================================
+// Volume chooser
+// ============================================================================
+
+static ScreenResult OpenVolume(void) {
+  g_initial_level = SpeakerGetVolume();
+  g_preview_kind = kLevelPreviewVolume;
+  g_sub_list_box.selected =
+      ClosestPreset(kVolumePresets, kNumVolumePresets, g_initial_level);
+  return ScreenOpen(&kVolumeScreen);
+}
+
+ScreenResult VolumeScreenOpen(const SettingsScreenConfig* config) {
+  g_config = *config;
+  return OpenVolume();
+}
+
+static ScreenResult VolumeOnKey(UIKeyEvent event) {
+  const uint8_t previous = g_sub_list_box.selected;
+  switch (ListBoxHandleKeyEvent(&g_sub_list_box, event, kNumVolumePresets)) {
+    case kListBoxActionSelect: {
+      const uint8_t level = kVolumePresets[g_sub_list_box.selected].value;
+      g_preview_kind = kLevelPreviewNone;
+      SpeakerStopPreviewBeep();
+      SpeakerSetVolume(level);
+      if (!CanSave()) {
+        g_config.settings->volume = level;
+      } else if (level != g_config.settings->volume) {
+        char problem[kConfigFileProblemLength + 1];
+        if (SettingsSaveVolume(g_config.settings, level, problem)) {
+          SETTINGS_INFO("volume_saved", Y_LOG_UINT("level", level));
+        } else {
+          char message[kDisplayColumns + 1];
+          snprintf(
+              message, sizeof(message), "Could not save volume: %.44s",
+              problem);
+          ReportProblem(message);
+          SETTINGS_WARN("volume_not_saved", Y_LOG_STRING("problem", problem));
+        }
+      }
+      return ScreenBack();
+    }
+    case kListBoxActionBack:
+      SettingsScreenCancelPreview();
+      return ScreenBack();
+    default:
+      if (g_sub_list_box.selected != previous) {
+        const uint8_t level = kVolumePresets[g_sub_list_box.selected].value;
+        SpeakerSetVolume(level);
+        if (level > 0) {
+          SpeakerPlayPreviewBeep();
+        } else {
+          SpeakerStopPreviewBeep();
+        }
+      }
+      return ScreenStays();
+  }
+}
+
+static void VolumeOnDraw(Box* box) {
+  BoxItem items[kNumVolumePresets];
+  for (uint8_t i = 0; i < kNumVolumePresets; ++i) {
+    items[i] = (BoxItem){kVolumePresets[i].label, false};
+  }
+  ListBoxDrawItems(
+      box, "Volume", NULL, 0, items, kNumVolumePresets, g_sub_list_box.selected,
+      g_config.is_list_sized);
+}
+
+static const char* VolumePageName(void) { return "volume"; }
+
+const Screen kVolumeScreen = {
+    .on_key = VolumeOnKey,
+    .on_tick = NULL,
+    .on_draw = VolumeOnDraw,
+    .on_resume = NULL,
+    .hint = SubmenuHint,
+    .page_name = VolumePageName,
+    .is_dirty = &g_sub_list_box.is_dirty,
+};
+
+// ============================================================================
 // Keyboard backlight chooser
 // ============================================================================
 
 static ScreenResult OpenKeyboardBacklight(void) {
-  g_initial_backlight = DisplayPowerGetKeyboardBacklight();
-  g_preview_kind = kBacklightPreviewKeyboard;
+  g_initial_level = DisplayPowerGetKeyboardBacklight();
+  g_preview_kind = kLevelPreviewKeyboard;
   g_sub_list_box.selected = ClosestPreset(
-      kKeyboardBacklightPresets, kNumKeyboardBacklightPresets,
-      g_initial_backlight);
+      kKeyboardBacklightPresets, kNumKeyboardBacklightPresets, g_initial_level);
   return ScreenOpen(&kKeyboardBacklightScreen);
 }
 
@@ -293,7 +385,7 @@ static ScreenResult KeyboardBacklightOnKey(UIKeyEvent event) {
     case kListBoxActionSelect: {
       const uint8_t level =
           kKeyboardBacklightPresets[g_sub_list_box.selected].value;
-      g_preview_kind = kBacklightPreviewNone;
+      g_preview_kind = kLevelPreviewNone;
       DisplayPowerSetKeyboardBacklight(level);
       if (!CanSave()) {
         g_config.settings->keyboard_backlight = level;
@@ -368,6 +460,12 @@ static ScreenResult OnKey(UIKeyEvent event) {
   switch (ListBoxHandleKeyEvent(&g_list_box, event, kNumSettingsItems)) {
     case kListBoxActionSelect:
       switch ((SettingsItem)g_list_box.selected) {
+        case kSettingsItemDisplayBrightness:
+          return OpenDisplayBrightness();
+        case kSettingsItemVolume:
+          return OpenVolume();
+        case kSettingsItemKeyboardBacklight:
+          return OpenKeyboardBacklight();
         case kSettingsItemFont:
           g_sub_list_box.selected = (uint8_t)g_config.settings->font;
           return ScreenOpen(&kFontScreen);
@@ -376,14 +474,10 @@ static ScreenResult OnKey(UIKeyEvent event) {
           g_is_choosing_timeout = true;
           return DisplayTimeoutScreenOpen(&g_timeout_choice);
         case kSettingsItemBootDelay:
+        default:
           g_boot_delay_choice = g_config.settings->boot_delay;
           g_is_choosing_boot_delay = true;
           return BootDelayScreenOpen(&g_boot_delay_choice);
-        case kSettingsItemDisplayBrightness:
-          return OpenDisplayBrightness();
-        case kSettingsItemKeyboardBacklight:
-        default:
-          return OpenKeyboardBacklight();
       }
     case kListBoxActionBack:
       return ScreenBack();

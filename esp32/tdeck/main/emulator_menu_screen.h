@@ -1,7 +1,7 @@
 // The T-Deck's in-VM menu main page, composing the shared screen components in
-// shared/ui/: Floppy disk 1/2 swapping, Speed chooser, Display brightness and
-// Keyboard backlight choosers, live Status page, Send Ctrl+Alt+Del, Reset
-// confirmation, and Power off (when running a VM).
+// shared/ui/: Display brightness, Volume, and Keyboard backlight choosers,
+// Floppy disk 1/2 swapping, Speed chooser, live Status page, Send
+// Ctrl+Alt+Del, Reset confirmation, and Power off (when running a VM).
 #ifndef YAX86_TDECK_EMULATOR_MENU_SCREEN_H
 #define YAX86_TDECK_EMULATOR_MENU_SCREEN_H
 
@@ -32,7 +32,8 @@ typedef struct EmulatorMenuConfig {
   // Authoritative speed mode and setter for applying changes immediately.
   const VMSpeed* speed;
   void (*set_speed)(VMSpeed speed);
-  // Configuration for the Display brightness and Keyboard backlight choosers.
+  // Configuration for the Display brightness, Volume, and Keyboard backlight
+  // choosers.
   SettingsScreenConfig settings;
   // Configuration for the shared Status screen.
   const StatusScreenConfig* status;

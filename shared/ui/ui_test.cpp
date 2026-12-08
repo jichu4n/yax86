@@ -36,7 +36,7 @@ TEST(UIBoxTest, PlaceCentersAndClamps) {
   EXPECT_EQ(box.columns, kBoxMaxColumns);
   EXPECT_EQ(box.rows, kBoxMaxRows);
   EXPECT_EQ(box.column, 0u);
-  EXPECT_EQ(box.row, 6u);
+  EXPECT_EQ(box.row, (kBoxGuestRows - kBoxMaxRows) / 2u);
 }
 
 TEST(UIBoxTest, EdgeTitleBlankSeparatorAndItemRows) {

@@ -147,13 +147,17 @@ export IDF_PATH=~/esp/esp-idf-v6.1.1
   silence - to a loud 2kHz.
 - **The same sample goes to both channels**: the amplifier plays their
   average, so a sample in one alone would play at half the level.
-- **The volume is `kAmplitude`, 3,000 of 32,767**, which sounded right on the
-  device. The PicoCalc has a volume dial; the T-Deck has none and the
-  amplifier's gain is fixed in hardware, so a setting for it is wanted, with
-  the other settings.
-- The report's `speaker` group has the tone asked for, the tone played and
-  the number of changes - the POST beep is two, and `ECHO` with a Ctrl+G two
-  more - which is how a test checks it without listening.
+- **The volume is 0 to 100 (`volume` in `yax86/yax86.cfg`, default 50)**,
+  mapped with a quadratic curve (`kMaxAmplitude * volume^2 / 100^2`,
+  `kMaxAmplitude = 12,000` of 32,767), so 50% gives 3,000 - what sounded right
+  on the device with the amplifier's fixed 9dB gain - and 0 mutes. Moving
+  through presets (`Mute`, `25%`, `50%`, `75%`, `100%`) plays a short 880Hz
+  preview beep at the previewed level without affecting guest tone stats;
+  backing out or closing the menu restores the previous volume. Guest audio is
+  silenced while the in-VM menu is open.
+- The report's `speaker` group has `volume`, the tone asked for, the tone
+  played and the number of changes - the POST beep is two, and `ECHO` with a
+  Ctrl+G two more - which is how a test checks it without listening.
 
 ## The SD card
 
@@ -191,8 +195,9 @@ export IDF_PATH=~/esp/esp-idf-v6.1.1
   `settings_value_ignored` and keeps the default), `display_timeout` (0 to
   3600 seconds, 120 without it, 0 to stay on), `display_brightness` (1 to 255,
   matching the PicoCalc's scale so one card works on both boards, mapped onto
-  the T-Deck's 16 backlight steps via `(v + 15) / 16`), and
-  `keyboard_brightness` (0 to 255, 0 without it). Both `yax86.cfg` and
+  the T-Deck's 16 backlight steps via `(v + 15) / 16`), `volume` (0 to 100, 50
+  without it, T-Deck-specific via `take_extra`), and `keyboard_brightness` (0
+  to 255, 0 without it). Both `yax86.cfg` and
   `vm.cfg` share `shared/config/config_file.c`'s tokenizer (tabs as spaces,
   leading UTF-8 BOM stripped, case-insensitive keys, spaces/tabs around `=`,
   `#` comments after leading whitespace or after a value, `#` inside an
@@ -233,9 +238,9 @@ export IDF_PATH=~/esp/esp-idf-v6.1.1
   the whole unmounted SD card or a single disk image, and handing the PHY back
   to USB Serial/JTAG on disconnect before remounting FatFs and reloading
   settings/VMs), or
-  open `Settings` (4x9 `Font`, shared `Display timeout`, shared `Boot delay`,
-  `Display brightness`, and `Keyboard backlight`, persisting changes to
-  `yax86/yax86.cfg`). On a mounted card with no VMs yet, cold power-on and
+  open `Settings` (`Display brightness`, `Volume`, `Keyboard backlight`, 4x9
+  `Font`, shared `Display timeout`, and shared `Boot delay`, persisting changes
+  to `yax86/yax86.cfg`). On a mounted card with no VMs yet, cold power-on and
   `Reset` still boot the built-in 360KB floppy immediately, while in-VM `Power
   off` opens the launcher so a user can create their first VM, export the card
   over USB, or configure Settings on a blank SD card. Without a mounted card,
@@ -248,19 +253,19 @@ export IDF_PATH=~/esp/esp-idf-v6.1.1
   Up/Down), select with trackball click, Enter or Space, and go back or close
   with Backspace (or `$` + trackball click for Esc). Pages compose the shared
   screen components (`floppy_drive_screen`, `browser_screen`,
-  `vm_speed_screen`, `status_screen`, `question_screen`): `Floppy disk 1` /
-  `Floppy disk 2` (insert/swap via the shared FatFs file browser, or eject,
-  persisting to `vm.cfg` through `shared/vm/floppy_session` when running
-  a VM), `Speed` (4.77MHz / Max), live `Status` (refreshing every second),
-  `Display brightness` and `Keyboard backlight` (live-previewed as you move
-  through presets, restored on back/close, and persisted to `yax86/yax86.cfg`
-  when a card is mounted),
-  `Send Ctrl+Alt+Del` (for the ghosting matrix), `Reset` confirmation (flushes
-  open disk images and leaves a restart note before rebooting), and `Power off`
-  confirmation (whenever running a VM or with a mounted SD card, flushes disks
-  and returns to the startup launcher). Brief status-row notifications confirm
-  floppy insert/eject and speed changes for four seconds (shown immediately
-  even while the menu remains open after an eject).
+  `vm_speed_screen`, `status_screen`, `question_screen`): hardware adjustments
+  first - `Display brightness`, `Volume`, and `Keyboard backlight`
+  (live-previewed as you move through presets, restored on back/close, and
+  persisted to `yax86/yax86.cfg` when a card is mounted) - followed by `Floppy
+  disk 1` / `Floppy disk 2` (insert/swap via the shared FatFs file browser, or
+  eject, persisting to `vm.cfg` through `shared/vm/floppy_session` when
+  running a VM), `Speed` (4.77MHz / Max), live `Status` (refreshing every
+  second), `Send Ctrl+Alt+Del` (for the ghosting matrix), `Reset` confirmation
+  (flushes open disk images and leaves a restart note before rebooting), and
+  `Power off` confirmation (whenever running a VM or with a mounted SD card,
+  flushes disks and returns to the startup launcher). Brief status-row
+  notifications confirm floppy insert/eject and speed changes for four seconds
+  (shown immediately even while the menu remains open after an eject).
 
 ## The battery
 
