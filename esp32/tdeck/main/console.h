@@ -37,8 +37,21 @@ extern const YLogModule kRuntimeLogModule;
 
 void ConsoleInit(void);
 
-// Read one byte from the USB Serial/JTAG port without waiting, returning the
-// byte (0..255) or -1 if none is ready. Called from one task only.
+// Alternate console I/O callbacks used while USB OTG mass storage owns the
+// internal USB PHY in place of USB Serial/JTAG.
+typedef void (*ConsoleWriteLineFn)(const char* line, size_t length);
+typedef int (*ConsoleReadByteFn)(void);
+
+// Uninstall USB Serial/JTAG and route console I/O through write/read (either
+// may be NULL to drop writes / return no input). Safe across tasks.
+void ConsoleSetTransport(ConsoleWriteLineFn write, ConsoleReadByteFn read);
+
+// Restore USB Serial/JTAG as the console transport after returning the USB PHY
+// to USB Serial/JTAG.
+void ConsoleRestoreSerialJtag(void);
+
+// Read one byte from the active console transport without waiting, returning
+// the byte (0..255) or -1 if none is ready. Called from one task only.
 int ConsoleReadByte(void);
 
 #endif  // YAX86_TDECK_CONSOLE_H

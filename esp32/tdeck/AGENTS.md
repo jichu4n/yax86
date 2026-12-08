@@ -8,7 +8,8 @@ an in-VM menu (`shared/ui/`), and driven over USB by `tools/debug.ts`. The SD
 card mounts via FatFs R0.16 (`shared/fatfs/ffconf.h`, `shared/fs/`), reads
 `yax86/yax86.cfg` (`shared/config/`), discovers VMs and parses `vm.cfg`
 (`shared/vm/`), and attaches SD-backed floppy and 10MB hard disk images
-(`shared/disk/`); no startup VM launcher yet.
+(`shared/disk/`), with a startup VM launcher, `Manage VMs`, `USB mass storage`,
+and `Settings`.
 The radio, GPS, touch panel and microphone are out of scope (#215).
 
 Like the other hosts it uses only the core's public interface. Read
@@ -208,17 +209,27 @@ export IDF_PATH=~/esp/esp-idf-v6.1.1
   (set `boot_delay=0` in `yax86/yax86.cfg` to boot immediately, e.g. when
   measuring with a VM card, or `boot_delay=never` to wait for a key). The
   launcher lets the user pick a VM, open `Manage VMs` (create new VMs with
-  blank floppy or 10MB hard disk images via `SdcardGetTransferBuffer()`'s 8KB
+  blank floppy or 10MB hard disk images via `SdcardGetTransferBuffer()`'s 4KB
   DMA-capable internal SRAM buffer, configure memory/video/speed/drives, rename,
   clone with progress display, and delete with file and cross-VM-user warnings;
-  `KeymapToUIKey()` maps letters and `Sym` digits/`-`/`_` to `kUIKeyChar`), or
+  `KeymapToUIKey()` maps letters and `Sym` digits/`-`/`_` to `kUIKeyChar`),
+  open `USB mass storage` (`shared/ui/usb_storage_screen_fatfs.c`,
+  `main/usb_storage.c`, `main/usb_descriptors.c`, TinyUSB fetched at build
+  time in `main/CMakeLists.txt`: switches the ESP32-S3's internal USB PHY on
+  demand from USB Serial/JTAG to USB OTG composite CDC + MSC via ESP-IDF's
+  private `esp_private/usb_phy.h` header — check on IDF upgrades — in DWC2 slave
+  mode with PSRAM endpoint buffers bounced through `sdcard.c`'s dedicated 4KB
+  DMA buffer, keeping the debug console reachable via CDC while exporting either
+  the whole unmounted SD card or a single disk image, and handing the PHY back
+  to USB Serial/JTAG on disconnect before remounting FatFs and reloading
+  settings/VMs), or
   open `Settings` (4x9 `Font`, shared `Display timeout`, shared `Boot delay`,
   `Display brightness`, and `Keyboard backlight`, persisting changes to
   `yax86/yax86.cfg`). On a mounted card with no VMs yet, cold power-on and
   `Reset` still boot the built-in 360KB floppy immediately, while in-VM `Power
-  off` opens the launcher so a user can create their first VM or configure
-  Settings on a blank SD card. Without a mounted card, `LauncherRun()` returns
-  immediately to boot the built-in floppy.
+  off` opens the launcher so a user can create their first VM, export the card
+  over USB, or configure Settings on a blank SD card. Without a mounted card,
+  `LauncherRun()` returns immediately to boot the built-in floppy.
 - **In-VM menu** (`main/emulator_menu_screen.c`, `shared/ui/`): opened and
   closed with **Left Shift + Right Shift** (matching the PicoCalc), pausing the
   emulator while open and drawing centered 4x9 text boxes over the guest screen
@@ -239,8 +250,7 @@ export IDF_PATH=~/esp/esp-idf-v6.1.1
   confirmation (whenever running a VM or with a mounted SD card, flushes disks
   and returns to the startup launcher). Brief status-row notifications confirm
   floppy insert/eject and speed changes for four seconds (shown immediately
-  even while the menu remains open after an eject). Native USB mass storage is
-  still to come in #215 Phase 4.
+  even while the menu remains open after an eject).
 
 ## The battery
 

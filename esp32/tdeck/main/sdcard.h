@@ -52,6 +52,11 @@ SdcardInfo SdcardStart(void);
 // Whether SdcardStart() brought a card up at the block level.
 bool SdcardIsReady(void);
 
+// Unmount FatFs before exporting the whole SD card over USB mass storage, and
+// remount it once USB export ends. Called on the startup task only.
+void SdcardUnmount(void);
+bool SdcardRemount(void);
+
 // Read or write count 512-byte blocks starting at sector, for FatFs's diskio.
 bool SdcardReadBlocks(uint32_t sector, uint8_t* buffer, uint32_t count);
 bool SdcardWriteBlocks(uint32_t sector, const uint8_t* buffer, uint32_t count);

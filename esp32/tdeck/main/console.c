@@ -25,6 +25,19 @@ const YLogModule kRuntimeLogModule = {
 static YLoggerConfig g_log_config;
 static SemaphoreHandle_t g_write_lock;
 static StaticSemaphore_t g_write_lock_storage;
+static bool g_is_serial_jtag_installed;
+static ConsoleWriteLineFn g_custom_write;
+static ConsoleReadByteFn g_custom_read;
+
+static void InstallSerialJtag(void) {
+  usb_serial_jtag_driver_config_t config =
+      USB_SERIAL_JTAG_DRIVER_CONFIG_DEFAULT();
+  config.tx_buffer_size = kConsoleBufferSize;
+  config.rx_buffer_size = kConsoleBufferSize;
+  if (usb_serial_jtag_driver_install(&config) == ESP_OK) {
+    g_is_serial_jtag_installed = true;
+  }
+}
 
 static void ConsoleWriteLine(
     Y_UNUSED void* context, Y_UNUSED YLogKind kind,
@@ -32,19 +45,19 @@ static void ConsoleWriteLine(
     const char* line, size_t length) {
   const TickType_t timeout = pdMS_TO_TICKS(kConsoleWriteTimeoutMs);
   xSemaphoreTake(g_write_lock, portMAX_DELAY);
-  if (usb_serial_jtag_write_bytes(line, length, timeout) == (int)length) {
-    usb_serial_jtag_write_bytes("\n", 1, timeout);
+  if (g_custom_write != NULL) {
+    g_custom_write(line, length);
+  } else if (g_is_serial_jtag_installed) {
+    if (usb_serial_jtag_write_bytes(line, length, timeout) == (int)length) {
+      usb_serial_jtag_write_bytes("\n", 1, timeout);
+    }
   }
   xSemaphoreGive(g_write_lock);
 }
 
 void ConsoleInit(void) {
   g_write_lock = xSemaphoreCreateMutexStatic(&g_write_lock_storage);
-  usb_serial_jtag_driver_config_t config =
-      USB_SERIAL_JTAG_DRIVER_CONFIG_DEFAULT();
-  config.tx_buffer_size = kConsoleBufferSize;
-  config.rx_buffer_size = kConsoleBufferSize;
-  usb_serial_jtag_driver_install(&config);
+  InstallSerialJtag();
 
   g_log_config.write_line = ConsoleWriteLine;
   g_log_config.enabled_modules = 0xFFFFFFFF;
@@ -58,7 +71,34 @@ void ConsoleInit(void) {
   g_machine_log_config.min_level = Y_LOG_LEVEL_ERROR;
 }
 
+void ConsoleSetTransport(ConsoleWriteLineFn write, ConsoleReadByteFn read) {
+  xSemaphoreTake(g_write_lock, portMAX_DELAY);
+  if (g_is_serial_jtag_installed) {
+    usb_serial_jtag_driver_uninstall();
+    g_is_serial_jtag_installed = false;
+  }
+  g_custom_write = write;
+  g_custom_read = read;
+  xSemaphoreGive(g_write_lock);
+}
+
+void ConsoleRestoreSerialJtag(void) {
+  xSemaphoreTake(g_write_lock, portMAX_DELAY);
+  g_custom_write = NULL;
+  g_custom_read = NULL;
+  if (!g_is_serial_jtag_installed) {
+    InstallSerialJtag();
+  }
+  xSemaphoreGive(g_write_lock);
+}
+
 int ConsoleReadByte(void) {
+  if (g_custom_read != NULL) {
+    return g_custom_read();
+  }
+  if (!g_is_serial_jtag_installed) {
+    return -1;
+  }
   uint8_t byte = 0;
   return usb_serial_jtag_read_bytes(&byte, 1, 0) == 1 ? (int)byte : -1;
 }

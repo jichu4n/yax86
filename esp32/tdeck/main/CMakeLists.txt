@@ -8,6 +8,8 @@ set(floppy_data_prefix "${CMAKE_CURRENT_BINARY_DIR}/generated/dos_floppy_data")
 # requirement-collection pass, where FetchContent is not scriptable.
 set(fatfs_srcs "")
 set(fatfs_includes "")
+set(tinyusb_srcs "")
+set(tinyusb_includes "")
 if(NOT CMAKE_BUILD_EARLY_EXPANSION)
     if(POLICY CMP0135)
         cmake_policy(SET CMP0135 NEW)
@@ -18,7 +20,13 @@ if(NOT CMAKE_BUILD_EARLY_EXPANSION)
         URL "${YAX86_ROOT}/resources/FatFs/ff16.zip"
         URL_HASH SHA256=99f7dc1f7e095356e4a9e3dbe29959090d8b948afe2bbc5441e52fdf4b85449e
     )
-    FetchContent_MakeAvailable(fatfs)
+    FetchContent_Declare(
+        tinyusb
+        URL "https://github.com/espressif/tinyusb/archive/refs/tags/v0.21.0.6.tar.gz"
+        URL_HASH SHA256=b9c984415bf914d49e9ac2649eebbc408a51468be19cf7de4931439c821a66ab
+        SOURCE_SUBDIR src
+    )
+    FetchContent_MakeAvailable(fatfs tinyusb)
     set(fatfs_dir "${fatfs_SOURCE_DIR}/source")
     configure_file(
         "${YAX86_ROOT}/shared/fatfs/ffconf.h"
@@ -27,6 +35,18 @@ if(NOT CMAKE_BUILD_EARLY_EXPANSION)
     )
     set(fatfs_srcs "${fatfs_dir}/ff.c")
     set(fatfs_includes "${fatfs_dir}")
+
+    set(tinyusb_dir "${tinyusb_SOURCE_DIR}/src")
+    set(tinyusb_srcs
+        "${tinyusb_dir}/tusb.c"
+        "${tinyusb_dir}/common/tusb_fifo.c"
+        "${tinyusb_dir}/device/usbd.c"
+        "${tinyusb_dir}/class/cdc/cdc_device.c"
+        "${tinyusb_dir}/class/msc/msc_device.c"
+        "${tinyusb_dir}/portable/synopsys/dwc2/dcd_dwc2.c"
+        "${tinyusb_dir}/portable/synopsys/dwc2/dwc2_common.c"
+    )
+    set(tinyusb_includes "${tinyusb_dir}" "${tinyusb_dir}/device")
 endif()
 
 idf_component_register(
@@ -49,7 +69,10 @@ idf_component_register(
         "settings_screen.c"
         "speaker.c"
         "status_bar.c"
+        "usb_descriptors.c"
+        "usb_storage.c"
         ${fatfs_srcs}
+        ${tinyusb_srcs}
         "${YAX86_ROOT}/shared/boot/boot_watcher.c"
         "${YAX86_ROOT}/shared/config/config_file.c"
         "${YAX86_ROOT}/shared/config/config_file_fatfs.c"
@@ -74,6 +97,7 @@ idf_component_register(
         "${YAX86_ROOT}/shared/ui/screen.c"
         "${YAX86_ROOT}/shared/ui/status_screen.c"
         "${YAX86_ROOT}/shared/ui/ui_hints.c"
+        "${YAX86_ROOT}/shared/ui/usb_storage_screen_fatfs.c"
         "${YAX86_ROOT}/shared/ui/vm_config_screen_fatfs.c"
         "${YAX86_ROOT}/shared/ui/vm_delete_screen_fatfs.c"
         "${YAX86_ROOT}/shared/ui/vm_drive_config_screen_fatfs.c"
@@ -97,6 +121,7 @@ idf_component_register(
         "${YAX86_CORE_ROOT}"
         "${YAX86_ROOT}"
         ${fatfs_includes}
+        ${tinyusb_includes}
         "${CMAKE_CURRENT_BINARY_DIR}"
     PRIV_REQUIRES
         esp_adc
@@ -106,6 +131,7 @@ idf_component_register(
         esp_driver_sdspi
         esp_driver_spi
         esp_driver_usb_serial_jtag
+        esp_hw_support
         esp_lcd
         esp_psram
         esp_timer
@@ -118,6 +144,10 @@ idf_component_register(
 if(CMAKE_BUILD_EARLY_EXPANSION)
     return()
 endif()
+
+# Third-party TinyUSB sources compile as released without turning their
+# warnings into errors under ESP-IDF's -Werror.
+set_source_files_properties(${tinyusb_srcs} PROPERTIES COMPILE_FLAGS "-w")
 
 add_custom_command(
     OUTPUT "${floppy_data_prefix}.c" "${floppy_data_prefix}.h"

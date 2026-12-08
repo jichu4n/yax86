@@ -84,8 +84,8 @@ static bool g_has_vm;
 static VMSpeed g_speed_mode;
 static uint32_t g_guest_ram_size = kGuestRAMSize;
 
-static FloppyDrives g_floppies;
-static HardDiskDrives g_harddisks;
+EXT_RAM_BSS_ATTR static FloppyDrives g_floppies;
+EXT_RAM_BSS_ATTR static HardDiskDrives g_harddisks;
 
 static BootWatcher g_boot_watcher;
 static uint64_t g_boot_instructions;

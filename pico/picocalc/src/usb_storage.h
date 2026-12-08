@@ -27,31 +27,9 @@
 #include <stdint.h>
 
 #include "disk_image.h"
+#include "shared/ui/usb_storage_screen_fatfs.h"
 
-// What exporting has come to, for the menu and the report.
-typedef struct UsbStorageStats {
-  // Whether anything is exported, and the image's path if that is what it is
-  // - NULL for the entire card.
-  bool is_exporting;
-  const char* image_path;
-  // Whether a host has the PicoCalc's USB device configured.
-  bool is_connected;
-  // Whether the host has seen the volume since it was exported - it asked
-  // whether the reader was ready, and was told yes - which it does as it
-  // mounts it.
-  bool was_seen;
-  // Whether the host has ejected it, after which the reader is empty to
-  // it again.
-  bool was_ejected;
-  uint32_t num_blocks_read;
-  uint32_t num_blocks_written;
-  // The time the reads and writes took on the card, of all the time the
-  // host took to move them: the rest is USB's.
-  uint64_t read_us;
-  uint64_t write_us;
-  // Reads and writes the card failed, or that were past its end.
-  uint32_t num_errors;
-} UsbStorageStats;
+typedef USBStorageStats UsbStorageStats;
 
 // Export the SD card, which the caller has unmounted, to the host. The host
 // is told the medium has changed, so it reads it afresh.

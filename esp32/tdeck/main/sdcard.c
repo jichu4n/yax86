@@ -6,6 +6,7 @@
 #include "console.h"
 #include "display.h"
 #include "driver/sdspi_host.h"
+#include "esp_memory_utils.h"
 #include "esp_timer.h"
 #include "ff.h"
 #include "freertos/FreeRTOS.h"
@@ -19,8 +20,11 @@ enum {
   // default speed limit is 25MHz, and SPI2's clock divides to 20MHz evenly.
   kCardClockKhz = 20000,
   kSectorSize = kSdcardBlockSize,
-  // Sectors read at a time in the read test.
-  kTestChunkSectors = 16,
+  // Sectors read at a time in the read test and VM file copies.
+  kTestChunkSectors = 8,
+  // Sectors bounced at a time for non-DMA or unaligned buffers (matches
+  // TinyUSB's 4 KB MSC bulk buffer).
+  kBounceChunkSectors = 8,
 };
 
 static const char* const kStateNames[] = {
@@ -32,8 +36,13 @@ static FATFS g_volume;
 static portMUX_TYPE g_info_lock = portMUX_INITIALIZER_UNLOCKED;
 static SdcardInfo g_info;
 static volatile bool g_is_read_test_active;
-// Read into by DMA, so in internal RAM and word aligned.
+// DMA-capable transfer buffer shared by the startup read test and
+// SdcardGetTransferBuffer() (Manage VMs file copies); never used for bouncing.
 static uint8_t g_buffer[kTestChunkSectors * kSectorSize]
+    __attribute__((aligned(4)));
+// Dedicated DMA bounce buffer for SdcardReadBlocks() / SdcardWriteBlocks() so
+// bouncing PSRAM or unaligned buffers can never overwrite g_buffer in place.
+static uint8_t g_bounce[kBounceChunkSectors * kSectorSize]
     __attribute__((aligned(4)));
 
 static bool CountRootEntry(const FILINFO* info, void* context) {
@@ -97,18 +106,91 @@ SdcardInfo SdcardStart(void) {
 
 bool SdcardIsReady(void) { return g_info.state == kSdcardReady; }
 
+void SdcardUnmount(void) {
+  if (!g_info.is_fatfs_mounted) {
+    return;
+  }
+  f_mount(NULL, "", 0);
+  taskENTER_CRITICAL(&g_info_lock);
+  g_info.is_fatfs_mounted = false;
+  taskEXIT_CRITICAL(&g_info_lock);
+}
+
+bool SdcardRemount(void) {
+  if (g_info.state != kSdcardReady) {
+    return false;
+  }
+  if (g_info.is_fatfs_mounted) {
+    return true;
+  }
+  const FRESULT mounted = f_mount(&g_volume, "", 1);
+  if (mounted != FR_OK) {
+    STARTUP_WARN(
+        "sdcard_remount_failed", Y_LOG_UINT("fresult", mounted),
+        Y_LOG_STRING("error", FSDescribeResult(mounted)));
+    return false;
+  }
+  uint16_t count = 0;
+  if (FSListFolder("", CountRootEntry, &count) != FR_OK) {
+    count = 0;
+  }
+  taskENTER_CRITICAL(&g_info_lock);
+  g_info.is_fatfs_mounted = true;
+  g_info.num_root_entries = count;
+  taskEXIT_CRITICAL(&g_info_lock);
+  return true;
+}
+
+static bool IsDmaSafe(const void* buffer) {
+  return esp_ptr_dma_capable(buffer) && (((uintptr_t)buffer & 3u) == 0);
+}
+
 bool SdcardReadBlocks(uint32_t sector, uint8_t* buffer, uint32_t count) {
   if (g_info.state != kSdcardReady) {
     return false;
   }
-  return sdmmc_read_sectors(&g_card, buffer, sector, count) == ESP_OK;
+  if (IsDmaSafe(buffer)) {
+    return sdmmc_read_sectors(&g_card, buffer, sector, count) == ESP_OK;
+  }
+  // Bounce PSRAM or unaligned buffers through g_bounce for SPI DMA.
+  uint32_t done = 0;
+  while (done < count) {
+    const uint32_t chunk = (count - done) < kBounceChunkSectors
+                               ? (count - done)
+                               : kBounceChunkSectors;
+    if (sdmmc_read_sectors(&g_card, g_bounce, sector + done, chunk) != ESP_OK) {
+      return false;
+    }
+    memcpy(
+        buffer + (size_t)done * kSectorSize, g_bounce,
+        (size_t)chunk * kSectorSize);
+    done += chunk;
+  }
+  return true;
 }
 
 bool SdcardWriteBlocks(uint32_t sector, const uint8_t* buffer, uint32_t count) {
   if (g_info.state != kSdcardReady) {
     return false;
   }
-  return sdmmc_write_sectors(&g_card, buffer, sector, count) == ESP_OK;
+  if (IsDmaSafe(buffer)) {
+    return sdmmc_write_sectors(&g_card, buffer, sector, count) == ESP_OK;
+  }
+  uint32_t done = 0;
+  while (done < count) {
+    const uint32_t chunk = (count - done) < kBounceChunkSectors
+                               ? (count - done)
+                               : kBounceChunkSectors;
+    memcpy(
+        g_bounce, buffer + (size_t)done * kSectorSize,
+        (size_t)chunk * kSectorSize);
+    if (sdmmc_write_sectors(&g_card, g_bounce, sector + done, chunk) !=
+        ESP_OK) {
+      return false;
+    }
+    done += chunk;
+  }
+  return true;
 }
 
 void SdcardBeginReadTest(void) {
