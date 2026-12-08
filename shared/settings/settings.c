@@ -16,10 +16,10 @@ enum {
 };
 
 // Parser state passed as context to TakePair().
-typedef struct CardSettingsParser {
+typedef struct Parser {
   CardSettings* settings;
   CardSettingsHooks hooks;
-} CardSettingsParser;
+} Parser;
 
 const char kCardSettingsDir[] = "yax86";
 const char kCardSettingsPath[] = "yax86/yax86.cfg";
@@ -42,19 +42,18 @@ void CardSettingsInit(CardSettings* settings) {
   settings->has_keyboard_brightness = false;
 }
 
-static void CardSettingsParserInit(
-    CardSettingsParser* parser, CardSettings* settings,
-    const CardSettingsHooks* hooks) {
+static void ParserInit(
+    Parser* parser, CardSettings* settings, const CardSettingsHooks* hooks) {
   static const CardSettingsHooks kEmptyHooks = {0};
   CardSettingsInit(settings);
   parser->settings = settings;
   parser->hooks = hooks != NULL ? *hooks : kEmptyHooks;
 }
 
-static bool CardSettingsTakePair(
+static bool TakePair(
     const char* key, const char* value, void* context,
     char problem[kConfigFileProblemLength + 1]) {
-  CardSettingsParser* parser = context;
+  Parser* parser = context;
   CardSettings* settings = parser->settings;
   if (parser->hooks.on_pair != NULL) {
     parser->hooks.on_pair(key, value, parser->hooks.context);
@@ -160,13 +159,12 @@ static bool CardSettingsTakePair(
   return true;
 }
 
-static void CardSettingsFormatBootDefault(
-    const char* name, ConfigFileSetting* setting) {
+static void FormatBootDefault(const char* name, ConfigFileSetting* setting) {
   setting->key = kBootDefaultKey;
   setting->value = name;
 }
 
-static void CardSettingsFormatBootDelay(
+static void FormatBootDelay(
     uint8_t boot_delay, char value[kBootDelayValueSize],
     ConfigFileSetting* setting) {
   if (boot_delay == kCardSettingsBootDelayNever) {
@@ -178,13 +176,12 @@ static void CardSettingsFormatBootDelay(
   setting->value = value;
 }
 
-static void CardSettingsFormatFont(
-    const char* font_name, ConfigFileSetting* setting) {
+static void FormatFont(const char* font_name, ConfigFileSetting* setting) {
   setting->key = kFontKey;
   setting->value = font_name;
 }
 
-static void CardSettingsFormatDisplayTimeout(
+static void FormatDisplayTimeout(
     uint16_t seconds, char value[kDisplayTimeoutValueSize],
     ConfigFileSetting* setting) {
   snprintf(value, kDisplayTimeoutValueSize, "%u", (unsigned)seconds);
@@ -192,7 +189,7 @@ static void CardSettingsFormatDisplayTimeout(
   setting->value = value;
 }
 
-static void CardSettingsFormatDisplayBrightness(
+static void FormatDisplayBrightness(
     uint8_t brightness, char value[kBrightnessValueSize],
     ConfigFileSetting* setting) {
   snprintf(value, kBrightnessValueSize, "%u", (unsigned)brightness);
@@ -200,7 +197,7 @@ static void CardSettingsFormatDisplayBrightness(
   setting->value = value;
 }
 
-static void CardSettingsFormatKeyboardBrightness(
+static void FormatKeyboardBrightness(
     uint8_t brightness, char value[kBrightnessValueSize],
     ConfigFileSetting* setting) {
   snprintf(value, kBrightnessValueSize, "%u", (unsigned)brightness);
@@ -211,12 +208,12 @@ static void CardSettingsFormatKeyboardBrightness(
 bool CardSettingsRead(
     CardSettings* settings, const CardSettingsHooks* hooks,
     char problem[kConfigFileProblemLength + 1]) {
-  CardSettingsParser parser;
-  CardSettingsParserInit(&parser, settings, hooks);
+  Parser parser;
+  ParserInit(&parser, settings, hooks);
   problem[0] = '\0';
 
   const ConfigFileResult result =
-      ConfigFileRead(kCardSettingsPath, CardSettingsTakePair, &parser, problem);
+      ConfigFileRead(kCardSettingsPath, TakePair, &parser, problem);
   if (result == kConfigFileMissing) {
     problem[0] = '\0';
     return true;
@@ -251,7 +248,7 @@ bool CardSettingsUpdate(
 bool CardSettingsSaveBootDefault(
     const char* name, char problem[kConfigFileProblemLength + 1]) {
   ConfigFileSetting setting;
-  CardSettingsFormatBootDefault(name, &setting);
+  FormatBootDefault(name, &setting);
   return CardSettingsUpdate(&setting, 1, problem);
 }
 
@@ -259,14 +256,14 @@ bool CardSettingsSaveBootDelay(
     uint8_t boot_delay, char problem[kConfigFileProblemLength + 1]) {
   char value[kBootDelayValueSize];
   ConfigFileSetting setting;
-  CardSettingsFormatBootDelay(boot_delay, value, &setting);
+  FormatBootDelay(boot_delay, value, &setting);
   return CardSettingsUpdate(&setting, 1, problem);
 }
 
 bool CardSettingsSaveFont(
     const char* font_name, char problem[kConfigFileProblemLength + 1]) {
   ConfigFileSetting setting;
-  CardSettingsFormatFont(font_name, &setting);
+  FormatFont(font_name, &setting);
   return CardSettingsUpdate(&setting, 1, problem);
 }
 
@@ -274,7 +271,7 @@ bool CardSettingsSaveDisplayTimeout(
     uint16_t seconds, char problem[kConfigFileProblemLength + 1]) {
   char value[kDisplayTimeoutValueSize];
   ConfigFileSetting setting;
-  CardSettingsFormatDisplayTimeout(seconds, value, &setting);
+  FormatDisplayTimeout(seconds, value, &setting);
   return CardSettingsUpdate(&setting, 1, problem);
 }
 
@@ -282,7 +279,7 @@ bool CardSettingsSaveDisplayBrightness(
     uint8_t brightness, char problem[kConfigFileProblemLength + 1]) {
   char value[kBrightnessValueSize];
   ConfigFileSetting setting;
-  CardSettingsFormatDisplayBrightness(brightness, value, &setting);
+  FormatDisplayBrightness(brightness, value, &setting);
   return CardSettingsUpdate(&setting, 1, problem);
 }
 
@@ -290,7 +287,7 @@ bool CardSettingsSaveKeyboardBrightness(
     uint8_t brightness, char problem[kConfigFileProblemLength + 1]) {
   char value[kBrightnessValueSize];
   ConfigFileSetting setting;
-  CardSettingsFormatKeyboardBrightness(brightness, value, &setting);
+  FormatKeyboardBrightness(brightness, value, &setting);
   return CardSettingsUpdate(&setting, 1, problem);
 }
 
@@ -300,9 +297,7 @@ bool CardSettingsSaveBrightness(
   char display_value[kBrightnessValueSize];
   char keyboard_value[kBrightnessValueSize];
   ConfigFileSetting pairs[2];
-  CardSettingsFormatDisplayBrightness(
-      display_brightness, display_value, &pairs[0]);
-  CardSettingsFormatKeyboardBrightness(
-      keyboard_brightness, keyboard_value, &pairs[1]);
+  FormatDisplayBrightness(display_brightness, display_value, &pairs[0]);
+  FormatKeyboardBrightness(keyboard_brightness, keyboard_value, &pairs[1]);
   return CardSettingsUpdate(pairs, sizeof(pairs) / sizeof(pairs[0]), problem);
 }

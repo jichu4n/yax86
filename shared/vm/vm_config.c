@@ -8,27 +8,27 @@
 #include "core/util.h"
 
 enum {
-  // Maximum number of ConfigFileSetting entries produced by
-  // VMConfigFormatSave().
-  kVMConfigMaxSaveSettings = kNumVMDrives + kNumVMFloppyDrives + 3,
+  // Maximum number of ConfigFileSetting entries produced by FormatSave().
+  kMaxSaveSettings = kNumVMDrives + kNumVMFloppyDrives + 3,
 };
 
-// Scratch storage for the ConfigFileSetting values built by
-// VMConfigFormatSave(), kept in static storage off stack-constrained boards.
-typedef struct VMConfigSaveData {
+// Scratch storage for the ConfigFileSetting values built by FormatSave().
+// VMConfigSave() keeps one in static storage, off the stack, since
+// ConfigFileUpdate() runs under it.
+typedef struct SaveData {
   char drive_values[kNumVMDrives][kFSMaxPath + 2];
   char memory_kb[8];
-  ConfigFileSetting settings[kVMConfigMaxSaveSettings];
+  ConfigFileSetting settings[kMaxSaveSettings];
   uint8_t num_settings;
-} VMConfigSaveData;
+} SaveData;
 
-// Parser state passed as context to VMConfigTakePair().
-typedef struct VMConfigParser {
+// Parser state passed as context to TakePair().
+typedef struct Parser {
   VMConfig* config;
   char folder[kFSMaxPath + 1];
   VMConfigOnIgnored on_ignored;
   void* ignored_context;
-} VMConfigParser;
+} Parser;
 
 const char kVMsFolder[] = "yax86/vm";
 static const char kConfigFile[] = "vm.cfg";
@@ -184,8 +184,8 @@ void VMConfigInit(const VMEntry* vm, VMConfig* config) {
   config->has_unknown_speed = false;
 }
 
-static void VMConfigParserInit(
-    VMConfigParser* parser, const VMEntry* vm, VMConfig* config,
+static void ParserInit(
+    Parser* parser, const VMEntry* vm, VMConfig* config,
     VMConfigOnIgnored on_ignored, void* ignored_context) {
   VMConfigInit(vm, config);
   parser->config = config;
@@ -194,10 +194,10 @@ static void VMConfigParserInit(
   parser->ignored_context = ignored_context;
 }
 
-static bool VMConfigTakePair(
+static bool TakePair(
     const char* key, const char* value, void* context,
     char problem[kVMProblemLength + 1]) {
-  VMConfigParser* parser = context;
+  Parser* parser = context;
   VMConfig* config = parser->config;
   if (strcmp(key, kVideoAdapterKey) == 0) {
     if (VideoAdapterFromName(value, &config->video_adapter)) {
@@ -278,7 +278,7 @@ static bool VMConfigTakePair(
   return true;
 }
 
-static bool VMConfigFormatDriveSetting(
+static bool FormatDriveSetting(
     const VMConfig* config, uint8_t drive, const char* path,
     char value[kFSMaxPath + 2], ConfigFileSetting* setting,
     char problem[kVMProblemLength + 1]) {
@@ -296,10 +296,10 @@ static bool VMConfigFormatDriveSetting(
   return true;
 }
 
-static bool VMConfigFormatSave(
+static bool FormatSave(
     const VMEntry* vm, const char* const drives[kNumVMDrives],
     const YFDCDriveType floppy_types[kNumVMFloppyDrives],
-    const VMMachine* machine, VMConfigSaveData* out,
+    const VMMachine* machine, SaveData* out,
     char problem[kVMProblemLength + 1]) {
   char folder[kFSMaxPath + 1];
   FSFolderOf(vm->path, folder);
@@ -351,20 +351,17 @@ static bool VMConfigFormatSave(
 bool VMConfigRead(
     const VMEntry* vm, VMConfig* config, VMConfigOnIgnored on_ignored,
     void* ignored_context, char problem[kVMProblemLength + 1]) {
-  VMConfigParser parser;
-  VMConfigParserInit(&parser, vm, config, on_ignored, ignored_context);
-  return ConfigFileRead(vm->path, VMConfigTakePair, &parser, problem) ==
-         kConfigFileOk;
+  Parser parser;
+  ParserInit(&parser, vm, config, on_ignored, ignored_context);
+  return ConfigFileRead(vm->path, TakePair, &parser, problem) == kConfigFileOk;
 }
 
 bool VMConfigSave(
     const VMEntry* vm, const char* const drives[kNumVMDrives],
     const YFDCDriveType floppy_types[kNumVMFloppyDrives],
     const VMMachine* machine, char problem[kVMProblemLength + 1]) {
-  // Kept off the stack, with ConfigFileUpdate() under it.
-  static VMConfigSaveData save_data;
-  if (!VMConfigFormatSave(
-          vm, drives, floppy_types, machine, &save_data, problem)) {
+  static SaveData save_data;
+  if (!FormatSave(vm, drives, floppy_types, machine, &save_data, problem)) {
     return false;
   }
   return ConfigFileUpdate(
@@ -376,8 +373,7 @@ bool VMConfigSaveDrive(
     char problem[kVMProblemLength + 1]) {
   char value[kFSMaxPath + 2];
   ConfigFileSetting setting;
-  if (!VMConfigFormatDriveSetting(
-          config, drive, path, value, &setting, problem)) {
+  if (!FormatDriveSetting(config, drive, path, value, &setting, problem)) {
     return false;
   }
   return ConfigFileUpdate(config->entry.path, &setting, 1, problem);

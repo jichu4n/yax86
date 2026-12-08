@@ -260,7 +260,7 @@ static void ReadLine(
   }
 }
 
-static bool ConfigFileParse(
+static bool Parse(
     char* text, ConfigFileTakePair take, void* context,
     char problem[kConfigFileProblemLength + 1]) {
   problem[0] = '\0';
@@ -326,7 +326,7 @@ static void WriteText(Writer* writer, const char* text) {
 }
 
 // A setting as a pair, quoted and escaped as logfmt needs, which is how
-// ConfigFileParse() reads it back.
+// Parse() reads it back.
 static void WritePair(Writer* writer, const ConfigFileSetting* setting) {
   static char pair[kConfigFileMaxBytes + Y_LOGFMT_RESERVED_LENGTH];
   YLogfmtLine line;
@@ -359,7 +359,7 @@ static uint8_t SettingFor(
   return num_settings;
 }
 
-static bool ConfigFileNewPath(const char* path, char new_path[kFSMaxPath + 1]) {
+static bool NewPath(const char* path, char new_path[kFSMaxPath + 1]) {
   const char* slash = strrchr(path, '/');
   const char* dot = strrchr(path, '.');
   const int stem = dot != NULL && (slash == NULL || dot > slash)
@@ -370,7 +370,7 @@ static bool ConfigFileNewPath(const char* path, char new_path[kFSMaxPath + 1]) {
   return length >= 0 && length <= kFSMaxPath;
 }
 
-static bool ConfigFileFormatUpdate(
+static bool FormatUpdate(
     const char* input, const ConfigFileSetting* settings, uint8_t num_settings,
     char* output, uint16_t output_size, uint16_t* output_length,
     char problem[kConfigFileProblemLength + 1]) {
@@ -521,8 +521,8 @@ ConfigFileResult ConfigFileRead(
   if (loaded != kConfigFileOk) {
     return loaded;
   }
-  return ConfigFileParse(g_text, take, context, problem) ? kConfigFileOk
-                                                         : kConfigFileProblem;
+  return Parse(g_text, take, context, problem) ? kConfigFileOk
+                                               : kConfigFileProblem;
 }
 
 // Write output's length bytes to path, through a file beside it at new_path.
@@ -563,7 +563,7 @@ bool ConfigFileUpdate(
     return false;
   }
   char new_path[kFSMaxPath + 1];
-  if (!ConfigFileNewPath(path, new_path)) {
+  if (!NewPath(path, new_path)) {
     Describe(problem, "path too long");
     return false;
   }
@@ -577,7 +577,7 @@ bool ConfigFileUpdate(
   problem[0] = '\0';
 
   uint16_t output_length = 0;
-  if (!ConfigFileFormatUpdate(
+  if (!FormatUpdate(
           g_text, settings, num_settings, g_output, sizeof(g_output),
           &output_length, problem)) {
     return false;
