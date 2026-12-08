@@ -87,12 +87,14 @@ void VMManagerShowProblem(
     const VMManager* vm_manager, const char* event, const VMEntry* vm,
     const char* problem);
 
-// VMConfigOnIgnoredKey callback taking a const VMManager* as context and
-// logging `vm_config_key_ignored` when logger and log_module are set.
-void VMManagerLogIgnoredKey(const char* path, const char* key, void* context);
+// VMConfigOnIgnored callback taking a const VMManager* as context and logging
+// `vm_config_key_ignored` (when value is NULL) or `vm_config_value_ignored`
+// (when value is non-NULL) when logger and log_module are set.
+void VMManagerLogIgnored(
+    const char* path, const char* key, const char* value, void* context);
 
-// Read vm's configuration via VMConfigFatFsRead(), logging unknown keys
-// through VMManagerLogIgnoredKey().
+// Read vm's configuration via VMConfigFatFsRead(), logging unknown keys and
+// named values through VMManagerLogIgnored().
 bool VMManagerReadConfig(
     const VMManager* vm_manager, const VMEntry* vm, VMConfig* config,
     char problem[kVMProblemLength + 1]);

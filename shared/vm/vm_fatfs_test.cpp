@@ -379,9 +379,14 @@ TEST_F(VMFatFsTest, VMOpsEditCloneRenameDescribeAndDelete) {
   ASSERT_EQ(list.num_vms, 2u);
 
   std::vector<std::string> ignored_keys;
-  auto record_ignored = [](const char* path, const char* key, void* context) {
-    static_cast<std::vector<std::string>*>(context)->push_back(
-        std::string(path) + ":" + key);
+  auto record_ignored = [](const char* path, const char* key, const char* value,
+                           void* context) {
+    auto* list = static_cast<std::vector<std::string>*>(context);
+    if (value == nullptr) {
+      list->push_back(std::string(path) + ":" + key);
+    } else {
+      list->push_back(std::string(path) + ":" + key + "=" + value);
+    }
   };
 
   VMOpsContents contents = {};
@@ -419,6 +424,110 @@ TEST_F(VMFatFsTest, VMOpsEditCloneRenameDescribeAndDelete) {
   ASSERT_TRUE(VMOpsFatFsDelete(&hook, &renamed, problem)) << problem;
   EXPECT_EQ(boot_default.value, "");
   EXPECT_FALSE(FSExists("yax86/vm/GAMMA"));
+}
+
+TEST_F(VMFatFsTest, DescribeAndRenameStillSeeDrivesAfterBadLine) {
+  ASSERT_EQ(f_mkdir("yax86/vm/SRC"), FR_OK);
+  ASSERT_EQ(f_mkdir("yax86/vm/OTHER"), FR_OK);
+  WriteFile("yax86/vm/SRC/vm.cfg", "fd1=fd1.img\n");
+  WriteFile("yax86/vm/SRC/fd1.img", "disk");
+  WriteFile(
+      "yax86/vm/OTHER/vm.cfg",
+      "memory_kb=100\n"
+      "not_a_pair\n"
+      "fd1=../SRC/fd1.img\n");
+
+  VMList list = {};
+  VMListFatFsRead(&list);
+  ASSERT_EQ(list.num_vms, 2u);
+
+  VMEntry src = {};
+  VMEntry other = {};
+  ASSERT_TRUE(VMEntryMake("src", &src));
+  ASSERT_TRUE(VMEntryMake("other", &other));
+
+  VMOpsContents contents = {};
+  VMOpsFatFsDescribe(&list, &src, nullptr, nullptr, &contents);
+  EXPECT_EQ(contents.num_users, 1u);
+  EXPECT_STREQ(contents.users[0], "OTHER");
+
+  VMEntry renamed = {};
+  char problem[kVMProblemLength + 1] = {};
+  ASSERT_EQ(
+      VMOpsFatFsRename(
+          &list, nullptr, &src, "dst", nullptr, nullptr, &renamed, problem),
+      kVMOpsDone)
+      << problem;
+
+  VMConfig other_cfg = {};
+  EXPECT_FALSE(
+      VMConfigFatFsRead(&other, &other_cfg, nullptr, nullptr, problem));
+  EXPECT_STREQ(other_cfg.drives[kVMDriveFD1], "yax86/vm/dst/fd1.img");
+}
+
+TEST_F(VMFatFsTest, EditPreservesUnknownSpeedAndVideoAdapterUntilChanged) {
+  ASSERT_EQ(f_mkdir("yax86/vm/CROSS"), FR_OK);
+  WriteFile("yax86/vm/CROSS/fd1.img", "old");
+  WriteFile("yax86/vm/CROSS/alt.img", "new");
+  WriteFile(
+      "yax86/vm/CROSS/vm.cfg",
+      "fd1=fd1.img\n"
+      "fd1_type=360k\n"
+      "video_adapter=ega\n"
+      "memory_kb=640\n"
+      "speed=turbo\n");
+
+  VMEntry entry = {};
+  ASSERT_TRUE(VMEntryMake("cross", &entry));
+  VMConfig read_cfg = {};
+  char problem[kVMProblemLength + 1] = {};
+  ASSERT_TRUE(VMConfigFatFsRead(&entry, &read_cfg, nullptr, nullptr, problem))
+      << problem;
+  EXPECT_TRUE(read_cfg.has_unknown_video_adapter);
+  EXPECT_TRUE(read_cfg.has_unknown_speed);
+
+  uint8_t buffer[512] = {};
+  FSTransfer transfer = {.buffer = buffer, .buffer_size = sizeof(buffer)};
+  VMOpsDrives drives = {};
+  drives.paths[kVMDriveFD1] = "yax86/vm/CROSS/alt.img";
+  drives.floppy_types[kVMDriveFD1] = Y_FDC_DRIVE_TYPE_360KB;
+  VMMachine machine = {
+      .video_adapter = read_cfg.video_adapter,
+      .memory_kb = read_cfg.memory_kb,
+      .speed = read_cfg.speed,
+      .has_unknown_video_adapter = read_cfg.has_unknown_video_adapter,
+      .has_unknown_speed = read_cfg.has_unknown_speed,
+  };
+  ASSERT_EQ(
+      VMOpsFatFsEdit(&entry, &drives, &machine, &transfer, problem), kVMOpsDone)
+      << problem;
+
+  // Read raw vm.cfg back: drive updated, both unknown lines kept byte for byte.
+  FIL file;
+  ASSERT_EQ(f_open(&file, entry.path, FA_READ), FR_OK);
+  char raw[256] = {};
+  UINT bytes_read = 0;
+  ASSERT_EQ(f_read(&file, raw, sizeof(raw) - 1, &bytes_read), FR_OK);
+  ASSERT_EQ(f_close(&file), FR_OK);
+  raw[bytes_read] = '\0';
+  EXPECT_NE(std::strstr(raw, "fd1=alt.img\n"), nullptr);
+  EXPECT_NE(std::strstr(raw, "video_adapter=ega\n"), nullptr);
+  EXPECT_NE(std::strstr(raw, "speed=turbo\n"), nullptr);
+
+  // A second edit that explicitly picks a speed writes it, while keeping
+  // video_adapter=ega intact.
+  machine.speed = kVMSpeed1x;
+  machine.has_unknown_speed = false;
+  ASSERT_EQ(
+      VMOpsFatFsEdit(&entry, &drives, &machine, &transfer, problem), kVMOpsDone)
+      << problem;
+  ASSERT_EQ(f_open(&file, entry.path, FA_READ), FR_OK);
+  ASSERT_EQ(f_read(&file, raw, sizeof(raw) - 1, &bytes_read), FR_OK);
+  ASSERT_EQ(f_close(&file), FR_OK);
+  raw[bytes_read] = '\0';
+  EXPECT_NE(std::strstr(raw, "video_adapter=ega\n"), nullptr);
+  EXPECT_NE(std::strstr(raw, "speed=1x\n"), nullptr);
+  EXPECT_EQ(std::strstr(raw, "speed=turbo"), nullptr);
 }
 
 }  // namespace

@@ -136,7 +136,7 @@ static ScreenResult OnSelect(void) {
     case kMainSpeed:
       g_speed_choice = EmulatorSessionSpeed(g_session);
       g_is_choosing_speed = true;
-      return VMSpeedScreenOpen(&g_speed_choice, true);
+      return VMSpeedScreenOpen(&g_speed_choice, true, NULL);
     case kMainStatus:
       return StatusScreenOpen(g_status_config);
     case kMainReset:

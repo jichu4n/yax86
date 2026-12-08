@@ -2,6 +2,7 @@
 
 #include <stdio.h>
 #include <string.h>
+#include <strings.h>
 
 #include "console.h"
 #include "core/util.h"
@@ -47,7 +48,6 @@ static bool TakeSettingsPair(
   Settings* settings = context;
   if (strcmp(key, kBootDefaultKey) == 0) {
     VMEntry entry;
-    settings->boot_default[0] = '\0';
     if (value[0] != '\0' && !VMEntryMake(value, &entry)) {
       snprintf(
           problem, kConfigFileProblemLength + 1,
@@ -59,7 +59,7 @@ static bool TakeSettingsPair(
     return true;
   }
   if (strcmp(key, kBootDelayKey) == 0) {
-    if (strcmp(value, kBootDelayNeverValue) == 0) {
+    if (strcasecmp(value, kBootDelayNeverValue) == 0) {
       settings->boot_delay = kSettingsBootDelayNever;
       return true;
     }
@@ -151,21 +151,22 @@ bool SettingsRead(
     problem[0] = '\0';
     return true;
   }
-  if (result == kConfigFileProblem) {
-    STARTUP_WARN("settings_problem", Y_LOG_STRING("problem", problem));
-    return false;
-  }
+  bool ok = result != kConfigFileProblem;
   VMEntry entry;
   if (settings->boot_default[0] != '\0' &&
       (!VMEntryMake(settings->boot_default, &entry) || !FSExists(entry.path))) {
-    snprintf(
-        problem, kConfigFileProblemLength + 1, "no VM named %s",
-        settings->boot_default);
+    if (ok) {
+      snprintf(
+          problem, kConfigFileProblemLength + 1, "no VM named %s",
+          settings->boot_default);
+      ok = false;
+    }
     settings->boot_default[0] = '\0';
-    STARTUP_WARN("settings_problem", Y_LOG_STRING("problem", problem));
-    return false;
   }
-  return true;
+  if (!ok) {
+    STARTUP_WARN("settings_problem", Y_LOG_STRING("problem", problem));
+  }
+  return ok;
 }
 
 static bool SaveSetting(

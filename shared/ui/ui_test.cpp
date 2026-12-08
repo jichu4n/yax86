@@ -359,8 +359,11 @@ TEST(UIQuestionScreenTest, DefaultsToCancelAndConfirmsOnAction) {
 
 TEST(UIVMSpeedScreenTest, SelectsInitialSpeedAndWritesChoice) {
   VMSpeed speed = kVMSpeedMax;
+  bool did_choose = false;
   ScreenStack stack = {};
-  ASSERT_TRUE(ScreenStackShow(&stack, VMSpeedScreenOpen(&speed, false)));
+  ASSERT_TRUE(
+      ScreenStackShow(&stack, VMSpeedScreenOpen(&speed, false, &did_choose)));
+  EXPECT_FALSE(did_choose);
   EXPECT_STREQ(ScreenStackPageName(&stack), "vm_speed");
   Box box = {};
   EXPECT_TRUE(ScreenStackDraw(&stack, &box));
@@ -369,12 +372,22 @@ TEST(UIVMSpeedScreenTest, SelectsInitialSpeedAndWritesChoice) {
   EXPECT_NE(RowChars(box.text[3], box.columns).find("Max"), std::string::npos);
   EXPECT_EQ(box.text[3].attrs[2], kBoxAttrSelected);
 
+  // Backing out leaves did_choose false.
+  EXPECT_TRUE(ScreenStackHandleKey(
+      &stack, UIKeyEvent{.key = kUIKeyEsc, .is_pressed = true}));
+  EXPECT_FALSE(ScreenStackIsOpen(&stack));
+  EXPECT_FALSE(did_choose);
+  EXPECT_EQ(speed, kVMSpeedMax);
+
   // Move up to 4.77MHz and select.
+  ASSERT_TRUE(
+      ScreenStackShow(&stack, VMSpeedScreenOpen(&speed, false, &did_choose)));
   EXPECT_TRUE(ScreenStackHandleKey(
       &stack, UIKeyEvent{.key = kUIKeyUp, .is_pressed = true}));
   EXPECT_TRUE(ScreenStackHandleKey(
       &stack, UIKeyEvent{.key = kUIKeyEnter, .is_pressed = true}));
   EXPECT_FALSE(ScreenStackIsOpen(&stack));
+  EXPECT_TRUE(did_choose);
   EXPECT_EQ(speed, kVMSpeed1x);
 }
 
@@ -618,20 +631,33 @@ TEST(UIVMMemoryScreenTest, LabelsPagedAboveLimitAndSelectsClosestPreset) {
 
 TEST(UIVMVideoAdapterScreenTest, SelectsInitialAdapterAndWritesChoice) {
   YVideoAdapter adapter = Y_VIDEO_ADAPTER_MDA;
+  bool did_choose = false;
   ScreenStack stack = {};
-  ASSERT_TRUE(ScreenStackShow(&stack, VMVideoAdapterScreenOpen(&adapter)));
+  ASSERT_TRUE(
+      ScreenStackShow(&stack, VMVideoAdapterScreenOpen(&adapter, &did_choose)));
+  EXPECT_FALSE(did_choose);
   EXPECT_STREQ(ScreenStackPageName(&stack), "vm_video_adapter");
   EXPECT_STREQ(ScreenStackHint(&stack), UIHintText(kUIHintList));
   Box box = {};
   EXPECT_TRUE(ScreenStackDraw(&stack, &box));
   EXPECT_EQ(box.text[2].attrs[2], kBoxAttrSelected);
 
+  // Backing out leaves did_choose false.
+  EXPECT_TRUE(ScreenStackHandleKey(
+      &stack, UIKeyEvent{.key = kUIKeyEsc, .is_pressed = true}));
+  EXPECT_FALSE(ScreenStackIsOpen(&stack));
+  EXPECT_FALSE(did_choose);
+  EXPECT_EQ(adapter, Y_VIDEO_ADAPTER_MDA);
+
   // Move up to CGA and select.
+  ASSERT_TRUE(
+      ScreenStackShow(&stack, VMVideoAdapterScreenOpen(&adapter, &did_choose)));
   EXPECT_TRUE(ScreenStackHandleKey(
       &stack, UIKeyEvent{.key = kUIKeyUp, .is_pressed = true}));
   EXPECT_TRUE(ScreenStackHandleKey(
       &stack, UIKeyEvent{.key = kUIKeyEnter, .is_pressed = true}));
   EXPECT_FALSE(ScreenStackIsOpen(&stack));
+  EXPECT_TRUE(did_choose);
   EXPECT_EQ(adapter, Y_VIDEO_ADAPTER_CGA);
 }
 

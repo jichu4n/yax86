@@ -17,12 +17,19 @@ extern const Screen kVMSpeedScreen;
 
 // The list box: the item selected, and whether it is out of date.
 static ListBox g_list_box;
-// Where the chosen speed is written on selection.
+// Where the chosen speed is written on selection, and an optional flag set
+// when the user explicitly selects one (rather than backing out).
 static VMSpeed* g_chosen;
+static bool* g_did_choose;
 static bool g_is_list_sized;
 
-ScreenResult VMSpeedScreenOpen(VMSpeed* chosen, bool is_list_sized) {
+ScreenResult VMSpeedScreenOpen(
+    VMSpeed* chosen, bool is_list_sized, bool* did_choose) {
   g_chosen = chosen;
+  g_did_choose = did_choose;
+  if (g_did_choose != NULL) {
+    *g_did_choose = false;
+  }
   g_is_list_sized = is_list_sized;
   g_list_box.selected = 0;
   for (uint8_t i = 0; i < kNumVMSpeeds; ++i) {
@@ -38,6 +45,9 @@ static ScreenResult OnKey(UIKeyEvent event) {
   switch (ListBoxHandleKeyEvent(&g_list_box, event, kNumVMSpeeds)) {
     case kListBoxActionSelect:
       *g_chosen = kSpeeds[g_list_box.selected];
+      if (g_did_choose != NULL) {
+        *g_did_choose = true;
+      }
       return ScreenBack();
     case kListBoxActionBack:
       return ScreenBack();

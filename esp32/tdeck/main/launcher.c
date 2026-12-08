@@ -129,11 +129,18 @@ static void CommitBox(const DisplayBox* box) {
   g_has_shown_box = true;
 }
 
-static void LogIgnoredVMKey(const char* path, const char* key, void* context) {
+static void LogIgnoredVM(
+    const char* path, const char* key, const char* value, void* context) {
   (void)context;
-  STARTUP_WARN(
-      "vm_config_key_ignored", Y_LOG_STRING("path", path),
-      Y_LOG_STRING("key", key));
+  if (value == NULL) {
+    STARTUP_WARN(
+        "vm_config_key_ignored", Y_LOG_STRING("path", path),
+        Y_LOG_STRING("key", key));
+  } else {
+    STARTUP_WARN(
+        "vm_config_value_ignored", Y_LOG_STRING("path", path),
+        Y_LOG_STRING("key", key), Y_LOG_STRING("value", value));
+  }
 }
 
 static Y_NOINLINE void SaveBootDefault(const char* name) {
@@ -162,7 +169,7 @@ static Y_NOINLINE void SaveBootDefault(const char* name) {
 static Y_NOINLINE bool LoadSelectedVM(uint8_t index, VMConfig* vm) {
   const VMEntry* entry = &g_vms->vms[index];
   char problem[kVMProblemLength + 1];
-  if (VMConfigFatFsRead(entry, vm, LogIgnoredVMKey, NULL, problem)) {
+  if (VMConfigFatFsRead(entry, vm, LogIgnoredVM, NULL, problem)) {
     STARTUP_INFO(
         "vm_loaded", Y_LOG_STRING("path", entry->path),
         Y_LOG_STRING(
@@ -420,7 +427,7 @@ bool LauncherRun(
   }
 
   uint8_t selected = 0;
-  if (were_settings_read && settings->boot_default[0] != '\0') {
+  if (settings->boot_default[0] != '\0') {
     const uint8_t found = VMListFind(vms, settings->boot_default);
     if (found < vms->num_vms) {
       selected = found;
@@ -513,7 +520,7 @@ bool LauncherRun(
         }
         VMListFatFsRead(g_vms);
         next_selected = 0;
-        if (ok && g_settings->boot_default[0] != '\0') {
+        if (g_settings->boot_default[0] != '\0') {
           const uint8_t found = VMListFind(g_vms, g_settings->boot_default);
           if (found < g_vms->num_vms) {
             next_selected = found;

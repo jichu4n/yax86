@@ -420,10 +420,15 @@ PICO_SDK_PATH=/usr/share/pico-sdk ./pico/picocalc/build.sh pico2
 - **A VM is a folder in `yax86/vm`**, `src/vm_config.c`, holding `vm.cfg`,
   which names its drives' images, its video adapter and its memory size, and
   the images that are its own. Every folder there with a `vm.cfg` is one, named
-  for the folder, and there are no VMs anywhere else. Each line is logfmt, `#`
-  starts a comment, and a path is relative to the file's folder - `..`
-  followed - or to the card's root with a leading `/`, so VMs can share images
-  and keep their own:
+  for the folder, and there are no VMs anywhere else. Config files
+  (`yax86.cfg` and `vm.cfg`, parsed and updated by one tokenizer in
+  `shared/config/config_file.c`) accept any number of `key=value` pairs per
+  line, treat tabs as spaces, strip a leading UTF-8 BOM, match keys
+  case-insensitively, allow spaces/tabs around `=` (`key = value`), and treat
+  `#` as a comment after leading whitespace or after a value (keeping `#`
+  inside quoted values and unquoted words). A path is relative to the file's
+  folder - `..` followed - or to the card's root with a leading `/`, so VMs
+  can share images and keep their own:
 
   ```
   # yax86/vm/dos330/vm.cfg
@@ -451,9 +456,14 @@ PICO_SDK_PATH=/usr/share/pico-sdk ./pico/picocalc/build.sh pico2
   640KB and `1x`. A key `vm.cfg` has that this
   firmware does not know is logged as `vm_config_key_ignored` on each read,
   with the file's path and the key, and skipped, so a file written by a later
-  firmware still reads and a Configure save keeps the line; a bad value or path
-  is logged as `vm_config_problem`. Loading a VM logs `vm_loaded` with its
-  `path`, `video_adapter`, `memory_kb` and `speed`.
+  firmware still reads and a Configure save keeps the line; an unrecognized
+  `video_adapter` or `speed` name is logged as `vm_config_value_ignored`, runs
+  with its default, and a Configure save keeps the original line until that
+  setting is explicitly changed. Malformed lines and invalid strict settings (drive paths,
+  `fdN_type`, and `memory_kb`) are logged as `vm_config_problem` with the first
+  problem kept, while later valid lines are still read so VM copy, rename, and
+  delete still see every drive. Loading a VM logs `vm_loaded` with its `path`,
+  `video_adapter`, `memory_kb` and `speed`.
 - **A drive can be left out of the machine**, by leaving it out of
   `vm.cfg`. Floppy disk 1 is always there, `fd1=""` or not named holding no
   disk. Floppy disk 2 not named is not there: the BIOS's switches report one
@@ -484,9 +494,12 @@ PICO_SDK_PATH=/usr/share/pico-sdk ./pico/picocalc/build.sh pico2
   `system_clock_mhz` (`250`, `300` or `360`, `250` without it), applied at
   power on before peripherals start. Each key read is logged as
   `settings_key`, with its value. A key it does not know is logged as
-  `settings_key_ignored` and skipped, so a file written by a later firmware
-  still reads. A problem, such as a bad value, is logged as
-  `settings_problem`.
+  `settings_key_ignored` and skipped, and an unknown `font` or
+  `system_clock_mhz` value is logged as `settings_value_ignored` and keeps its
+  default, so a file written by another board or a later firmware still reads.
+  Any malformed line or out-of-range value is logged as `settings_problem`
+  (only the first problem is shown), while the rest of the file is still read
+  and applied.
 - **At power on, with a card, the menu lists its VMs**, before the VM
   exists, then a separator line, Manage VMs - see below - USB mass storage -
   see "The USB device" - and Settings (which holds System clock, Font, Display
@@ -498,9 +511,10 @@ PICO_SDK_PATH=/usr/share/pico-sdk ./pico/picocalc/build.sh pico2
   separator, and nothing counts down or starts by itself; the built-in floppy boots only without a
   card. Every page reached from the list is drawn the list's
   size, as there is no guest's screen yet to draw under a smaller box. A file that does not read keeps
-  the list up with its problem on the keys row - `BROKEN: line 2: video_adapter
-  is not cga or mda` - as do bad settings, which start the countdown anyway
-  with what was read. A `boot_default` naming no VM is one, and the
+  the list up with its problem on the keys row - `BROKEN: line 2: memory_kb is
+  not 64 to 640 in steps of 16` - as do bad settings, which still apply the
+  rest of `yax86.cfg` (including `boot_default`) and start the countdown with
+  the first problem shown. A `boot_default` naming no VM is one, and the
   first VM listed is the default instead, so a mistyped name still
   boots. Unless `boot_delay` is `never`, the countdown is what lets a board
   left alone, or a host measuring the boot, still boot. `shared/ui/launcher_menu_screen.c` is

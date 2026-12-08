@@ -50,6 +50,10 @@ static char g_name[kFSMaxFolderName + 1];
 static uint8_t g_name_length;
 static VMDriveChoice g_drives[kNumVMDrives];
 static VMMachine g_machine;
+// Set by the video adapter / speed choosers when the user explicitly selects a
+// value, clearing any has_unknown_* flag so the chosen value is saved.
+static bool g_did_choose_video_adapter;
+static bool g_did_choose_speed;
 
 // The form's first item: its name for a new VM; for an existing one, at
 // the memory size. g_list_box.selected counts from it.
@@ -84,7 +88,11 @@ ScreenResult VMConfigScreenOpenNew(VMManager* vm_manager) {
       .video_adapter = Y_VIDEO_ADAPTER_CGA,
       .memory_kb = kVMDefaultMemoryKB,
       .speed = kVMSpeed1x,
+      .has_unknown_video_adapter = false,
+      .has_unknown_speed = false,
   };
+  g_did_choose_video_adapter = false;
+  g_did_choose_speed = false;
   SelectItem(kFormName);
   return ScreenOpen(&kVMConfigScreen);
 }
@@ -112,7 +120,11 @@ ScreenResult VMConfigScreenOpenExisting(VMManager* vm_manager, uint8_t index) {
       .video_adapter = config.video_adapter,
       .memory_kb = config.memory_kb,
       .speed = config.speed,
+      .has_unknown_video_adapter = config.has_unknown_video_adapter,
+      .has_unknown_speed = config.has_unknown_speed,
   };
+  g_did_choose_video_adapter = false;
+  g_did_choose_speed = false;
   SelectItem(kFormMemory);
   return ScreenOpen(&kVMConfigScreen);
 }
@@ -251,10 +263,11 @@ static ScreenResult OnSelect(void) {
         &g_machine.memory_kb, g_vm_manager->config.direct_memory_limit_bytes);
   }
   if (item == kFormVideoAdapter) {
-    return VMVideoAdapterScreenOpen(&g_machine.video_adapter);
+    return VMVideoAdapterScreenOpen(
+        &g_machine.video_adapter, &g_did_choose_video_adapter);
   }
   if (item == kFormSpeed) {
-    return VMSpeedScreenOpen(&g_machine.speed, true);
+    return VMSpeedScreenOpen(&g_machine.speed, true, &g_did_choose_speed);
   }
   const uint8_t drive = (uint8_t)(item - kFormDriveA);
   return VMDriveConfigScreenOpen(g_vm_manager, drive, &g_drives[drive]);
@@ -352,9 +365,22 @@ static const char* PageName(void) {
   return g_is_existing ? "vm_configure" : "vm_create";
 }
 
+static ScreenResult OnResume(void) {
+  if (g_did_choose_video_adapter) {
+    g_did_choose_video_adapter = false;
+    g_machine.has_unknown_video_adapter = false;
+  }
+  if (g_did_choose_speed) {
+    g_did_choose_speed = false;
+    g_machine.has_unknown_speed = false;
+  }
+  return ScreenStays();
+}
+
 const Screen kVMConfigScreen = {
     .on_key = OnKey,
     .on_draw = OnDraw,
+    .on_resume = OnResume,
     .hint = Hint,
     .page_name = PageName,
     .is_dirty = &g_list_box.is_dirty,

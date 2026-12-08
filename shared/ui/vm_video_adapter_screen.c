@@ -18,11 +18,17 @@ extern const Screen kVMVideoAdapterScreen;
 
 // The list box: the item selected, and whether it is out of date.
 static ListBox g_list_box;
-// The form's choice for the video adapter.
+// The form's choice for the video adapter, and an optional flag set when the
+// user explicitly selects one (rather than backing out).
 static YVideoAdapter* g_chosen;
+static bool* g_did_choose;
 
-ScreenResult VMVideoAdapterScreenOpen(YVideoAdapter* chosen) {
+ScreenResult VMVideoAdapterScreenOpen(YVideoAdapter* chosen, bool* did_choose) {
   g_chosen = chosen;
+  g_did_choose = did_choose;
+  if (g_did_choose != NULL) {
+    *g_did_choose = false;
+  }
   g_list_box.selected = 0;
   for (uint8_t i = 0; i < Y_VIDEO_NUM_ADAPTERS; ++i) {
     if (kAdapters[i] == *g_chosen) {
@@ -37,6 +43,9 @@ static ScreenResult OnKey(UIKeyEvent event) {
   switch (ListBoxHandleKeyEvent(&g_list_box, event, Y_VIDEO_NUM_ADAPTERS)) {
     case kListBoxActionSelect:
       *g_chosen = kAdapters[g_list_box.selected];
+      if (g_did_choose != NULL) {
+        *g_did_choose = true;
+      }
       return ScreenBack();
     case kListBoxActionBack:
       return ScreenBack();

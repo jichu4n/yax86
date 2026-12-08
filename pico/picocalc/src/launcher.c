@@ -118,7 +118,7 @@ static __noinline bool ReadSettings(uint8_t* default_vm) {
   DisplayPowerApplySettings(g_settings);
   DisplaySetFont(g_settings->font);
   *default_vm = 0;
-  if (was_read && g_settings->boot_default[0] != '\0') {
+  if (g_settings->boot_default[0] != '\0') {
     // Past the list's end, the first is the default instead.
     const uint8_t index = VMListFind(g_vms, g_settings->boot_default);
     if (index < kVMListMaxVMs) {

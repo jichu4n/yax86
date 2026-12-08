@@ -34,7 +34,7 @@ ScreenResult VMDeleteScreenOpen(VMManager* vm_manager, uint8_t index) {
   g_vm = index;
   VMOpsFatFsDescribe(
       vm_manager->config.vms, &vm_manager->config.vms->vms[index],
-      VMManagerLogIgnoredKey, vm_manager, &g_contents);
+      VMManagerLogIgnored, vm_manager, &g_contents);
   g_list_box.selected = kDeleteCancel;
   return ScreenOpen(&kVMDeleteScreen);
 }

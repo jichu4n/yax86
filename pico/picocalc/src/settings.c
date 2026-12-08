@@ -2,12 +2,13 @@
 
 #include <stdio.h>
 #include <string.h>
+#include <strings.h>
 
 #include "core/platform.h"
-#include "shared/fs/fs_fatfs.h"
 #include "hardware/clocks.h"
 #include "pico/platform.h"
 #include "runtime_log.h"
+#include "shared/fs/fs_fatfs.h"
 
 static const char kSettingsPath[] = "yax86/yax86.cfg";
 static const char kBootDefaultKey[] = "boot_default";
@@ -92,7 +93,6 @@ static bool TakeSettingsPair(
       "settings_key", Y_LOG_STRING("key", key), Y_LOG_STRING("value", value));
   if (strcmp(key, kBootDefaultKey) == 0) {
     VMEntry entry;
-    settings->boot_default[0] = '\0';
     if (value[0] != '\0' && !VMEntryMake(value, &entry)) {
       snprintf(
           problem, kConfigFileProblemLength + 1,
@@ -104,7 +104,7 @@ static bool TakeSettingsPair(
     return true;
   }
   if (strcmp(key, kBootDelayKey) == 0) {
-    if (strcmp(value, kBootDelayNeverValue) == 0) {
+    if (strcasecmp(value, kBootDelayNeverValue) == 0) {
       settings->boot_delay = kSettingsBootDelayNever;
       return true;
     }
@@ -121,8 +121,9 @@ static bool TakeSettingsPair(
   }
   if (strcmp(key, kFontKey) == 0) {
     if (!Font4x10FromName(value, &settings->font)) {
-      snprintf(problem, kConfigFileProblemLength + 1, "no font %s", value);
-      return false;
+      SYSTEM_WARN(
+          "settings_value_ignored", Y_LOG_STRING("key", kFontKey),
+          Y_LOG_STRING("value", value));
     }
     return true;
   }
@@ -171,10 +172,9 @@ static bool TakeSettingsPair(
   }
   if (strcmp(key, kSystemClockKey) == 0) {
     if (!SettingsSystemClockFromName(value, &settings->system_clock)) {
-      snprintf(
-          problem, kConfigFileProblemLength + 1,
-          "system_clock_mhz is not 250, 300 or 360");
-      return false;
+      SYSTEM_WARN(
+          "settings_value_ignored", Y_LOG_STRING("key", kSystemClockKey),
+          Y_LOG_STRING("value", value));
     }
     return true;
   }
@@ -198,22 +198,22 @@ static bool ReadFile(
   settings->system_clock = kSystemClockDefault;
   const ConfigFileResult result =
       ConfigFileRead(kSettingsPath, TakeSettingsPair, settings, problem);
+  bool ok = result != kConfigFileProblem;
   if (result == kConfigFileMissing) {
     problem[0] = '\0';
-  }
-  if (result == kConfigFileProblem) {
-    return false;
   }
   VMEntry entry;
   if (settings->boot_default[0] != '\0' &&
       (!VMEntryMake(settings->boot_default, &entry) || !FSExists(entry.path))) {
-    snprintf(
-        problem, kConfigFileProblemLength + 1, "no VM named %s",
-        settings->boot_default);
+    if (ok) {
+      snprintf(
+          problem, kConfigFileProblemLength + 1, "no VM named %s",
+          settings->boot_default);
+      ok = false;
+    }
     settings->boot_default[0] = '\0';
-    return false;
   }
-  return true;
+  return ok;
 }
 
 bool SettingsRead(

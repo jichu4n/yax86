@@ -1,14 +1,17 @@
 // Pure parser and surgical updater for logfmt configuration files: lines of
-// key=value pairs, any number to a line, with a line starting with # a comment.
+// key=value pairs, any number to a line, with '#' starting a comment after
+// leading whitespace or after a value.
 //
 //   # Settings for the whole card
 //   boot_default=DOS330
-//   boot_delay=5
+//   boot_delay=5 # seconds
 //
 // A file is parsed whole, handing each pair to a caller callback, and updated
 // by setting keys to new values while leaving comments, other pairs and line
-// endings as they were. Storage I/O lives in a separate adapter (such as
-// config_file_fatfs.h).
+// endings as they were. Both reading and updating share one tokenizer: tabs
+// count as spaces, a leading UTF-8 BOM is stripped, spaces around '=' are
+// accepted, and keys are matched case-insensitively. Storage I/O lives in a
+// separate adapter (such as config_file_fatfs.h).
 #ifndef YAX86_SHARED_CONFIG_CONFIG_FILE_H
 #define YAX86_SHARED_CONFIG_CONFIG_FILE_H
 
@@ -55,9 +58,12 @@ typedef struct ConfigFileSetting {
 } ConfigFileSetting;
 
 // Parse NUL-terminated config text in place, handing each key=value pair to
-// take in the order written. Lines starting with '#' are comments. Returns
-// false, with problem describing the line number ("line 2: ..."), if a line is
-// malformed or take rejects a pair.
+// take in the order written (with ASCII uppercase in keys folded to lowercase).
+// Leading UTF-8 BOMs are skipped, tabs count as spaces, spaces around '=' are
+// accepted, and '#' starts a comment after leading whitespace or after a value.
+// Malformed lines and rejected pairs are skipped so later valid lines are still
+// read; returns false with problem describing the first line that failed
+// ("line 2: ...").
 bool ConfigFileParse(
     char* text, ConfigFileTakePair take, void* context,
     char problem[kConfigFileProblemLength + 1]);
@@ -66,10 +72,11 @@ bool ConfigFileParse(
 // new file) and write the resulting file contents into output (up to
 // output_size - 1 bytes, NUL-terminated, at most kConfigFileMaxBytes bytes),
 // storing the byte count in *output_length. Every existing pair matching a key
-// takes the new value where it stands - the last read is the one that counts -
-// a key with no pair gains a line at the end, and a NULL value removes the pair
-// and drops any line left blank. Comments, untouched pairs, and CRLF vs LF line
-// endings are preserved. Returns false, with problem described, if
+// (case-insensitively) takes the new value where it stands - the last read is
+// the one that counts - a key with no pair gains a line at the end, and a NULL
+// value removes the pair and drops any line left blank. A leading UTF-8 BOM is
+// stripped; comments, untouched pairs, and CRLF vs LF line endings are
+// preserved. Returns false, with problem described, if
 // num_settings > kConfigFileMaxSettings or the result does not fit.
 bool ConfigFileFormatUpdate(
     const char* input, const ConfigFileSetting* settings, uint8_t num_settings,

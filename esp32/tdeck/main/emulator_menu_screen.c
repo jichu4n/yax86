@@ -92,7 +92,7 @@ static ScreenResult OnKey(UIKeyEvent event) {
         case kMainSpeed:
           g_speed_choice = *g_config->speed;
           g_is_choosing_speed = true;
-          return VMSpeedScreenOpen(&g_speed_choice, false);
+          return VMSpeedScreenOpen(&g_speed_choice, false, NULL);
         case kMainDisplayBrightness:
           return DisplayBrightnessScreenOpen(&g_config->settings);
         case kMainKeyboardBacklight:

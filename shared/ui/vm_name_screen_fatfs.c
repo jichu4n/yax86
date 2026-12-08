@@ -54,8 +54,8 @@ static Y_NOINLINE ScreenResult Rename(void) {
   char problem[kVMProblemLength + 1];
   const VMOpsBootDefault boot_default = VMManagerBootDefault(g_vm_manager);
   const VMOpsResult result = VMOpsFatFsRename(
-      g_vm_manager->config.vms, &boot_default, &vm, g_name,
-      VMManagerLogIgnoredKey, g_vm_manager, &renamed, problem);
+      g_vm_manager->config.vms, &boot_default, &vm, g_name, VMManagerLogIgnored,
+      g_vm_manager, &renamed, problem);
   if (result == kVMOpsRefused) {
     VMManagerSetProblem(g_vm_manager, problem);
     return ScreenStays();
@@ -85,7 +85,7 @@ static Y_NOINLINE ScreenResult Clone(void) {
   const uint64_t start_us = VMManagerNowUs(g_vm_manager);
   FSTransfer transfer = VMManagerBeginCopy(g_vm_manager, "Clone", what);
   const VMOpsResult result = VMOpsFatFsClone(
-      &vm, g_name, &transfer, VMManagerLogIgnoredKey, g_vm_manager, &copy,
+      &vm, g_name, &transfer, VMManagerLogIgnored, g_vm_manager, &copy,
       problem);
   VMManagerEndCopy(g_vm_manager);
   if (result == kVMOpsRefused) {
