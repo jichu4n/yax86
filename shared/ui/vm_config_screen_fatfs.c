@@ -11,6 +11,7 @@
 #include "shared/disk/disk_image_fatfs.h"
 #include "shared/ui/box.h"
 #include "shared/ui/list_box.h"
+#include "shared/ui/ui_hints.h"
 #include "shared/ui/vm_drive_config_screen_fatfs.h"
 #include "shared/ui/vm_memory_screen.h"
 #include "shared/ui/vm_speed_screen.h"
@@ -19,11 +20,6 @@
 enum {
   kMicrosecondsPerMillisecond = 1000,
 };
-
-static const char kDefaultFormNameHint[] =
-    "Type the name  \x18\x19=Move  Backspace=Erase  Esc=Cancel";
-static const char kDefaultFormHint[] =
-    "\x18\x19=Move  Enter=Select  Esc=Cancel";
 
 typedef enum FormItem {
   kFormName = 0,
@@ -251,28 +247,14 @@ static ScreenResult OnSelect(void) {
     return ScreenStays();
   }
   if (item == kFormMemory) {
-    const VMMemoryScreenConfig config = {
-        .chosen = &g_machine.memory_kb,
-        .direct_memory_limit_bytes =
-            g_vm_manager->config.direct_memory_limit_bytes,
-        .hint = g_vm_manager->config.list_hint,
-    };
-    return VMMemoryScreenOpen(&config);
+    return VMMemoryScreenOpen(
+        &g_machine.memory_kb, g_vm_manager->config.direct_memory_limit_bytes);
   }
   if (item == kFormVideoAdapter) {
-    const VMVideoAdapterScreenConfig config = {
-        .chosen = &g_machine.video_adapter,
-        .hint = g_vm_manager->config.list_hint,
-    };
-    return VMVideoAdapterScreenOpen(&config);
+    return VMVideoAdapterScreenOpen(&g_machine.video_adapter);
   }
   if (item == kFormSpeed) {
-    const VMSpeedScreenConfig config = {
-        .chosen = &g_machine.speed,
-        .is_list_sized = true,
-        .hint = g_vm_manager->config.list_hint,
-    };
-    return VMSpeedScreenOpen(&config);
+    return VMSpeedScreenOpen(&g_machine.speed, true);
   }
   const uint8_t drive = (uint8_t)(item - kFormDriveA);
   return VMDriveConfigScreenOpen(g_vm_manager, drive, &g_drives[drive]);
@@ -362,13 +344,8 @@ static void OnDraw(Box* box) {
 }
 
 static const char* Hint(void) {
-  if (SelectedItem() == kFormName) {
-    return g_vm_manager->config.form_name_hint != NULL
-               ? g_vm_manager->config.form_name_hint
-               : kDefaultFormNameHint;
-  }
-  return g_vm_manager->config.form_hint != NULL ? g_vm_manager->config.form_hint
-                                                : kDefaultFormHint;
+  return UIHintText(
+      SelectedItem() == kFormName ? kUIHintFormName : kUIHintForm);
 }
 
 static const char* PageName(void) {

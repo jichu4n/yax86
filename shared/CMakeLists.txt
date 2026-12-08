@@ -99,6 +99,7 @@ add_library(yax86_shared_ui STATIC
   ui/question_screen.c
   ui/screen.c
   ui/status_screen.c
+  ui/ui_hints.c
   ui/vm_floppy_type_screen.c
   ui/vm_memory_screen.c
   ui/vm_speed_screen.c

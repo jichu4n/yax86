@@ -10,6 +10,7 @@
 #include "shared/ui/box.h"
 #include "shared/ui/browser_screen_fatfs.h"
 #include "shared/ui/list_box.h"
+#include "shared/ui/ui_hints.h"
 #include "shared/ui/vm_floppy_type_screen.h"
 #include "shared/vm/vm_config.h"
 
@@ -161,12 +162,9 @@ static ScreenResult OnSelect(void) {
   const DriveItem choice = Choices(&num_choices)[g_list_box.selected];
   if (choice == kDriveFloppyType) {
     g_is_choosing_type = true;
-    const VMFloppyTypeScreenConfig type_config = {
-        .chosen = &g_choice->floppy_type,
-        .is_present = g_drive == kVMDriveFD2 ? &g_choice->is_present : NULL,
-        .hint = g_vm_manager->config.list_hint,
-    };
-    return VMFloppyTypeScreenOpen(&type_config);
+    return VMFloppyTypeScreenOpen(
+        &g_choice->floppy_type,
+        g_drive == kVMDriveFD2 ? &g_choice->is_present : NULL);
   }
   if (choice == kDriveFloppyImage || choice == kDriveHardDiskImage) {
     char folder[kFSMaxPath + 1];
@@ -181,7 +179,6 @@ static ScreenResult OnSelect(void) {
         .folder = folder,
         .current = g_choice->path,
         .in_drives = NULL,
-        .hint = g_vm_manager->config.browser_hint,
         .path = g_found_path,
         .size = &g_found_size,
     };
@@ -280,10 +277,7 @@ static void OnDraw(Box* box) {
       g_list_box.selected, true);
 }
 
-static const char* Hint(void) {
-  return g_vm_manager->config.list_hint != NULL ? g_vm_manager->config.list_hint
-                                                : kListBoxHint;
-}
+static const char* Hint(void) { return UIHintText(kUIHintList); }
 
 static const char* PageName(void) { return "vm_drive_config"; }
 

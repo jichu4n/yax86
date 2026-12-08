@@ -73,6 +73,7 @@ idf_component_register(
         "${YAX86_ROOT}/shared/ui/question_screen.c"
         "${YAX86_ROOT}/shared/ui/screen.c"
         "${YAX86_ROOT}/shared/ui/status_screen.c"
+        "${YAX86_ROOT}/shared/ui/ui_hints.c"
         "${YAX86_ROOT}/shared/ui/vm_config_screen_fatfs.c"
         "${YAX86_ROOT}/shared/ui/vm_delete_screen_fatfs.c"
         "${YAX86_ROOT}/shared/ui/vm_drive_config_screen_fatfs.c"

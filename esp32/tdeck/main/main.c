@@ -22,6 +22,7 @@
 #include "sdcard.h"
 #include "settings.h"
 #include "shared/ui/browser_screen_fatfs.h"
+#include "shared/ui/ui_hints.h"
 #include "shared/vm/vm_config.h"
 #include "shared/vm/vm_list_fatfs.h"
 #include "speaker.h"
@@ -37,6 +38,17 @@ enum {
 EXT_RAM_BSS_ATTR static VMList g_vms;
 EXT_RAM_BSS_ATTR static VMConfig g_vm;
 EXT_RAM_BSS_ATTR static FileBrowser g_file_browser;
+EXT_RAM_BSS_ATTR static UIHints g_ui_hints;
+
+static const UIKeyNames kTDeckKeyNames = {
+    .select = "Click/Enter",
+    .confirm = "Enter",
+    .back = "Bksp",
+    .cancel = "$+Click",
+    .erase = "Bksp",
+    .up = "Bksp",
+    .dismiss = "Click/Bksp",
+};
 
 static bool IsCardMountedForBrowser(void) {
   SdcardWaitReadTest();
@@ -59,6 +71,7 @@ void app_main(void) {
   DisplayStart(kFont4x9Default);
   // After the display, which brings up the SPI bus the card shares.
   const SdcardInfo sd = SdcardStart();
+  UIHintsSetKeyNames(&kTDeckKeyNames, &g_ui_hints);
   BrowserScreenSetStorage(&g_file_browser, IsCardMountedForBrowser);
   Settings settings;
   char settings_problem[kConfigFileProblemLength + 1];

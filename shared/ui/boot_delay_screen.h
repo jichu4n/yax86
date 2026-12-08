@@ -19,17 +19,10 @@ enum {
   kBootDelayNever = UINT8_MAX,
 };
 
-typedef struct BootDelayScreenConfig {
-  // Initial boot delay in seconds (0..60 or kBootDelayNever), and overwritten
-  // with the chosen preset when the user selects one. Must outlive the open
-  // screen.
-  uint8_t* chosen;
-  // Key legend for the status row, or NULL for kListBoxHint.
-  const char* hint;
-} BootDelayScreenConfig;
-
-// Open the boot delay chooser screen.
-ScreenResult BootDelayScreenOpen(const BootDelayScreenConfig* config);
+// Show the boot delay presets, with the preset matching or closest to *chosen
+// selected. Choosing one writes it (0..60 or kBootDelayNever) to *chosen
+// before going back. chosen must outlive the open screen.
+ScreenResult BootDelayScreenOpen(uint8_t* chosen);
 
 #ifdef __cplusplus
 }

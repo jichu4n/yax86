@@ -10,6 +10,7 @@
 #include "runtime_log.h"
 #include "shared/ui/box.h"
 #include "shared/ui/list_box.h"
+#include "shared/ui/ui_hints.h"
 #include "status_bar.h"
 #include "text.h"
 #include "vm_config.h"
@@ -84,7 +85,7 @@ static void OnDraw(DisplayBox* box) {
       kNumSystemClocks, g_list_box.selected, true);
 }
 
-static const char* Hint(void) { return kListBoxHint; }
+static const char* Hint(void) { return UIHintText(kUIHintList); }
 
 static const char* PageName(void) { return "system_clock"; }
 

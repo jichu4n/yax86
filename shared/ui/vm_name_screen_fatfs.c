@@ -7,15 +7,11 @@
 #include "core/util.h"
 #include "shared/ui/box.h"
 #include "shared/ui/list_box.h"
+#include "shared/ui/ui_hints.h"
 
 enum {
   kMicrosecondsPerMillisecond = 1000,
 };
-
-static const char kDefaultRenameHint[] =
-    "Enter=Rename  Backspace=Erase  Esc=Cancel";
-static const char kDefaultCloneHint[] =
-    "Enter=Clone  Backspace=Erase  Esc=Cancel";
 
 extern const Screen kVMNameScreen;
 
@@ -58,7 +54,8 @@ static Y_NOINLINE ScreenResult Rename(void) {
   char problem[kVMProblemLength + 1];
   const VMOpsBootDefault boot_default = VMManagerBootDefault(g_vm_manager);
   const VMOpsResult result = VMOpsFatFsRename(
-      g_vm_manager->config.vms, &boot_default, &vm, g_name, &renamed, problem);
+      g_vm_manager->config.vms, &boot_default, &vm, g_name,
+      VMManagerLogIgnoredKey, g_vm_manager, &renamed, problem);
   if (result == kVMOpsRefused) {
     VMManagerSetProblem(g_vm_manager, problem);
     return ScreenStays();
@@ -87,8 +84,9 @@ static Y_NOINLINE ScreenResult Clone(void) {
   snprintf(what, sizeof(what), "Copying %s to %s...", vm.name, g_name);
   const uint64_t start_us = VMManagerNowUs(g_vm_manager);
   FSTransfer transfer = VMManagerBeginCopy(g_vm_manager, "Clone", what);
-  const VMOpsResult result =
-      VMOpsFatFsClone(&vm, g_name, &transfer, &copy, problem);
+  const VMOpsResult result = VMOpsFatFsClone(
+      &vm, g_name, &transfer, VMManagerLogIgnoredKey, g_vm_manager, &copy,
+      problem);
   VMManagerEndCopy(g_vm_manager);
   if (result == kVMOpsRefused) {
     VMManagerSetProblem(g_vm_manager, problem);
@@ -171,14 +169,7 @@ static void OnDraw(Box* box) {
 }
 
 static const char* Hint(void) {
-  if (g_is_cloning) {
-    return g_vm_manager->config.clone_hint != NULL
-               ? g_vm_manager->config.clone_hint
-               : kDefaultCloneHint;
-  }
-  return g_vm_manager->config.rename_hint != NULL
-             ? g_vm_manager->config.rename_hint
-             : kDefaultRenameHint;
+  return UIHintText(g_is_cloning ? kUIHintClone : kUIHintRename);
 }
 
 static const char* PageName(void) { return "vm_name"; }

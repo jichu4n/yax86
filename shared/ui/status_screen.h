@@ -46,8 +46,6 @@ typedef struct StatusScreenConfig {
   StatusScreenDescribe describe;
   // Monotonic microsecond clock for periodic refresh.
   StatusScreenClock now_us;
-  // Key legend for the status row, or NULL for "Esc=Back".
-  const char* hint;
 } StatusScreenConfig;
 
 // Show the status page using config. config and the pointers inside it must

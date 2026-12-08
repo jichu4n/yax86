@@ -72,8 +72,6 @@ typedef struct LauncherMenuScreenConfig {
   uint32_t countdown_ms;
   // Monotonic clock in microseconds, for the auto-boot countdown.
   uint64_t (*now_us)(void);
-  // Key legend for the status row, or NULL for "\x18\x19=Move  Enter=Select".
-  const char* hint;
   // Written when the menu closes. Must outlive the open menu.
   LauncherMenuExit* exit;
 } LauncherMenuScreenConfig;

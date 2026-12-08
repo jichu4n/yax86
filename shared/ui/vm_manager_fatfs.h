@@ -41,11 +41,6 @@ typedef struct VMManagerConfig {
   // Optional callback to re-read vms after a card change (e.g. mounting the
   // card lazily first). When NULL, VMListFatFsRead(vms) is called directly.
   void (*refresh_vms)(VMList* vms, void* context);
-  // Optional callback to read a VM's vm.cfg (e.g. logging unknown keys). When
-  // NULL, VMConfigFatFsRead() is called directly.
-  bool (*read_vm_config)(
-      const VMEntry* vm, VMConfig* config, char problem[kVMProblemLength + 1],
-      void* context);
   // Optional pointer to the board's current default VM name (e.g.
   // settings->boot_default) and callback to save it on rename or delete. Both
   // must be non-NULL to keep the default VM in sync.
@@ -63,18 +58,10 @@ typedef struct VMManagerConfig {
   void (*draw_progress)(
       const char* title, const char* what, uint64_t done, uint64_t total,
       void* context);
-  // Optional logger and log module for VM lifecycle events. Both must be
-  // non-NULL to emit log lines.
+  // Optional logger and log module for VM lifecycle events and ignored vm.cfg
+  // keys. Both must be non-NULL to emit log lines.
   YLogger* logger;
   const YLogModule* log_module;
-  // Optional status-row key legends; NULL selects each screen's default hint.
-  // Any non-NULL string must outlive the Manage VMs flow.
-  const char* list_hint;
-  const char* browser_hint;
-  const char* form_hint;
-  const char* form_name_hint;
-  const char* rename_hint;
-  const char* clone_hint;
 } VMManagerConfig;
 
 typedef struct VMManager {
@@ -100,8 +87,12 @@ void VMManagerShowProblem(
     const VMManager* vm_manager, const char* event, const VMEntry* vm,
     const char* problem);
 
-// Read vm's configuration using config.read_vm_config if set, otherwise
-// VMConfigFatFsRead().
+// VMConfigOnIgnoredKey callback taking a const VMManager* as context and
+// logging `vm_config_key_ignored` when logger and log_module are set.
+void VMManagerLogIgnoredKey(const char* path, const char* key, void* context);
+
+// Read vm's configuration via VMConfigFatFsRead(), logging unknown keys
+// through VMManagerLogIgnoredKey().
 bool VMManagerReadConfig(
     const VMManager* vm_manager, const VMEntry* vm, VMConfig* config,
     char problem[kVMProblemLength + 1]);

@@ -12,6 +12,7 @@
 #include "shared/ui/browser_screen_fatfs.h"
 #include "shared/ui/floppy_drive_screen_fatfs.h"
 #include "shared/ui/list_box.h"
+#include "shared/ui/ui_hints.h"
 
 namespace {
 
@@ -149,7 +150,6 @@ TEST_F(FileBrowserFatFsTest, BrowserScreenNavigatesSelectsAndReopens) {
       .folder = "",
       .current = nullptr,
       .in_drives = nullptr,
-      .hint = nullptr,
       .path = chosen,
       .size = &size,
   };
@@ -158,7 +158,7 @@ TEST_F(FileBrowserFatFsTest, BrowserScreenNavigatesSelectsAndReopens) {
   ASSERT_TRUE(ScreenStackShow(&stack, BrowserScreenOpen(&config)));
   EXPECT_STREQ(chosen, "");
   EXPECT_STREQ(ScreenStackPageName(&stack), "browse");
-  EXPECT_STREQ(ScreenStackHint(&stack), kBrowserScreenDefaultHint);
+  EXPECT_STREQ(ScreenStackHint(&stack), UIHintText(kUIHintBrowser));
 
   // Enter opens the DISKS folder (staying on the browser screen).
   ASSERT_TRUE(ScreenStackHandleKey(&stack, UIKeyEvent{kUIKeyEnter, true}));
@@ -232,15 +232,13 @@ TEST_F(
       .floppy_image = FakeFloppyImage,
       .insert_floppy = FakeInsertFloppy,
       .eject_floppy = FakeEjectFloppy,
-      .hint = "DriveHint",
-      .browser_hint = "BrowseHint",
   };
 
   ScreenStack stack = {};
   ASSERT_TRUE(
       ScreenStackShow(&stack, FloppyDriveScreenOpen(&config, kFloppyDriveA)));
   EXPECT_STREQ(ScreenStackPageName(&stack), "fd1");
-  EXPECT_STREQ(ScreenStackHint(&stack), "DriveHint");
+  EXPECT_STREQ(ScreenStackHint(&stack), UIHintText(kUIHintList));
 
   Box box = {};
   EXPECT_TRUE(ScreenStackDraw(&stack, &box));
@@ -264,10 +262,10 @@ TEST_F(
       RowText(box.text[6], box.columns).find("Choose disk image"),
       std::string::npos);
 
-  // Select Choose disk image -> opens browser in yax86 with custom hint.
+  // Select Choose disk image -> opens browser in yax86.
   ASSERT_TRUE(ScreenStackHandleKey(&stack, UIKeyEvent{kUIKeyEnter, true}));
   EXPECT_STREQ(ScreenStackPageName(&stack), "browse");
-  EXPECT_STREQ(ScreenStackHint(&stack), "BrowseHint");
+  EXPECT_STREQ(ScreenStackHint(&stack), UIHintText(kUIHintBrowser));
   EXPECT_STREQ(browser.list.path, "yax86");
 
   // Move past ".." to DOS.IMG and select -> calls insert_floppy and closes.

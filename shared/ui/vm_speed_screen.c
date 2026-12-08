@@ -5,6 +5,7 @@
 
 #include "shared/ui/box.h"
 #include "shared/ui/list_box.h"
+#include "shared/ui/ui_hints.h"
 
 // Listed in menu order: 4.77MHz first, the default, then Max.
 static const VMSpeed kSpeeds[kNumVMSpeeds] = {
@@ -19,12 +20,10 @@ static ListBox g_list_box;
 // Where the chosen speed is written on selection.
 static VMSpeed* g_chosen;
 static bool g_is_list_sized;
-static const char* g_hint;
 
-ScreenResult VMSpeedScreenOpen(const VMSpeedScreenConfig* config) {
-  g_chosen = config->chosen;
-  g_is_list_sized = config->is_list_sized;
-  g_hint = config->hint != NULL ? config->hint : kListBoxHint;
+ScreenResult VMSpeedScreenOpen(VMSpeed* chosen, bool is_list_sized) {
+  g_chosen = chosen;
+  g_is_list_sized = is_list_sized;
   g_list_box.selected = 0;
   for (uint8_t i = 0; i < kNumVMSpeeds; ++i) {
     if (kSpeeds[i] == *g_chosen) {
@@ -57,7 +56,7 @@ static void OnDraw(Box* box) {
       g_is_list_sized);
 }
 
-static const char* Hint(void) { return g_hint; }
+static const char* Hint(void) { return UIHintText(kUIHintList); }
 
 static const char* PageName(void) { return "vm_speed"; }
 

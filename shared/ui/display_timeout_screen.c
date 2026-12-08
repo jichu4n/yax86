@@ -6,6 +6,7 @@
 
 #include "shared/ui/box.h"
 #include "shared/ui/list_box.h"
+#include "shared/ui/ui_hints.h"
 
 typedef struct TimeoutPreset {
   const char* label;
@@ -25,7 +26,6 @@ enum {
 extern const Screen kDisplayTimeoutScreen;
 
 static uint16_t* g_chosen;
-static const char* g_hint;
 static ListBox g_list_box;
 
 // Index of the preset matching seconds, or the closest non-zero preset for a
@@ -51,10 +51,8 @@ static uint8_t PresetForSeconds(uint16_t seconds) {
   return best;
 }
 
-ScreenResult DisplayTimeoutScreenOpen(
-    const DisplayTimeoutScreenConfig* config) {
-  g_chosen = config->chosen;
-  g_hint = config->hint != NULL ? config->hint : kListBoxHint;
+ScreenResult DisplayTimeoutScreenOpen(uint16_t* chosen) {
+  g_chosen = chosen;
   g_list_box.selected = PresetForSeconds(*g_chosen);
   return ScreenOpen(&kDisplayTimeoutScreen);
 }
@@ -81,7 +79,7 @@ static void OnDraw(Box* box) {
       true);
 }
 
-static const char* Hint(void) { return g_hint; }
+static const char* Hint(void) { return UIHintText(kUIHintList); }
 
 static const char* PageName(void) { return "display_timeout"; }
 

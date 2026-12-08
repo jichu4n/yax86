@@ -12,16 +12,10 @@
 extern "C" {
 #endif  // __cplusplus
 
-typedef struct DisplayTimeoutScreenConfig {
-  // Initial timeout in seconds (0 for never), and overwritten with the chosen
-  // preset when the user selects one. Must outlive the open screen.
-  uint16_t* chosen;
-  // Key legend for the status row, or NULL for kListBoxHint.
-  const char* hint;
-} DisplayTimeoutScreenConfig;
-
-// Open the display timeout chooser screen.
-ScreenResult DisplayTimeoutScreenOpen(const DisplayTimeoutScreenConfig* config);
+// Show the display timeout presets, with the preset matching or closest to
+// *chosen selected. Choosing one writes it in seconds (0 for Never) to *chosen
+// before going back. chosen must outlive the open screen.
+ScreenResult DisplayTimeoutScreenOpen(uint16_t* chosen);
 
 #ifdef __cplusplus
 }

@@ -6,6 +6,7 @@
 
 #include "shared/ui/box.h"
 #include "shared/ui/list_box.h"
+#include "shared/ui/ui_hints.h"
 
 typedef struct BootDelayPreset {
   const char* label;
@@ -27,7 +28,6 @@ enum {
 extern const Screen kBootDelayScreen;
 
 static uint8_t* g_chosen;
-static const char* g_hint;
 static ListBox g_list_box;
 
 // Index of the preset matching boot_delay, or the closest numbered preset for
@@ -54,9 +54,8 @@ static uint8_t PresetForBootDelay(uint8_t boot_delay) {
   return best;
 }
 
-ScreenResult BootDelayScreenOpen(const BootDelayScreenConfig* config) {
-  g_chosen = config->chosen;
-  g_hint = config->hint != NULL ? config->hint : kListBoxHint;
+ScreenResult BootDelayScreenOpen(uint8_t* chosen) {
+  g_chosen = chosen;
   g_list_box.selected = PresetForBootDelay(*g_chosen);
   return ScreenOpen(&kBootDelayScreen);
 }
@@ -83,7 +82,7 @@ static void OnDraw(Box* box) {
       true);
 }
 
-static const char* Hint(void) { return g_hint; }
+static const char* Hint(void) { return UIHintText(kUIHintList); }
 
 static const char* PageName(void) { return "boot_delay"; }
 

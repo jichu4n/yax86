@@ -11,6 +11,7 @@
 #include "shared/ui/box.h"
 #include "shared/ui/browser_screen_fatfs.h"
 #include "shared/ui/list_box.h"
+#include "shared/ui/ui_hints.h"
 #include "status_bar.h"
 #include "text.h"
 #include "usb_storage.h"
@@ -94,7 +95,6 @@ static ScreenResult OnKey(UIKeyEvent event) {
             .folder = "yax86",
             .current = NULL,
             .in_drives = NULL,
-            .hint = NULL,
             .path = g_found_path,
             .size = &g_found_size,
         };
@@ -128,7 +128,7 @@ static void OnDraw(DisplayBox* box) {
       kUSBItems, kNumUSBItems, g_list_box.selected, true);
 }
 
-static const char* Hint(void) { return kListBoxHint; }
+static const char* Hint(void) { return UIHintText(kUIHintList); }
 
 static const char* PageName(void) { return "usb_storage"; }
 

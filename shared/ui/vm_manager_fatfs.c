@@ -43,14 +43,22 @@ void VMManagerShowProblem(
   }
 }
 
+void VMManagerLogIgnoredKey(const char* path, const char* key, void* context) {
+  const VMManager* vm_manager = context;
+  if (vm_manager != NULL && vm_manager->config.logger != NULL &&
+      vm_manager->config.log_module != NULL) {
+    Y_LOG(
+        vm_manager->config.logger, vm_manager->config.log_module,
+        Y_LOG_LEVEL_WARN, "vm_config_key_ignored", Y_LOG_STRING("path", path),
+        Y_LOG_STRING("key", key));
+  }
+}
+
 bool VMManagerReadConfig(
     const VMManager* vm_manager, const VMEntry* vm, VMConfig* config,
     char problem[kVMProblemLength + 1]) {
-  if (vm_manager->config.read_vm_config != NULL) {
-    return vm_manager->config.read_vm_config(
-        vm, config, problem, vm_manager->config.context);
-  }
-  return VMConfigFatFsRead(vm, config, NULL, NULL, problem);
+  return VMConfigFatFsRead(
+      vm, config, VMManagerLogIgnoredKey, (void*)vm_manager, problem);
 }
 
 VMOpsBootDefault VMManagerBootDefault(const VMManager* vm_manager) {

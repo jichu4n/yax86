@@ -6,6 +6,7 @@
 
 #include "shared/ui/box.h"
 #include "shared/ui/list_box.h"
+#include "shared/ui/ui_hints.h"
 #include "shared/vm/vm_config.h"
 
 enum {
@@ -25,21 +26,21 @@ extern const Screen kVMFloppyTypeScreen;
 
 // The list box: the item selected, and whether it is out of date.
 static ListBox g_list_box;
-// The drive's choice for its mechanism type, whether it can be left out, and
-// status-row hint.
-static VMFloppyTypeScreenConfig g_config;
+// The drive's choice for its mechanism type, and whether it is there at all:
+// NULL for a drive that always is, which has no Disabled row.
+static YFDCDriveType* g_chosen;
+static bool* g_is_present;
 
 // The rows before the drive types: Disabled, for a drive that can be left out.
-static uint8_t NumLeadingRows(void) {
-  return g_config.is_present != NULL ? 1 : 0;
-}
+static uint8_t NumLeadingRows(void) { return g_is_present != NULL ? 1 : 0; }
 
-ScreenResult VMFloppyTypeScreenOpen(const VMFloppyTypeScreenConfig* config) {
-  g_config = *config;
+ScreenResult VMFloppyTypeScreenOpen(YFDCDriveType* chosen, bool* is_present) {
+  g_chosen = chosen;
+  g_is_present = is_present;
   g_list_box.selected = 0;
-  if (g_config.is_present == NULL || *g_config.is_present) {
+  if (g_is_present == NULL || *g_is_present) {
     for (uint8_t i = 0; i < kNumDriveTypes; ++i) {
-      if (kDriveTypes[i] == *g_config.chosen) {
+      if (kDriveTypes[i] == *g_chosen) {
         g_list_box.selected = (uint8_t)(NumLeadingRows() + i);
         break;
       }
@@ -54,11 +55,11 @@ static ScreenResult OnKey(UIKeyEvent event) {
       &g_list_box, event, (uint8_t)(num_leading_rows + kNumDriveTypes))) {
     case kListBoxActionSelect:
       if (g_list_box.selected < num_leading_rows) {
-        *g_config.is_present = false;
+        *g_is_present = false;
       } else {
-        *g_config.chosen = kDriveTypes[g_list_box.selected - num_leading_rows];
-        if (g_config.is_present != NULL) {
-          *g_config.is_present = true;
+        *g_chosen = kDriveTypes[g_list_box.selected - num_leading_rows];
+        if (g_is_present != NULL) {
+          *g_is_present = true;
         }
       }
       return ScreenBack();
@@ -72,7 +73,7 @@ static ScreenResult OnKey(UIKeyEvent event) {
 static void OnDraw(Box* box) {
   BoxItem items[1 + kNumDriveTypes];
   uint8_t num_items = 0;
-  if (g_config.is_present != NULL) {
+  if (g_is_present != NULL) {
     items[num_items++] = (BoxItem){"Disabled", false};
   }
   for (uint8_t i = 0; i < kNumDriveTypes; ++i) {
@@ -83,9 +84,7 @@ static void OnDraw(Box* box) {
       box, "Drive type", NULL, 0, items, num_items, g_list_box.selected, true);
 }
 
-static const char* Hint(void) {
-  return g_config.hint != NULL ? g_config.hint : kListBoxHint;
-}
+static const char* Hint(void) { return UIHintText(kUIHintList); }
 
 static const char* PageName(void) { return "vm_floppy_type"; }
 

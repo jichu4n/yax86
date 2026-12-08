@@ -70,9 +70,11 @@ typedef enum VMOpsResult {
   kVMOpsFailed,
 } VMOpsResult;
 
-// What deleting vm would take, of the VMs in list.
+// What deleting vm would take, of the VMs in list. Unknown keys in other VMs'
+// vm.cfg are reported to on_ignored_key if non-NULL.
 void VMOpsFatFsDescribe(
-    const VMList* list, const VMEntry* vm, VMOpsContents* contents);
+    const VMList* list, const VMEntry* vm, VMConfigOnIgnoredKey on_ignored_key,
+    void* ignored_context, VMOpsContents* contents);
 
 // Rename vm to name - its folder - and write what names it or a file in it
 // again to follow: boot_default (if provided and matching vm->name), and the
@@ -80,10 +82,13 @@ void VMOpsFatFsDescribe(
 // up to kFSMaxFolderName letters, digits, - and _, and no DOS device's.
 // Anything but kVMOpsDone comes with the problem described: a name that will
 // not do, or one taken; or a folder that could not be renamed, or something
-// naming it that could not be written again after.
+// naming it that could not be written again after. Unknown keys in vm.cfg
+// files read while retargeting are reported to on_ignored_key if non-NULL.
 VMOpsResult VMOpsFatFsRename(
     const VMList* list, const VMOpsBootDefault* boot_default, const VMEntry* vm,
-    const char* name, VMEntry* renamed, char problem[kVMProblemLength + 1]);
+    const char* name, VMConfigOnIgnoredKey on_ignored_key,
+    void* ignored_context, VMEntry* renamed,
+    char problem[kVMProblemLength + 1]);
 
 // Make a new VM, name: its folder (creating parent folders under kVMsFolder if
 // needed), with a vm.cfg naming its drives and machine settings, and its blank
@@ -114,9 +119,11 @@ VMOpsResult VMOpsFatFsEdit(
 // file in the original's folder are written again to name its own. copy is the
 // new VM. Anything but kVMOpsDone comes with the problem described, as for
 // VMOpsFatFsRename(); a copy that could not be made has what was made of it
-// deleted.
+// deleted. Unknown keys in the copy's vm.cfg are reported to on_ignored_key if
+// non-NULL.
 VMOpsResult VMOpsFatFsClone(
-    const VMEntry* vm, const char* name, FSTransfer* transfer, VMEntry* copy,
+    const VMEntry* vm, const char* name, FSTransfer* transfer,
+    VMConfigOnIgnoredKey on_ignored_key, void* ignored_context, VMEntry* copy,
     char problem[kVMProblemLength + 1]);
 
 // Delete vm's folder and everything in it, its vm.cfg last, so that a delete

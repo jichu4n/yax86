@@ -846,7 +846,6 @@ static void OpenMenu(bool is_running) {
       .lines = g_status_lines,
       .describe = DescribeStatus,
       .now_us = time_us_64,
-      .hint = NULL,
   };
   if (!ScreenStackShow(
           &g_screen_stack,

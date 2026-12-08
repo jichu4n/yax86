@@ -12,6 +12,7 @@
 #include "shared/ui/question_screen.h"
 #include "shared/ui/screen.h"
 #include "shared/ui/status_screen.h"
+#include "shared/ui/ui_hints.h"
 #include "shared/ui/vm_floppy_type_screen.h"
 #include "shared/ui/vm_memory_screen.h"
 #include "shared/ui/vm_speed_screen.h"
@@ -256,6 +257,53 @@ TEST(UIScreenStackTest, PushPopResumeCloseAndOverflow) {
   EXPECT_FALSE(ScreenStackIsOpen(&stack));
 }
 
+TEST(UIHintsTest, FormatsCustomKeyNamesFallsBackAndRestoresDefaults) {
+  // Defaults use Enter/Esc/Backspace and have distinct pointers per hint.
+  EXPECT_STREQ(
+      UIHintText(kUIHintList), "\x18\x19=Move  Enter=Select  Esc=Back");
+  EXPECT_STREQ(UIHintText(kUIHintDismiss), "Enter/Esc=Back");
+  EXPECT_NE(UIHintText(kUIHintList), UIHintText(kUIHintForm));
+
+  // Custom key names (with partial NULL fallback) format into caller storage.
+  UIHints storage = {};
+  const UIKeyNames custom = {
+      .select = "Click/Enter",
+      .confirm = nullptr,
+      .back = "Bksp",
+      .cancel = "$+Click",
+      .erase = "Bksp",
+      .up = "Bksp",
+      .dismiss = "Click/Bksp",
+  };
+  UIHintsSetKeyNames(&custom, &storage);
+  EXPECT_STREQ(
+      UIHintText(kUIHintList), "\x18\x19=Move  Click/Enter=Select  Bksp=Back");
+  EXPECT_STREQ(
+      UIHintText(kUIHintLauncher), "\x18\x19=Move  Click/Enter=Select");
+  EXPECT_STREQ(
+      UIHintText(kUIHintMenu), "\x18\x19=Move  Click/Enter=Select  Bksp=Close");
+  EXPECT_STREQ(
+      UIHintText(kUIHintBrowser),
+      "\x18\x19=Move  Click/Enter=Open  Bksp=Up  $+Click=Cancel");
+  EXPECT_STREQ(UIHintText(kUIHintDismiss), "Click/Bksp=Back");
+  EXPECT_STREQ(
+      UIHintText(kUIHintForm),
+      "\x18\x19=Move  Click/Enter=Select  $+Click=Cancel");
+  EXPECT_STREQ(
+      UIHintText(kUIHintFormName),
+      "Type name  \x18\x19=Move  Bksp=Erase  $+Click=Cancel");
+  EXPECT_STREQ(
+      UIHintText(kUIHintRename), "Enter=Rename  Bksp=Erase  $+Click=Cancel");
+  EXPECT_STREQ(
+      UIHintText(kUIHintClone), "Enter=Clone  Bksp=Erase  $+Click=Cancel");
+  EXPECT_NE(UIHintText(kUIHintList), UIHintText(kUIHintMenu));
+
+  // Passing NULL restores built-in defaults.
+  UIHintsSetKeyNames(nullptr, nullptr);
+  EXPECT_STREQ(
+      UIHintText(kUIHintList), "\x18\x19=Move  Enter=Select  Esc=Back");
+}
+
 TEST(UIQuestionScreenTest, DefaultsToCancelAndConfirmsOnAction) {
   const Question q = {
       .title = "Reset",
@@ -265,15 +313,10 @@ TEST(UIQuestionScreenTest, DefaultsToCancelAndConfirmsOnAction) {
   };
   bool is_confirmed = true;
   ScreenStack stack = {};
-  const QuestionScreenConfig custom_config = {
-      .question = &q,
-      .hint = "CustomHint",
-      .is_confirmed = &is_confirmed,
-  };
-  ASSERT_TRUE(ScreenStackShow(&stack, QuestionScreenOpen(&custom_config)));
+  ASSERT_TRUE(ScreenStackShow(&stack, QuestionScreenOpen(&q, &is_confirmed)));
   EXPECT_FALSE(is_confirmed);
   EXPECT_STREQ(ScreenStackPageName(&stack), "reset");
-  EXPECT_STREQ(ScreenStackHint(&stack), "CustomHint");
+  EXPECT_STREQ(ScreenStackHint(&stack), UIHintText(kUIHintList));
 
   // Release event is ignored.
   EXPECT_TRUE(ScreenStackHandleKey(
@@ -287,13 +330,7 @@ TEST(UIQuestionScreenTest, DefaultsToCancelAndConfirmsOnAction) {
   EXPECT_FALSE(is_confirmed);
 
   // Move down to Reset and select -> is_confirmed == true.
-  const QuestionScreenConfig default_config = {
-      .question = &q,
-      .hint = nullptr,
-      .is_confirmed = &is_confirmed,
-  };
-  ASSERT_TRUE(ScreenStackShow(&stack, QuestionScreenOpen(&default_config)));
-  EXPECT_STREQ(ScreenStackHint(&stack), kListBoxHint);
+  ASSERT_TRUE(ScreenStackShow(&stack, QuestionScreenOpen(&q, &is_confirmed)));
   Box box = {};
   EXPECT_TRUE(ScreenStackDraw(&stack, &box));
   EXPECT_NE(
@@ -310,12 +347,7 @@ TEST(UIQuestionScreenTest, DefaultsToCancelAndConfirmsOnAction) {
 TEST(UIVMSpeedScreenTest, SelectsInitialSpeedAndWritesChoice) {
   VMSpeed speed = kVMSpeedMax;
   ScreenStack stack = {};
-  const VMSpeedScreenConfig config = {
-      .chosen = &speed,
-      .is_list_sized = false,
-      .hint = nullptr,
-  };
-  ASSERT_TRUE(ScreenStackShow(&stack, VMSpeedScreenOpen(&config)));
+  ASSERT_TRUE(ScreenStackShow(&stack, VMSpeedScreenOpen(&speed, false)));
   EXPECT_STREQ(ScreenStackPageName(&stack), "vm_speed");
   Box box = {};
   EXPECT_TRUE(ScreenStackDraw(&stack, &box));
@@ -355,12 +387,11 @@ TEST(UIStatusScreenTest, DrawsLazilyRefreshesEverySecondAndClosesOnKey) {
       .lines = lines,
       .describe = FakeDescribeStatus,
       .now_us = FakeNowUs,
-      .hint = "Click/Bksp=Back",
   };
   ScreenStack stack = {};
   ASSERT_TRUE(ScreenStackShow(&stack, StatusScreenOpen(&cfg)));
   EXPECT_STREQ(ScreenStackPageName(&stack), "status");
-  EXPECT_STREQ(ScreenStackHint(&stack), "Click/Bksp=Back");
+  EXPECT_STREQ(ScreenStackHint(&stack), UIHintText(kUIHintDismiss));
   EXPECT_EQ(g_describe_calls, 0);
 
   Box box = {};
@@ -393,13 +424,9 @@ TEST(UIDisplayTimeoutScreenTest, MatchesClosestPresetAndWritesChoice) {
   // Hand-edited 250s selects closest preset (5 minutes = 300s).
   uint16_t seconds = 250;
   ScreenStack stack = {};
-  const DisplayTimeoutScreenConfig cfg = {
-      .chosen = &seconds,
-      .hint = nullptr,
-  };
-  ASSERT_TRUE(ScreenStackShow(&stack, DisplayTimeoutScreenOpen(&cfg)));
+  ASSERT_TRUE(ScreenStackShow(&stack, DisplayTimeoutScreenOpen(&seconds)));
   EXPECT_STREQ(ScreenStackPageName(&stack), "display_timeout");
-  EXPECT_STREQ(ScreenStackHint(&stack), kListBoxHint);
+  EXPECT_STREQ(ScreenStackHint(&stack), UIHintText(kUIHintList));
 
   Box box = {};
   EXPECT_TRUE(ScreenStackDraw(&stack, &box));
@@ -411,7 +438,7 @@ TEST(UIDisplayTimeoutScreenTest, MatchesClosestPresetAndWritesChoice) {
 
   // Backspace leaves value unchanged.
   seconds = 0;
-  ASSERT_TRUE(ScreenStackShow(&stack, DisplayTimeoutScreenOpen(&cfg)));
+  ASSERT_TRUE(ScreenStackShow(&stack, DisplayTimeoutScreenOpen(&seconds)));
   EXPECT_TRUE(ScreenStackHandleKey(
       &stack, UIKeyEvent{.key = kUIKeyUp, .is_pressed = true}));
   EXPECT_TRUE(ScreenStackHandleKey(
@@ -423,13 +450,9 @@ TEST(UIDisplayTimeoutScreenTest, MatchesClosestPresetAndWritesChoice) {
 TEST(UIBootDelayScreenTest, MatchesClosestPresetAndNever) {
   uint8_t delay = kBootDelayNever;
   ScreenStack stack = {};
-  const BootDelayScreenConfig cfg = {
-      .chosen = &delay,
-      .hint = "CustomHint",
-  };
-  ASSERT_TRUE(ScreenStackShow(&stack, BootDelayScreenOpen(&cfg)));
+  ASSERT_TRUE(ScreenStackShow(&stack, BootDelayScreenOpen(&delay)));
   EXPECT_STREQ(ScreenStackPageName(&stack), "boot_delay");
-  EXPECT_STREQ(ScreenStackHint(&stack), "CustomHint");
+  EXPECT_STREQ(ScreenStackHint(&stack), UIHintText(kUIHintList));
 
   // Move up one from Never to 1 minute (60) and select.
   EXPECT_TRUE(ScreenStackHandleKey(
@@ -441,7 +464,7 @@ TEST(UIBootDelayScreenTest, MatchesClosestPresetAndNever) {
 
   // Hand-edited 4s maps to 3s or 5s; 2s maps to 1s (first closest).
   delay = 2;
-  ASSERT_TRUE(ScreenStackShow(&stack, BootDelayScreenOpen(&cfg)));
+  ASSERT_TRUE(ScreenStackShow(&stack, BootDelayScreenOpen(&delay)));
   EXPECT_TRUE(ScreenStackHandleKey(
       &stack, UIKeyEvent{.key = kUIKeyEnter, .is_pressed = true}));
   EXPECT_EQ(delay, 1u);
@@ -455,11 +478,7 @@ struct LauncherTestContext {
 
 ScreenResult OpenTestAction(void* context) {
   auto* ctx = static_cast<LauncherTestContext*>(context);
-  const BootDelayScreenConfig cfg = {
-      .chosen = &ctx->delay_choice,
-      .hint = nullptr,
-  };
-  return BootDelayScreenOpen(&cfg);
+  return BootDelayScreenOpen(&ctx->delay_choice);
 }
 
 bool TestShouldCloseOnResume(void* context, uint8_t action_index) {
@@ -489,7 +508,6 @@ TEST(UILauncherMenuScreenTest, CountsDownCancelsOnKeyAndRunsActions) {
       .selected = 1,
       .countdown_ms = 3000,
       .now_us = FakeNowUs,
-      .hint = nullptr,
       .exit = &exit,
   };
 
@@ -565,14 +583,10 @@ TEST(UIVMMemoryScreenTest, LabelsPagedAboveLimitAndSelectsClosestPreset) {
   // Hand-edited 300K maps to closest preset (256K).
   uint16_t memory_kb = 300;
   ScreenStack stack = {};
-  const VMMemoryScreenConfig cfg = {
-      .chosen = &memory_kb,
-      .direct_memory_limit_bytes = 128u * 1024u,
-      .hint = "MemHint",
-  };
-  ASSERT_TRUE(ScreenStackShow(&stack, VMMemoryScreenOpen(&cfg)));
+  ASSERT_TRUE(
+      ScreenStackShow(&stack, VMMemoryScreenOpen(&memory_kb, 128u * 1024u)));
   EXPECT_STREQ(ScreenStackPageName(&stack), "vm_memory");
-  EXPECT_STREQ(ScreenStackHint(&stack), "MemHint");
+  EXPECT_STREQ(ScreenStackHint(&stack), UIHintText(kUIHintList));
   Box box = {};
   EXPECT_TRUE(ScreenStackDraw(&stack, &box));
   EXPECT_NE(
@@ -592,13 +606,9 @@ TEST(UIVMMemoryScreenTest, LabelsPagedAboveLimitAndSelectsClosestPreset) {
 TEST(UIVMVideoAdapterScreenTest, SelectsInitialAdapterAndWritesChoice) {
   YVideoAdapter adapter = Y_VIDEO_ADAPTER_MDA;
   ScreenStack stack = {};
-  const VMVideoAdapterScreenConfig cfg = {
-      .chosen = &adapter,
-      .hint = nullptr,
-  };
-  ASSERT_TRUE(ScreenStackShow(&stack, VMVideoAdapterScreenOpen(&cfg)));
+  ASSERT_TRUE(ScreenStackShow(&stack, VMVideoAdapterScreenOpen(&adapter)));
   EXPECT_STREQ(ScreenStackPageName(&stack), "vm_video_adapter");
-  EXPECT_STREQ(ScreenStackHint(&stack), kListBoxHint);
+  EXPECT_STREQ(ScreenStackHint(&stack), UIHintText(kUIHintList));
   Box box = {};
   EXPECT_TRUE(ScreenStackDraw(&stack, &box));
   EXPECT_EQ(box.text[2].attrs[2], kBoxAttrSelected);
@@ -616,12 +626,7 @@ TEST(UIVMFloppyTypeScreenTest, HandlesOptionalDisabledAndDriveTypes) {
   // Without is_present (FD1): no Disabled row.
   YFDCDriveType type = Y_FDC_DRIVE_TYPE_360KB;
   ScreenStack stack = {};
-  const VMFloppyTypeScreenConfig fd1_cfg = {
-      .chosen = &type,
-      .is_present = nullptr,
-      .hint = nullptr,
-  };
-  ASSERT_TRUE(ScreenStackShow(&stack, VMFloppyTypeScreenOpen(&fd1_cfg)));
+  ASSERT_TRUE(ScreenStackShow(&stack, VMFloppyTypeScreenOpen(&type, nullptr)));
   EXPECT_STREQ(ScreenStackPageName(&stack), "vm_floppy_type");
   EXPECT_TRUE(ScreenStackHandleKey(
       &stack, UIKeyEvent{.key = kUIKeyDown, .is_pressed = true}));
@@ -632,13 +637,9 @@ TEST(UIVMFloppyTypeScreenTest, HandlesOptionalDisabledAndDriveTypes) {
 
   // With is_present (FD2): Disabled row at index 0.
   bool is_present = true;
-  const VMFloppyTypeScreenConfig fd2_cfg = {
-      .chosen = &type,
-      .is_present = &is_present,
-      .hint = "FloppyHint",
-  };
-  ASSERT_TRUE(ScreenStackShow(&stack, VMFloppyTypeScreenOpen(&fd2_cfg)));
-  EXPECT_STREQ(ScreenStackHint(&stack), "FloppyHint");
+  ASSERT_TRUE(
+      ScreenStackShow(&stack, VMFloppyTypeScreenOpen(&type, &is_present)));
+  EXPECT_STREQ(ScreenStackHint(&stack), UIHintText(kUIHintList));
   // Currently at 720KB (row 2): move up twice to Disabled (row 0).
   EXPECT_TRUE(ScreenStackHandleKey(
       &stack, UIKeyEvent{.key = kUIKeyUp, .is_pressed = true}));

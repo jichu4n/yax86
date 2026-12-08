@@ -4,15 +4,12 @@
 #include <stddef.h>
 
 #include "shared/ui/list_box.h"
-
-const char kBrowserScreenDefaultHint[] =
-    "\x18\x19=Move  Enter=Open  Backspace=Up a folder  Esc=Back";
+#include "shared/ui/ui_hints.h"
 
 extern const Screen kBrowserScreen;
 
 // Caller-owned FileBrowser storage configured at startup, plus per-open state.
 static FileBrowser* g_browser;
-static const char* g_hint;
 static ListBox g_list_box;
 static char* g_path;
 static uint32_t* g_size;
@@ -31,7 +28,6 @@ bool BrowserScreenEnsureMounted(void) {
 }
 
 ScreenResult BrowserScreenOpen(const BrowserScreenConfig* config) {
-  g_hint = config->hint != NULL ? config->hint : kBrowserScreenDefaultHint;
   g_path = config->path;
   g_size = config->size;
   g_browser->images = config->images;
@@ -98,7 +94,7 @@ static void OnDraw(Box* box) {
   FileBrowserDraw(g_browser, box, g_list_box.selected);
 }
 
-static const char* Hint(void) { return g_hint; }
+static const char* Hint(void) { return UIHintText(kUIHintBrowser); }
 
 static const char* PageName(void) { return "browse"; }
 

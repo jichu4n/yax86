@@ -13,24 +13,11 @@
 extern "C" {
 #endif  // __cplusplus
 
-typedef struct VMFloppyTypeScreenConfig {
-  // Initial drive mechanism type, and where the chosen type is written on
-  // selection. Must outlive the screen.
-  YFDCDriveType* chosen;
-  // Whether the drive is present, or NULL for a drive that cannot be disabled
-  // (e.g. FD1). Must outlive the screen if non-NULL.
-  bool* is_present;
-  // Status-row key legend, or NULL for kListBoxHint. Must outlive the screen
-  // if non-NULL.
-  const char* hint;
-} VMFloppyTypeScreenConfig;
-
-// Show the floppy drive types, preceded by Disabled when config->is_present is
-// not NULL. Choosing a type writes it to *config->chosen (and sets
-// *config->is_present = true when non-NULL); choosing Disabled clears
-// *config->is_present. config may live on the stack; its pointed-to objects
-// must outlive the screen.
-ScreenResult VMFloppyTypeScreenOpen(const VMFloppyTypeScreenConfig* config);
+// Show the floppy drive types, preceded by Disabled when is_present is not
+// NULL (for a drive that can be left out, such as FD2). Choosing a type writes
+// it to *chosen (and sets *is_present = true when non-NULL); choosing Disabled
+// clears *is_present. chosen and is_present must outlive the screen.
+ScreenResult VMFloppyTypeScreenOpen(YFDCDriveType* chosen, bool* is_present);
 
 #ifdef __cplusplus
 }

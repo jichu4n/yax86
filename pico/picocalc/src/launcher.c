@@ -191,12 +191,6 @@ static bool g_did_export;
 
 static void RefreshVMs(VMList* vms, Y_UNUSED void* context) { VMListRead(vms); }
 
-static bool ReadVMConfig(
-    const VMEntry* vm, VMConfig* config, char problem[kVMProblemLength + 1],
-    Y_UNUSED void* context) {
-  return VMConfigRead(vm, config, problem);
-}
-
 static bool SaveVMManagerBootDefault(
     const char* name, Y_UNUSED void* context,
     char problem[kVMProblemLength + 1]) {
@@ -227,7 +221,6 @@ static ScreenResult OpenVMManager(void* context) {
       .copy_buffer_size = kCopyBufferSize,
       .direct_memory_limit_bytes = kPicoGuestSRAMSize,
       .refresh_vms = RefreshVMs,
-      .read_vm_config = ReadVMConfig,
       .boot_default = g_settings->boot_default,
       .save_boot_default = SaveVMManagerBootDefault,
       .now_us = time_us_64,
@@ -277,7 +270,6 @@ static __noinline void OpenMenu(
       .selected = selected,
       .countdown_ms = countdown_ms,
       .now_us = time_us_64,
-      .hint = NULL,
       .exit = &g_exit,
   };
   if (!ScreenStackShow(&g_screen_stack, LauncherMenuScreenOpen(&config))) {

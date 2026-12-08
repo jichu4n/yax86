@@ -6,6 +6,7 @@
 #include "display.h"
 #include "shared/ui/box.h"
 #include "shared/ui/list_box.h"
+#include "shared/ui/ui_hints.h"
 
 typedef enum StopItem {
   kStopCancel = 0,
@@ -54,7 +55,7 @@ static void OnDraw(DisplayBox* box) {
       2, kStopItems, kNumStopItems, g_list_box.selected, true);
 }
 
-static const char* Hint(void) { return kListBoxHint; }
+static const char* Hint(void) { return UIHintText(kUIHintList); }
 
 static const char* PageName(void) { return "usb_storage_disconnect"; }
 

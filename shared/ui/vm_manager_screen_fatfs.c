@@ -6,6 +6,7 @@
 #include "core/util.h"
 #include "shared/ui/box.h"
 #include "shared/ui/list_box.h"
+#include "shared/ui/ui_hints.h"
 #include "shared/ui/vm_config_screen_fatfs.h"
 #include "shared/ui/vm_screen_fatfs.h"
 
@@ -123,10 +124,7 @@ static void OnDraw(Box* box) {
   ListBoxDrawScrollArrows(box, g_top, NumRows());
 }
 
-static const char* Hint(void) {
-  return g_vm_manager.config.list_hint != NULL ? g_vm_manager.config.list_hint
-                                               : kListBoxHint;
-}
+static const char* Hint(void) { return UIHintText(kUIHintList); }
 
 static const char* PageName(void) { return "vm_manager"; }
 
