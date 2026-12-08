@@ -5,7 +5,7 @@
 #include <string.h>
 
 #include "core/fdc.h"
-#include "core/hdc.h"
+#include "shared/disk/hard_disk_geometry.h"
 #include "shared/ui/list_box.h"
 #include "shared/vm/vm_config.h"
 
@@ -15,22 +15,29 @@ enum {
   kBrowseNoteColumn = 18,
 };
 
+static bool AcceptBrowserImageSize(uint32_t size, void* context) {
+  const FileBrowserImages images = *(const FileBrowserImages*)context;
+  const bool is_floppy = YFDCFindFormat(size) != NULL;
+  const bool is_hard_disk = HardDiskGeometryIsValidImageSize(size);
+  switch (images) {
+    case kFileBrowserFloppies:
+      return is_floppy;
+    case kFileBrowserHardDisks:
+      return is_hard_disk;
+    case kFileBrowserEither:
+      return is_floppy || is_hard_disk;
+  }
+  return false;
+}
+
 uint8_t FileBrowserOpen(FileBrowser* browser, const char* folder) {
   // A floppy drive takes a floppy, a hard disk drive a hard disk, and USB
   // either.
-  uint32_t sizes[Y_FDC_NUM_FORMATS + 1];
-  uint8_t num_sizes = 0;
-  if (browser->images != kFileBrowserHardDisks) {
-    for (uint8_t i = 0; i < Y_FDC_NUM_FORMATS; ++i) {
-      sizes[num_sizes++] = YFDCFormatImageSizes[i];
-    }
-  }
-  if (browser->images != kFileBrowserFloppies) {
-    sizes[num_sizes++] = Y_HDC_GEOMETRY_10MB_IMAGE_SIZE;
-  }
+  FileBrowserImages images = browser->images;
   const bool is_mounted =
       browser->ensure_mounted == NULL || browser->ensure_mounted();
-  FileListRead(&browser->list, folder, sizes, num_sizes, is_mounted);
+  FileListRead(
+      &browser->list, folder, AcceptBrowserImageSize, &images, is_mounted);
   browser->top = 0;
   uint8_t selected = 0;
   // The image to select: the one in the drive, or selected for the new VM's.

@@ -622,10 +622,34 @@ Y_PUBLIC void YHDCWritePort(YHDCState* hdc, uint16_t port, uint8_t value) {
   }
 }
 
-Y_PUBLIC void YHDCAttachDrive(
+Y_PUBLIC bool YHDCAttachDrive(
     YHDCState* hdc, uint8_t drive, const YHDCDriveGeometry* geometry) {
-  if (drive >= Y_HDC_NUM_DRIVES) {
-    return;
+  if (drive >= Y_HDC_NUM_DRIVES || geometry == NULL) {
+    Y_HDC_ERROR("invalid_drive_attach", Y_LOG_UINT("drive", drive));
+    return false;
+  }
+  if (geometry->num_cylinders == 0 || geometry->num_heads == 0 ||
+      geometry->num_heads > Y_HDC_MAX_HEADS ||
+      geometry->num_sectors_per_track == 0 ||
+      geometry->num_sectors_per_track > Y_HDC_MAX_SECTORS_PER_TRACK) {
+    Y_HDC_ERROR(
+        "invalid_drive_geometry", Y_LOG_UINT("drive", drive),
+        Y_LOG_UINT("cylinders", geometry->num_cylinders),
+        Y_LOG_UINT("heads", geometry->num_heads),
+        Y_LOG_UINT("sectors_per_track", geometry->num_sectors_per_track));
+    return false;
+  }
+  const uint32_t num_sectors = (uint32_t)geometry->num_cylinders *
+                               (uint32_t)geometry->num_heads *
+                               (uint32_t)geometry->num_sectors_per_track;
+  if (num_sectors > Y_HDC_MAX_SECTORS) {
+    Y_HDC_ERROR(
+        "invalid_drive_geometry", Y_LOG_UINT("drive", drive),
+        Y_LOG_UINT("cylinders", geometry->num_cylinders),
+        Y_LOG_UINT("heads", geometry->num_heads),
+        Y_LOG_UINT("sectors_per_track", geometry->num_sectors_per_track),
+        Y_LOG_UINT("sectors", num_sectors));
+    return false;
   }
   YHDCDriveState* drive_state = &hdc->drives[drive];
   drive_state->is_present = true;
@@ -635,6 +659,7 @@ Y_PUBLIC void YHDCAttachDrive(
   drive_state->num_translated_heads = geometry->num_heads;
   drive_state->num_translated_sectors_per_track =
       geometry->num_sectors_per_track;
+  return true;
 }
 
 Y_PUBLIC void YHDCDetachDrive(YHDCState* hdc, uint8_t drive) {

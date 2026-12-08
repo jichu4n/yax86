@@ -364,6 +364,11 @@ visibility, and how performance work is measured - are in the root
 - Identify Device reports cylinders for the geometry the guest set with
   Initialize Device Parameters, worked out from the capacity, so nothing it
   advertises is unaddressable.
+- `YHDCAttachDrive()` validates the hardware's ATA limits before attaching:
+  nonzero cylinders, 1 to `Y_HDC_MAX_HEADS` (16) heads, 1 to
+  `Y_HDC_MAX_SECTORS_PER_TRACK` (63) sectors per track, and total sectors at
+  most `Y_HDC_MAX_SECTORS` (`8,388,607`, so every byte offset fits in a
+  `uint32_t`). Anything else is logged and refused with `false`.
 - The device control register is ATA 0xE, physical 0x307: a read is the
   alternate status, the same as status, and a write with the reset bit
   abandons any transfer. The ROM uses neither, but an unanswered alternate

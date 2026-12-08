@@ -1,12 +1,15 @@
-// The hard disks: FatFs-backed 10MB images on a mounted volume as the hard disk
+// The hard disks: FatFs-backed images on a mounted volume as the hard disk
 // controller's master and slave.
 //
-// An image is the core's 10MB drive (306 cylinders of 4 heads and 17 sectors),
-// and what the guest writes to it is written to the card. A drive with no open
+// Any image accepted by HardDiskGeometryFromImage() (a whole number of
+// 512-byte sectors larger than 1.44MB up to 504MB) can be attached, with its
+// geometry read from a valid MBR partition table in sector 0 or computed from
+// its size. What the guest writes is written to the card. A drive with no open
 // image is not attached.
 #ifndef YAX86_SHARED_DISK_HARDDISK_H
 #define YAX86_SHARED_DISK_HARDDISK_H
 
+#include <stdbool.h>
 #include <stdint.h>
 
 #include "core/hdc.h"
@@ -25,6 +28,8 @@ typedef enum HardDiskDrive {
 
 typedef struct HardDiskDrives {
   DiskImage images[kNumHardDisks];
+  // Geometry chosen for each open drive's image.
+  YHDCDriveGeometry geometries[kNumHardDisks];
   // Copies of the open images' paths, which images[i].path points to.
   char paths[kNumHardDisks][kFSMaxPath + 1];
 } HardDiskDrives;
@@ -37,10 +42,11 @@ void HardDiskDrivesOpen(
     HardDiskDrives* drives, const char* const paths[kNumHardDisks],
     DiskImageStatus card_status, DiskImageClock now_us);
 
-// Attach the drives whose images opened to hdc. The caller wires
+// Attach the drives whose images opened to hdc. Returns false if any open
+// drive's geometry was refused by the controller. The caller wires
 // hdc->config.read_image_byte / write_image_byte to HardDiskDrivesReadByte() /
 // HardDiskDrivesWriteByte() without overwriting hdc->config.context.
-void HardDiskDrivesAttachDrives(const HardDiskDrives* drives, YHDCState* hdc);
+bool HardDiskDrivesAttachDrives(const HardDiskDrives* drives, YHDCState* hdc);
 
 // Read or write a byte from a hard disk drive's open image.
 uint8_t HardDiskDrivesReadByte(
@@ -50,6 +56,10 @@ void HardDiskDrivesWriteByte(
 
 // A drive's image on the card: whether it opened, and what it has cost.
 const DiskImage* HardDiskDrivesGetImage(
+    const HardDiskDrives* drives, HardDiskDrive drive);
+
+// The geometry chosen for a drive's open image (zeroed when not open).
+const YHDCDriveGeometry* HardDiskDrivesGetGeometry(
     const HardDiskDrives* drives, HardDiskDrive drive);
 
 #ifdef __cplusplus

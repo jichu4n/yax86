@@ -12,6 +12,10 @@ const DiskImage* HardDiskGetImage(HardDiskDrive drive) {
   return HardDiskDrivesGetImage(&g_harddisks, drive);
 }
 
+const YHDCDriveGeometry* HardDiskGetGeometry(HardDiskDrive drive) {
+  return HardDiskDrivesGetGeometry(&g_harddisks, drive);
+}
+
 static uint8_t ReadByte(
     Y_UNUSED void* context, uint8_t drive, uint32_t offset) {
   return HardDiskDrivesReadByte(&g_harddisks, drive, offset);

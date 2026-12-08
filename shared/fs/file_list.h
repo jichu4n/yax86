@@ -44,13 +44,17 @@ typedef struct FileList {
   bool is_readable;
 } FileList;
 
-// Read the folder at path, listing the files exactly one of image_sizes long
-// as images, and every folder that is not hidden or a system folder. If
-// is_volume_mounted is false, records path (and ".." when non-root) and leaves
-// is_readable false without touching FatFs.
+// Returns whether a file of size bytes is a disk image the listing should
+// include.
+typedef bool (*FileListAcceptSize)(uint32_t size, void* context);
+
+// Read the folder at path, listing the files whose byte length accept_size
+// accepts as images, and every folder that is not hidden or a system folder.
+// If is_volume_mounted is false, records path (and ".." when non-root) and
+// leaves is_readable false without touching FatFs.
 void FileListRead(
-    FileList* list, const char* path, const uint32_t* image_sizes,
-    uint8_t num_sizes, bool is_volume_mounted);
+    FileList* list, const char* path, FileListAcceptSize accept_size,
+    void* context, bool is_volume_mounted);
 
 // The path of an entry of the list: the folder above for kFileListParent.
 // Returns false if it would not fit in kFSMaxPath.

@@ -45,7 +45,7 @@ class HDCTransferTest : public ::testing::Test {
     };
 
     YHDCInit(&hdc_);
-    YHDCAttachDrive(&hdc_, 0, &kTestGeometry);
+    ASSERT_TRUE(YHDCAttachDrive(&hdc_, 0, &kTestGeometry));
     SelectDrive(0);
   }
 
@@ -299,7 +299,7 @@ TEST_F(HDCTransferTest, ReadDuringAWriteReturnsZero) {
 }
 
 TEST_F(HDCTransferTest, TransfersUseTheDriveSelectedWhenTheCommandStarted) {
-  YHDCAttachDrive(&hdc_, 1, &kTestGeometry);
+  ASSERT_TRUE(YHDCAttachDrive(&hdc_, 1, &kTestGeometry));
   SelectDrive(0);
   SetLbaAddress(0, 1);
   RunCommand(Y_HDC_COMMAND_READ_SECTORS);
@@ -315,7 +315,7 @@ TEST_F(HDCTransferTest, ADriveWithNoImageReadsAsZeroes) {
   hdc_.config.read_image_byte = nullptr;
   hdc_.config.write_image_byte = nullptr;
   YHDCInit(&hdc_);
-  YHDCAttachDrive(&hdc_, 0, &kTestGeometry);
+  ASSERT_TRUE(YHDCAttachDrive(&hdc_, 0, &kTestGeometry));
   SelectDrive(0);
 
   SetLbaAddress(0, 1);
@@ -340,6 +340,87 @@ TEST_F(HDCTransferTest, ReadVerifyDoesNotTouchTheImage) {
       RunCommand(Y_HDC_COMMAND_READ_VERIFY_SECTORS) & Y_HDC_STATUS_ERROR);
   EXPECT_FALSE(Read(Y_HDC_REGISTER_STATUS) & Y_HDC_STATUS_DATA_REQUEST);
   EXPECT_TRUE(read_offsets_.empty());
+}
+
+TEST_F(HDCTransferTest, LargeGeometryReadsAndWritesLastSectorByChsAndLba) {
+  // 1024 x 16 x 63 = 1,032,192 sectors (504MB). Back only the last sector in
+  // memory so the test exercises real 32-bit byte offsets without allocating
+  // half a gigabyte.
+  constexpr YHDCDriveGeometry kLargeGeometry = {1024, 16, 63};
+  constexpr uint32_t kNumSectors = 1024u * 16u * 63u;
+  constexpr uint32_t kLastSector = kNumSectors - 1;
+  constexpr uint32_t kLastSectorOffset = kLastSector * Y_HDC_SECTOR_SIZE;
+
+  struct SparseSector {
+    uint8_t bytes[Y_HDC_SECTOR_SIZE];
+    uint32_t base_offset;
+  } backing = {{0}, kLastSectorOffset};
+
+  hdc_.config.context = &backing;
+  hdc_.config.read_image_byte = [](void* context, uint8_t,
+                                   uint32_t offset) -> uint8_t {
+    const SparseSector* s = static_cast<const SparseSector*>(context);
+    EXPECT_GE(offset, s->base_offset);
+    EXPECT_LT(offset, s->base_offset + Y_HDC_SECTOR_SIZE);
+    return (offset >= s->base_offset &&
+            offset < s->base_offset + Y_HDC_SECTOR_SIZE)
+               ? s->bytes[offset - s->base_offset]
+               : 0xFF;
+  };
+  hdc_.config.write_image_byte = [](void* context, uint8_t, uint32_t offset,
+                                    uint8_t value) {
+    SparseSector* s = static_cast<SparseSector*>(context);
+    EXPECT_GE(offset, s->base_offset);
+    EXPECT_LT(offset, s->base_offset + Y_HDC_SECTOR_SIZE);
+    if (offset >= s->base_offset &&
+        offset < s->base_offset + Y_HDC_SECTOR_SIZE) {
+      s->bytes[offset - s->base_offset] = value;
+    }
+  };
+
+  ASSERT_TRUE(YHDCAttachDrive(&hdc_, 0, &kLargeGeometry));
+  SelectDrive(0);
+
+  // Write the last sector via CHS (cylinder 1023, head 15, sector 63) and read
+  // it back via LBA.
+  std::vector<uint8_t> chs_data(Y_HDC_SECTOR_SIZE);
+  for (int i = 0; i < Y_HDC_SECTOR_SIZE; ++i) {
+    chs_data[i] = static_cast<uint8_t>((i * 13 + 5) & 0xFF);
+  }
+  SetChsAddress(1023, 15, 63, 1);
+  ASSERT_TRUE(
+      RunCommand(Y_HDC_COMMAND_WRITE_SECTORS) & Y_HDC_STATUS_DATA_REQUEST);
+  Fill(chs_data);
+  EXPECT_FALSE(Read(Y_HDC_REGISTER_STATUS) & Y_HDC_STATUS_DATA_REQUEST);
+
+  SetLbaAddress(kLastSector, 1);
+  ASSERT_TRUE(
+      RunCommand(Y_HDC_COMMAND_READ_SECTORS) & Y_HDC_STATUS_DATA_REQUEST);
+  EXPECT_EQ(Drain(Y_HDC_SECTOR_SIZE), chs_data);
+
+  // Write a different pattern via LBA and read it back via CHS.
+  std::vector<uint8_t> lba_data(Y_HDC_SECTOR_SIZE);
+  for (int i = 0; i < Y_HDC_SECTOR_SIZE; ++i) {
+    lba_data[i] = static_cast<uint8_t>((i * 29 + 11) & 0xFF);
+  }
+  SetLbaAddress(kLastSector, 1);
+  ASSERT_TRUE(
+      RunCommand(Y_HDC_COMMAND_WRITE_SECTORS) & Y_HDC_STATUS_DATA_REQUEST);
+  Fill(lba_data);
+
+  SetChsAddress(1023, 15, 63, 1);
+  ASSERT_TRUE(
+      RunCommand(Y_HDC_COMMAND_READ_SECTORS) & Y_HDC_STATUS_DATA_REQUEST);
+  EXPECT_EQ(Drain(Y_HDC_SECTOR_SIZE), lba_data);
+
+  // One sector past the end fails by both LBA and CHS.
+  SetLbaAddress(kNumSectors, 1);
+  EXPECT_TRUE(RunCommand(Y_HDC_COMMAND_READ_SECTORS) & Y_HDC_STATUS_ERROR);
+  EXPECT_TRUE(Read(Y_HDC_REGISTER_ERROR) & Y_HDC_ERROR_ID_NOT_FOUND);
+
+  SetChsAddress(1024, 0, 1, 1);
+  EXPECT_TRUE(RunCommand(Y_HDC_COMMAND_READ_SECTORS) & Y_HDC_STATUS_ERROR);
+  EXPECT_TRUE(Read(Y_HDC_REGISTER_ERROR) & Y_HDC_ERROR_ID_NOT_FOUND);
 }
 
 }  // namespace

@@ -55,6 +55,7 @@ target_link_libraries(yax86_shared_debug PUBLIC yax86_core)
 add_library(yax86_shared_disk STATIC
   disk/disk_image.c
   disk/floppy.c
+  disk/hard_disk_geometry.c
   disk/harddisk.c
 )
 target_include_directories(yax86_shared_disk PUBLIC "${CMAKE_SOURCE_DIR}")
@@ -180,6 +181,7 @@ gtest_discover_tests(ui_tests)
 
 add_executable(disk_tests
   disk/disk_test.cpp
+  disk/hard_disk_geometry_test.cpp
   fs/fatfs_test_disk.cpp
 )
 target_link_libraries(disk_tests PRIVATE yax86_shared_disk gtest_main)

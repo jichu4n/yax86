@@ -2,18 +2,27 @@
 
 #include <stddef.h>
 
+#include "shared/disk/hard_disk_geometry.h"
+
 enum {
   // What a read from an out-of-range drive returns: what an undriven data bus
   // reads.
   kOpenBusByte = 0xFF,
 };
 
+static bool AcceptHardDiskSize(uint32_t size, void* context) {
+  (void)context;
+  return HardDiskGeometryIsValidImageSize(size);
+}
+
 void HardDiskDrivesOpen(
     HardDiskDrives* drives, const char* const paths[kNumHardDisks],
     DiskImageStatus card_status, DiskImageClock now_us) {
+  static const YHDCDriveGeometry kZeroGeometry = {0};
   for (uint8_t drive = 0; drive < kNumHardDisks; ++drive) {
     DiskImage* image = &drives->images[drive];
     image->path = NULL;
+    drives->geometries[drive] = kZeroGeometry;
     if (paths[drive] == NULL || paths[drive][0] == '\0') {
       image->status = kDiskImageEjected;
       continue;
@@ -24,17 +33,36 @@ void HardDiskDrivesOpen(
       image->status = card_status;
       continue;
     }
-    DiskImageOpen(
-        image, drives->paths[drive], Y_HDC_GEOMETRY_10MB_IMAGE_SIZE, now_us);
+    if (DiskImageOpenWithFilter(
+            image, drives->paths[drive], AcceptHardDiskSize, NULL, now_us) !=
+        kDiskImageOpen) {
+      continue;
+    }
+    uint8_t first_sector[Y_HDC_SECTOR_SIZE];
+    if (!DiskImageReadSectors(image, 0, first_sector, 1)) {
+      DiskImageClose(image);
+      image->status = kDiskImageCardNotAnswering;
+      continue;
+    }
+    if (!HardDiskGeometryFromImage(
+            first_sector, image->size, &drives->geometries[drive])) {
+      DiskImageClose(image);
+      image->status = kDiskImageWrongSize;
+      continue;
+    }
   }
 }
 
-void HardDiskDrivesAttachDrives(const HardDiskDrives* drives, YHDCState* hdc) {
+bool HardDiskDrivesAttachDrives(const HardDiskDrives* drives, YHDCState* hdc) {
+  bool is_all_attached = true;
   for (uint8_t drive = 0; drive < kNumHardDisks; ++drive) {
     if (drives->images[drive].status == kDiskImageOpen) {
-      YHDCAttachDrive(hdc, drive, &YHDCGeometry10MB);
+      if (!YHDCAttachDrive(hdc, drive, &drives->geometries[drive])) {
+        is_all_attached = false;
+      }
     }
   }
+  return is_all_attached;
 }
 
 uint8_t HardDiskDrivesReadByte(
@@ -56,4 +84,9 @@ void HardDiskDrivesWriteByte(
 const DiskImage* HardDiskDrivesGetImage(
     const HardDiskDrives* drives, HardDiskDrive drive) {
   return &drives->images[drive];
+}
+
+const YHDCDriveGeometry* HardDiskDrivesGetGeometry(
+    const HardDiskDrives* drives, HardDiskDrive drive) {
+  return &drives->geometries[drive];
 }

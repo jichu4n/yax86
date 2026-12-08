@@ -32,6 +32,7 @@ add_executable(yax86_sdl
     src/display.c
     src/input.c
     src/audio.c
+    ${CMAKE_SOURCE_DIR}/shared/disk/hard_disk_geometry.c
 )
 add_dependencies(yax86_sdl yax86_sdl_boot_floppy)
 

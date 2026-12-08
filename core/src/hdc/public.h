@@ -156,6 +156,13 @@ enum {
   // Bytes per sector. ATA drives of this era have no other sector size, and
   // the option ROM assumes this one.
   Y_HDC_SECTOR_SIZE = 512,
+  // Maximum heads addressable by the 4-bit drive/head register.
+  Y_HDC_MAX_HEADS = 16,
+  // Maximum sectors per track addressable by ATA CHS and INT 13h.
+  Y_HDC_MAX_SECTORS_PER_TRACK = 63,
+  // Maximum total sectors whose byte offsets fit in a uint32_t
+  // (UINT32_MAX / Y_HDC_SECTOR_SIZE).
+  Y_HDC_MAX_SECTORS = 8388607,
 };
 
 // Physical geometry of an attached drive.
@@ -290,8 +297,12 @@ Y_PUBLIC uint8_t YHDCReadPort(YHDCState* hdc, uint16_t port);
 Y_PUBLIC void YHDCWritePort(YHDCState* hdc, uint16_t port, uint8_t value);
 
 // Attaches a drive with the given geometry. Drive 0 is the master and drive 1
-// is the slave.
-Y_PUBLIC void YHDCAttachDrive(
+// is the slave. Refuses an out-of-range drive slot or a geometry the
+// controller cannot address (zero cylinders/heads/sectors, heads above
+// Y_HDC_MAX_HEADS, sectors per track above Y_HDC_MAX_SECTORS_PER_TRACK, or
+// total sectors above Y_HDC_MAX_SECTORS), leaving the slot unchanged and
+// returning false.
+Y_PUBLIC bool YHDCAttachDrive(
     YHDCState* hdc, uint8_t drive, const YHDCDriveGeometry* geometry);
 
 // Detaches the drive in the given slot.

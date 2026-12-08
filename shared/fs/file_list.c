@@ -28,11 +28,11 @@ static void Insert(FileList* list, const FileListEntry* entry) {
   ++list->num_entries;
 }
 
-// A listing under way: the list, and the sizes an image may have.
+// A listing under way: the list, and the filter for image sizes.
 typedef struct Reading {
   FileList* list;
-  const uint32_t* image_sizes;
-  uint8_t num_sizes;
+  FileListAcceptSize accept_size;
+  void* context;
 } Reading;
 
 static bool TakeEntry(const FILINFO* info, void* context) {
@@ -42,15 +42,12 @@ static bool TakeEntry(const FILINFO* info, void* context) {
   }
   FileListEntry entry = {.kind = kFileListFolder, .size = 0};
   if (!(info->fattrib & AM_DIR)) {
-    uint8_t i = 0;
-    while (i < reading->num_sizes && info->fsize != reading->image_sizes[i]) {
-      ++i;
-    }
-    if (i == reading->num_sizes) {
+    if (reading->accept_size == NULL ||
+        !reading->accept_size((uint32_t)info->fsize, reading->context)) {
       return true;
     }
     entry.kind = kFileListImage;
-    entry.size = reading->image_sizes[i];
+    entry.size = (uint32_t)info->fsize;
   }
   snprintf(entry.name, sizeof(entry.name), "%s", info->fname);
   Insert(reading->list, &entry);
@@ -58,8 +55,8 @@ static bool TakeEntry(const FILINFO* info, void* context) {
 }
 
 void FileListRead(
-    FileList* list, const char* path, const uint32_t* image_sizes,
-    uint8_t num_sizes, bool is_volume_mounted) {
+    FileList* list, const char* path, FileListAcceptSize accept_size,
+    void* context, bool is_volume_mounted) {
   FSCopyPath(path, list->path);
   list->num_entries = 0;
   list->is_truncated = false;
@@ -73,7 +70,7 @@ void FileListRead(
     return;
   }
   Reading reading = {
-      .list = list, .image_sizes = image_sizes, .num_sizes = num_sizes};
+      .list = list, .accept_size = accept_size, .context = context};
   list->is_readable = FSListFolder(list->path, TakeEntry, &reading) == FR_OK;
 }
 
