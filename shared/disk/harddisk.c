@@ -53,16 +53,12 @@ void HardDiskDrivesOpen(
   }
 }
 
-bool HardDiskDrivesAttachDrives(const HardDiskDrives* drives, YHDCState* hdc) {
-  bool is_all_attached = true;
+void HardDiskDrivesAttachDrives(const HardDiskDrives* drives, YHDCState* hdc) {
   for (uint8_t drive = 0; drive < kNumHardDisks; ++drive) {
     if (drives->images[drive].status == kDiskImageOpen) {
-      if (!YHDCAttachDrive(hdc, drive, &drives->geometries[drive])) {
-        is_all_attached = false;
-      }
+      YHDCAttachDrive(hdc, drive, &drives->geometries[drive]);
     }
   }
-  return is_all_attached;
 }
 
 uint8_t HardDiskDrivesReadByte(

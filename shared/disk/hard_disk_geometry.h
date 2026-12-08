@@ -53,8 +53,9 @@ bool HardDiskGeometryForSize(uint32_t image_size, YHDCDriveGeometry* geometry);
 // Infers a geometry from the MBR partition table in first_sector for an image
 // of image_size bytes. Accepts the table only when sector 0 ends in 55 AA, has
 // at least one non-empty partition entry, yields 1 to 16 heads, 1 to 63
-// sectors per track and 1 to 1024 cylinders, and every non-empty entry's start
-// and end CHS match its start LBA and end LBA inside that geometry.
+// sectors per track and at least 1 cylinder (clamped to 1024 so BIOS
+// translation is not needed), and every non-empty entry's start and end CHS
+// match its start LBA and end LBA inside that geometry.
 bool HardDiskGeometryFromPartitionTable(
     const uint8_t first_sector[Y_HDC_SECTOR_SIZE], uint32_t image_size,
     YHDCDriveGeometry* geometry);

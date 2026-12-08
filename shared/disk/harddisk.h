@@ -9,7 +9,6 @@
 #ifndef YAX86_SHARED_DISK_HARDDISK_H
 #define YAX86_SHARED_DISK_HARDDISK_H
 
-#include <stdbool.h>
 #include <stdint.h>
 
 #include "core/hdc.h"
@@ -42,11 +41,10 @@ void HardDiskDrivesOpen(
     HardDiskDrives* drives, const char* const paths[kNumHardDisks],
     DiskImageStatus card_status, DiskImageClock now_us);
 
-// Attach the drives whose images opened to hdc. Returns false if any open
-// drive's geometry was refused by the controller. The caller wires
+// Attach the drives whose images opened to hdc. The caller wires
 // hdc->config.read_image_byte / write_image_byte to HardDiskDrivesReadByte() /
 // HardDiskDrivesWriteByte() without overwriting hdc->config.context.
-bool HardDiskDrivesAttachDrives(const HardDiskDrives* drives, YHDCState* hdc);
+void HardDiskDrivesAttachDrives(const HardDiskDrives* drives, YHDCState* hdc);
 
 // Read or write a byte from a hard disk drive's open image.
 uint8_t HardDiskDrivesReadByte(

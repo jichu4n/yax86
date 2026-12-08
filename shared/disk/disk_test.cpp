@@ -229,7 +229,7 @@ TEST_F(DiskTest, HardDiskDrivesOpenAndReadWrite) {
 
   YHDCState hdc = {};
   YHDCInit(&hdc);
-  EXPECT_TRUE(HardDiskDrivesAttachDrives(&drives, &hdc));
+  HardDiskDrivesAttachDrives(&drives, &hdc);
   EXPECT_TRUE(hdc.drives[0].is_present);
   EXPECT_EQ(hdc.drives[0].geometry.num_cylinders, 306);
   EXPECT_EQ(hdc.drives[0].geometry.num_heads, 4);
@@ -293,10 +293,13 @@ TEST_F(DiskTest, HardDiskDrivesAcceptAnyValidSizeAndReadPartitionTable) {
 
   YHDCState hdc = {};
   YHDCInit(&hdc);
-  ASSERT_TRUE(HardDiskDrivesAttachDrives(&drives, &hdc));
+  HardDiskDrivesAttachDrives(&drives, &hdc);
+  EXPECT_TRUE(hdc.drives[0].is_present);
   EXPECT_EQ(hdc.drives[0].geometry.num_cylinders, 60);
   EXPECT_EQ(hdc.drives[0].geometry.num_heads, 4);
   EXPECT_EQ(hdc.drives[0].geometry.num_sectors_per_track, 17);
+
+  EXPECT_TRUE(hdc.drives[1].is_present);
 
   EXPECT_EQ(hdc.drives[1].geometry.num_cylinders, 180);
   EXPECT_EQ(hdc.drives[1].geometry.num_heads, 2);

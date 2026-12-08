@@ -226,18 +226,27 @@ TEST(HardDiskGeometryTest, RejectsInvalidPartitionTablesAndFallsBack) {
     ASSERT_TRUE(HardDiskGeometryFromImage(mbr, kSize, &geom));
     EXPECT_EQ(geom.num_heads, computed.num_heads);
   }
+}
 
-  // 6. Table that would require more than 1024 cylinders for the image size.
-  {
-    const YHDCDriveGeometry kSmallShape = {306, 4, 17};
-    uint8_t mbr[Y_HDC_SECTOR_SIZE] = {};
-    WriteFdiskPartition(mbr, 0, 0x04, kSmallShape, 0, 1, 1, 305);
-    // 40MB image with 4x17 table -> 83,640 / 68 = 1,230 cylinders (> 1024).
-    YHDCDriveGeometry geom = {};
-    EXPECT_FALSE(HardDiskGeometryFromPartitionTable(mbr, kSize, &geom));
-    ASSERT_TRUE(HardDiskGeometryFromImage(mbr, kSize, &geom));
-    EXPECT_EQ(geom.num_heads, computed.num_heads);
-  }
+TEST(HardDiskGeometryTest, ClampsPartitionTableCylindersToMax) {
+  // Extending a 20MB (615 x 4 x 17) image to 40MB gives 1,230 cylinders under
+  // 4 x 17; keeping the table's heads and sectors and clamping cylinders to
+  // 1024 preserves access to the existing partition.
+  const YHDCDriveGeometry k20MB = {615, 4, 17};
+  const uint32_t k40MBSize = 820u * 6u * 17u * 512u;
+  uint8_t mbr[Y_HDC_SECTOR_SIZE] = {};
+  WriteFdiskPartition(mbr, 0, 0x06, k20MB, 0, 1, 1, 614);
+
+  YHDCDriveGeometry geom = {};
+  ASSERT_TRUE(HardDiskGeometryFromPartitionTable(mbr, k40MBSize, &geom));
+  EXPECT_EQ(geom.num_cylinders, kHardDiskMaxCylinders);
+  EXPECT_EQ(geom.num_heads, 4);
+  EXPECT_EQ(geom.num_sectors_per_track, 17);
+
+  ASSERT_TRUE(HardDiskGeometryFromImage(mbr, k40MBSize, &geom));
+  EXPECT_EQ(geom.num_cylinders, kHardDiskMaxCylinders);
+  EXPECT_EQ(geom.num_heads, 4);
+  EXPECT_EQ(geom.num_sectors_per_track, 17);
 }
 
 TEST(HardDiskGeometryTest, ComputedAndPartitionTableRulesAgree) {

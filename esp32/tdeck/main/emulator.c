@@ -705,6 +705,21 @@ static size_t FormatDriveSummary(
       size);
 }
 
+static size_t FormatHardDiskSummary(
+    char* buffer, size_t size, const char* name, const DiskImage* image) {
+  if (image->status == kDiskImageEjected) {
+    return 0;
+  }
+  char label[16];
+  if (image->status == kDiskImageOpen) {
+    const uint32_t size_mb = (image->size + 512u * 1024u) / (1024u * 1024u);
+    snprintf(label, sizeof(label), "%s %luMB:", name, (unsigned long)size_mb);
+  } else {
+    snprintf(label, sizeof(label), "%s:", name);
+  }
+  return FormatDriveSummary(buffer, size, label, image);
+}
+
 static Y_NOINLINE void DescribeStatus(
     StatusScreenLine lines[kStatusScreenNumLines]) {
   static const char* const kLabels[kStatusScreenNumLines] = {
@@ -772,27 +787,8 @@ static Y_NOINLINE void DescribeStatus(
 
   const DiskImage* const hd1 = HardDiskDrivesGetImage(&g_harddisks, kHardDisk1);
   const DiskImage* const hd2 = HardDiskDrivesGetImage(&g_harddisks, kHardDisk2);
-  size_t hlen = 0;
-  if (hd1->status != kDiskImageEjected) {
-    char label[16];
-    if (hd1->status == kDiskImageOpen) {
-      const uint32_t size_mb = (hd1->size + 512u * 1024u) / (1024u * 1024u);
-      snprintf(label, sizeof(label), "HD1 %luMB:", (unsigned long)size_mb);
-    } else {
-      snprintf(label, sizeof(label), "HD1:");
-    }
-    hlen += FormatDriveSummary(lines[6].value + hlen, size - hlen, label, hd1);
-  }
-  if (hd2->status != kDiskImageEjected) {
-    char label[16];
-    if (hd2->status == kDiskImageOpen) {
-      const uint32_t size_mb = (hd2->size + 512u * 1024u) / (1024u * 1024u);
-      snprintf(label, sizeof(label), "HD2 %luMB:", (unsigned long)size_mb);
-    } else {
-      snprintf(label, sizeof(label), "HD2:");
-    }
-    hlen += FormatDriveSummary(lines[6].value + hlen, size - hlen, label, hd2);
-  }
+  size_t hlen = FormatHardDiskSummary(lines[6].value, size, "HD1", hd1);
+  hlen += FormatHardDiskSummary(lines[6].value + hlen, size - hlen, "HD2", hd2);
   if (hlen == 0) {
     snprintf(lines[6].value, size, "none");
   }
@@ -835,25 +831,25 @@ static Y_NOINLINE void DrawMenu(void) {
 // Commands
 // ============================================================================
 
+#define DISK_IMAGE_FIELDS(image)                                        \
+  Y_LOG_STRING("image", DiskImageDescribeStatus((image)->status)),      \
+      Y_LOG_STRING("path", (image)->path != NULL ? (image)->path : ""), \
+      Y_LOG_BOOL("fast_seek", (image)->uses_fast_seek),                 \
+      Y_LOG_UINT("reads", (image)->stats.num_sector_reads),             \
+      Y_LOG_UINT("writes", (image)->stats.num_sector_writes),           \
+      Y_LOG_UINT("errors", (image)->stats.num_errors),                  \
+      Y_LOG_UINT("read_us", (image)->stats.read_us),                    \
+      Y_LOG_UINT("write_us", (image)->stats.write_us)
+
 static void ReplyDiskImage(
     const DebugCommand* command, const char* group, const DiskImage* image) {
-  const DiskImageStats* stats = &image->stats;
   DEBUG_COMMAND_REPLY_GROUP(
-      &g_runtime_logger, command, group,
-      Y_LOG_STRING("image", DiskImageDescribeStatus(image->status)),
-      Y_LOG_STRING("path", image->path != NULL ? image->path : ""),
-      Y_LOG_BOOL("fast_seek", image->uses_fast_seek),
-      Y_LOG_UINT("reads", stats->num_sector_reads),
-      Y_LOG_UINT("writes", stats->num_sector_writes),
-      Y_LOG_UINT("errors", stats->num_errors),
-      Y_LOG_UINT("read_us", stats->read_us),
-      Y_LOG_UINT("write_us", stats->write_us));
+      &g_runtime_logger, command, group, DISK_IMAGE_FIELDS(image));
 }
 
 static Y_NOINLINE void ReplyHardDiskImage(
     const DebugCommand* command, const char* group, const DiskImage* image,
     const YHDCDriveGeometry* geometry) {
-  const DiskImageStats* stats = &image->stats;
   char chs[16] = "";
   if (image->status == kDiskImageOpen) {
     snprintf(
@@ -862,16 +858,9 @@ static Y_NOINLINE void ReplyHardDiskImage(
         (unsigned)geometry->num_sectors_per_track);
   }
   DEBUG_COMMAND_REPLY_GROUP(
-      &g_runtime_logger, command, group,
-      Y_LOG_STRING("image", DiskImageDescribeStatus(image->status)),
-      Y_LOG_STRING("path", image->path != NULL ? image->path : ""),
+      &g_runtime_logger, command, group, DISK_IMAGE_FIELDS(image),
       Y_LOG_UINT("bytes", image->status == kDiskImageOpen ? image->size : 0),
-      Y_LOG_STRING("chs", chs), Y_LOG_BOOL("fast_seek", image->uses_fast_seek),
-      Y_LOG_UINT("reads", stats->num_sector_reads),
-      Y_LOG_UINT("writes", stats->num_sector_writes),
-      Y_LOG_UINT("errors", stats->num_errors),
-      Y_LOG_UINT("read_us", stats->read_us),
-      Y_LOG_UINT("write_us", stats->write_us));
+      Y_LOG_STRING("chs", chs));
 }
 
 static Y_NOINLINE void ReportSystemAndPeripherals(const DebugCommand* command) {

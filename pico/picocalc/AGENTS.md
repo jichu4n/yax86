@@ -1204,7 +1204,9 @@ PICO_SDK_PATH=/usr/share/pico-sdk ./pico/picocalc/build.sh pico2
 - **An image on USB is its own disk**: a floppy is a FAT12 volume with no
   partition table, which a computer mounts whole, and a hard disk has its
   table, with the first partition starting at `sectors_per_track` sectors in
-  (17 for images up to ~136MB, 63 above that). The card stays mounted, and the
+  for the computed geometry (17 up to ~136MB, 63 above that, or whatever its
+  partition table specifies for an image partitioned elsewhere). The card stays
+  mounted, and the
   image is read and written through `DiskImage` a run of sectors at a time,
   `DiskImageReadSectors()` and `DiskImageWriteSectors()`, which FatFs hands
   to the card whole as far as a cluster goes, found through the fast seek's

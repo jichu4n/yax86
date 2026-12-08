@@ -116,9 +116,12 @@ bool HardDiskGeometryFromPartitionTable(
   const uint32_t image_sectors = image_size / Y_HDC_SECTOR_SIZE;
   const uint32_t sectors_per_cylinder =
       (uint32_t)num_heads * num_sectors_per_track;
-  const uint32_t num_cylinders = image_sectors / sectors_per_cylinder;
-  if (num_cylinders == 0 || num_cylinders > kHardDiskMaxCylinders) {
+  uint32_t num_cylinders = image_sectors / sectors_per_cylinder;
+  if (num_cylinders == 0) {
     return false;
+  }
+  if (num_cylinders > kHardDiskMaxCylinders) {
+    num_cylinders = kHardDiskMaxCylinders;
   }
   const uint32_t total_geometry_sectors = num_cylinders * sectors_per_cylinder;
 

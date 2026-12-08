@@ -180,9 +180,8 @@ enum {
   Y_HDC_MAX_HEADS = 16,
   // Maximum sectors per track addressable by ATA CHS and INT 13h.
   Y_HDC_MAX_SECTORS_PER_TRACK = 63,
-  // Maximum total sectors whose byte offsets fit in a uint32_t
-  // (UINT32_MAX / Y_HDC_SECTOR_SIZE).
-  Y_HDC_MAX_SECTORS = 8388607,
+  // Maximum total sectors whose byte offsets fit in a uint32_t.
+  Y_HDC_MAX_SECTORS = UINT32_MAX / Y_HDC_SECTOR_SIZE,
 };
 
 // Physical geometry of an attached drive.

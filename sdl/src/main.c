@@ -312,12 +312,7 @@ int main(int argc, char* argv[]) {
   }
 
   if (attach_hard_disk) {
-    if (HardDiskAttach(&g_platform, hard_disk_path)) {
-      APP_DEBUG(
-          "hard_disk_attached",
-          Y_LOG_STRING("path", hard_disk_path ? hard_disk_path : ""),
-          Y_LOG_BOOL("blank", hard_disk_path == NULL));
-    }
+    HardDiskAttach(&g_platform, hard_disk_path);
   }
 
   // YPlatformInit initializes sub-modules, including video. Video memory comes

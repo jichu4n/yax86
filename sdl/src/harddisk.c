@@ -88,9 +88,9 @@ bool HardDiskAttach(YPlatformState* platform, const char* path) {
     g_hdd_image_size = 0;
     return false;
   }
-  APP_INFO(
+  APP_DEBUG(
       "hard_disk_attached", Y_LOG_STRING("path", path ? path : ""),
-      Y_LOG_UINT("bytes", g_hdd_image_size),
+      Y_LOG_BOOL("blank", path == NULL), Y_LOG_UINT("bytes", g_hdd_image_size),
       Y_LOG_UINT("cylinders", geometry.num_cylinders),
       Y_LOG_UINT("heads", geometry.num_heads),
       Y_LOG_UINT("sectors_per_track", geometry.num_sectors_per_track));
