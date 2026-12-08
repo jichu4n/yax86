@@ -22,6 +22,11 @@ enum {
   // curve (kMaxAmplitude * volume^2 / 100^2), 50% gives 3,000, which sounded
   // right on the device with the amplifier's fixed 9dB gain.
   kMaxAmplitude = 12000,
+  kVolumeScaleSquared = kSpeakerMaxVolume * kSpeakerMaxVolume,
+  kDefaultAmplitude =
+          (kMaxAmplitude * kSpeakerDefaultVolume * kSpeakerDefaultVolume +
+           kVolumeScaleSquared / 2) /
+      kVolumeScaleSquared,
 
   // Short beep played when previewing volume presets in the menus.
   kPreviewBeepHz = 880,
@@ -36,7 +41,7 @@ enum {
 static i2s_chan_handle_t g_channel;
 static volatile uint32_t g_frequency_hz;
 static uint8_t g_volume = kSpeakerDefaultVolume;
-static int16_t g_amplitude = 3000;
+static int16_t g_amplitude = kDefaultAmplitude;
 static bool g_is_paused;
 
 static portMUX_TYPE g_lock = portMUX_INITIALIZER_UNLOCKED;
@@ -51,7 +56,8 @@ static int16_t VolumeToAmplitude(uint8_t volume) {
     volume = kSpeakerMaxVolume;
   }
   const uint32_t amplitude =
-      ((uint32_t)kMaxAmplitude * volume * volume + 5000) / 10000;
+      ((uint32_t)kMaxAmplitude * volume * volume + kVolumeScaleSquared / 2) /
+      kVolumeScaleSquared;
   return amplitude > 0 ? (int16_t)amplitude : 1;
 }
 

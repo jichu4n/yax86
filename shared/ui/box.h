@@ -14,8 +14,11 @@ extern "C" {
 enum {
   // Columns of a text row, matching the 80-column guest screen.
   kBoxMaxColumns = 80,
-  // The most rows a box can have. The tallest, a 10-item in-VM menu with
-  // padding and borders, needs 14. A row is 160 bytes of SRAM.
+  // The most rows a box can have. The tallest non-list box - a 10-item in-VM
+  // menu with padding and borders - sets the minimum at 14, and list-sized
+  // launcher boxes (VM list, Manage VMs, file browser, Settings, etc.) take all
+  // kBoxMaxRows (kListBoxRows + 2 = 12 list rows) by construction. A row is
+  // 160 bytes of SRAM.
   kBoxMaxRows = 14,
   // The guest's text screen rows, which boxes center on.
   kBoxGuestRows = 25,

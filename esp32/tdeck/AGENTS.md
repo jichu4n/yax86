@@ -149,8 +149,8 @@ export IDF_PATH=~/esp/esp-idf-v6.1.1
   average, so a sample in one alone would play at half the level.
 - **The volume is 0 to 100 (`volume` in `yax86/yax86.cfg`, default 50)**,
   mapped with a quadratic curve (`kMaxAmplitude * volume^2 / 100^2`,
-  `kMaxAmplitude = 12,000` of 32,767), so 50% gives 3,000 — what sounded right
-  on the device with the amplifier's fixed 9dB gain — and 0 mutes. Moving
+  `kMaxAmplitude = 12,000` of 32,767), so 50% gives 3,000 - what sounded right
+  on the device with the amplifier's fixed 9dB gain - and 0 mutes. Moving
   through presets (`Mute`, `25%`, `50%`, `75%`, `100%`) plays a short 880Hz
   preview beep at the previewed level without affecting guest tone stats;
   backing out or closing the menu restores the previous volume. Guest audio is
@@ -255,18 +255,18 @@ export IDF_PATH=~/esp/esp-idf-v6.1.1
   with Backspace (or `$` + trackball click for Esc). Pages compose the shared
   screen components (`floppy_drive_screen_fatfs`, `browser_screen_fatfs`,
   `vm_speed_screen`, `status_screen`, `question_screen`): hardware adjustments
-  first — `Display brightness`, `Volume`, and `Keyboard backlight`
+  first - `Display brightness`, `Volume`, and `Keyboard backlight`
   (live-previewed as you move through presets, restored on back/close, and
-  persisted to `yax86/yax86.cfg` when a card is mounted) — followed by `Floppy
+  persisted to `yax86/yax86.cfg` when a card is mounted) - followed by `Floppy
   disk 1` / `Floppy disk 2` (insert/swap via the shared FatFs file browser, or
   eject, persisting to `vm.cfg` through `shared/vm/floppy_session_fatfs` when
   running a VM), `Speed` (4.77MHz / Max), live `Status` (refreshing every
   second), `Send Ctrl+Alt+Del` (for the ghosting matrix), `Reset` confirmation
   (flushes open disk images and leaves a restart note before rebooting), and
   `Power off` confirmation (whenever running a VM or with a mounted SD card,
-  flushes disks and returns to the startup launcher). Brief status-row notifications confirm
-  floppy insert/eject and speed changes for four seconds (shown immediately
-  even while the menu remains open after an eject).
+  flushes disks and returns to the startup launcher). Brief status-row
+  notifications confirm floppy insert/eject and speed changes for four seconds
+  (shown immediately even while the menu remains open after an eject).
 
 ## The battery
 

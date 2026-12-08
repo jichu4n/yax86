@@ -12,7 +12,8 @@
 #include <stdint.h>
 
 enum {
-  // Volume scale: 0 (muted) to 100. 50% maps to the original 3,000 amplitude.
+  // Volume scale: 0 (muted) to 100. 50% gives 3,000, which sounded right on
+  // the device.
   kSpeakerMaxVolume = 100,
   kSpeakerDefaultVolume = 50,
 };
