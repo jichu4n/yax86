@@ -431,19 +431,17 @@ VMOpsResult VMOpsClone(
   FolderOf(copy, g_path_b);
   transfer->done = 0;
   transfer->total = FSFolderSize(g_path_a);
-  {
-    uint64_t free_bytes = 0;
-    uint32_t cluster_size = 0;
-    const FRESULT free_result = FSFreeSpace(&free_bytes, &cluster_size);
-    if (free_result != FR_OK) {
-      Describe("check free space for", vm, free_result, problem);
-      return kVMOpsFailed;
-    }
-    const uint64_t needed_bytes = FSFolderAllocatedSize(g_path_a, cluster_size);
-    if (needed_bytes > free_bytes) {
-      FormatNotEnoughSpace(free_bytes, needed_bytes, problem);
-      return kVMOpsRefused;
-    }
+  uint64_t free_bytes = 0;
+  uint32_t cluster_size = 0;
+  const FRESULT free_result = FSFreeSpace(&free_bytes, &cluster_size);
+  if (free_result != FR_OK) {
+    Describe("check free space for", vm, free_result, problem);
+    return kVMOpsFailed;
+  }
+  const uint64_t needed_bytes = FSFolderAllocatedSize(g_path_a, cluster_size);
+  if (needed_bytes > free_bytes) {
+    FormatNotEnoughSpace(free_bytes, needed_bytes, problem);
+    return kVMOpsRefused;
   }
   if (transfer->progress != NULL) {
     transfer->progress(0, transfer->total);
