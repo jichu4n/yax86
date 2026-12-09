@@ -701,12 +701,13 @@ PICO_SDK_PATH=/usr/share/pico-sdk ./pico/picocalc/build.sh pico2
   image from the browser that fits the drive type. Floppy disk 2 is left out
   with the drive type Disabled, first on its list, which goes straight back to
   the form, and its page then has only Drive type: being there is the drive's
-  setting, not a disk to put in it, so it is not among the disks. A hard
-  disk is Disabled,
-  New disk image (10MB), or Existing disk image (any hard disk image larger
-  than 1.44MB up to 504MB). A new VM starts
-  with `640K`, `CGA`, floppy disk 1 empty (`360KB`), floppy disk 2 and hard
-  disk 2 disabled, and a new disk image as hard disk 1. An existing image is
+  setting, not a disk to put in it, so it is not among the disks. A hard disk
+  is Disabled, New disk image (opening `shared/ui/vm_hard_disk_size_screen.c`
+  to type a target size in whole megabytes from 2 to 504, prefilled with `20`,
+  rounded to whole cylinders), or Existing disk image (any hard disk image
+  larger than 1.44MB up to 504MB). A new VM starts with `640K`, `CGA`, floppy
+  disk 1 empty (`360KB`), floppy disk 2 and hard disk 2 disabled, and a new
+  20MB disk image as hard disk 1. An existing image is
   shared, like any image outside the VM's folder. A floppy drive with no disk
   is "empty" wherever the menu says what a drive holds, as the status rows have
   it. Backspace on the form only ever erases the name - Esc leaves it - so that
@@ -725,18 +726,25 @@ PICO_SDK_PATH=/usr/share/pico-sdk ./pico/picocalc/build.sh pico2
   way, which keeps the file's comments and other lines. An image of the VM's
   own a drive stops holding stays in its folder - nothing is deleted behind the
   user's back - and goes with the VM.
-- **A blank disk is zeros, in the VM's folder, unformatted as a new disk
-  was**: `fd1.img` or `fd2.img`, 360KB, 720KB, 1.2MB or 1.44MB, for DOS's
-  `FORMAT` - which the floppy controller's Format Track and the Multi-Floppy
-  BIOS option ROM make possible (see `core/AGENTS.md`) - and `hd1.img` or
-  `hd2.img`, the core's 10MB drive, for FDISK and then `FORMAT C:/S`. A name
-  already in the folder - an edit's new disk beside the old - gives `hd1_2.img`
-  to `hd1_9.img` and the like instead, so nothing is written over. The hard
-  disk takes 5.1 seconds to write, a 360KB floppy a fifth of a second, a 720KB
-  floppy half a second, a 1.2MB floppy 0.7 seconds, and a 1.44MB floppy 0.8
-  seconds. Zeros rather than space merely allocated, which would hold whatever
-  the card held there - an old file's sectors, which FDISK could take for a
-  partition table.
+- **Blank disks live in the VM's folder, unformatted as a new disk was**:
+  `fd1.img` or `fd2.img` (360KB, 720KB, 1.2MB or 1.44MB, written as zeros for
+  DOS's `FORMAT` — which the floppy controller's Format Track and the
+  Multi-Floppy BIOS option ROM make possible, see `core/AGENTS.md`) and
+  `hd1.img` or `hd2.img` (2 to 504MB rounded to whole cylinders, for FDISK and
+  then `FORMAT C: /S`). A name already in the folder - an edit's new disk
+  beside the old - gives `hd1_2.img` to `hd1_9.img` and the like instead, so
+  nothing is written over. Before creating blank disks, free space is checked
+  with `f_getfree()` and refused if the card does not have room. A blank hard
+  disk is allocated contiguously with FatFs's `f_expand()` (which also keeps it
+  in one fragment for the fast-seek map) and only its first cylinder is zeroed
+  - enough for FDISK and FORMAT, which write their own partition tables, boot
+  sectors, FATs and root directories. The rest of the file keeps whatever data
+  was previously on those clusters of the card; DOS never reads it, but those
+  unwritten sectors go out with the image if it is exported over USB. If
+  `f_expand()` finds no contiguous run on a fragmented card, creation falls
+  back to writing zeros the whole way. Floppies are always written as zeros: a
+  360KB floppy takes a fifth of a second, a 720KB floppy half a second, a 1.2MB
+  floppy 0.7 seconds, and a 1.44MB floppy 0.8 seconds.
 - **A clone copies through 32KB of the guest's RAM**, which is not the
   guest's until a VM starts, and is zeroed after. Whole runs of the card's
   blocks go straight between it and the card - see "A transfer is 8KB" -
@@ -790,7 +798,8 @@ PICO_SDK_PATH=/usr/share/pico-sdk ./pico/picocalc/build.sh pico2
   bytes) gets 306 cylinders, 4 heads, 17 sectors under both rules. A blank
   image is `dd if=/dev/zero of=hd1.img bs=512 count=<sectors>`, partitioned
   with FDISK and formatted with `FORMAT C: /S` from the boot floppy; New VM and
-  Configure make a blank 10MB one on the device. Its primary partition starts
+  Configure make a blank hard disk of any size from 2 to 504MB (default 20MB)
+  on the device. Its primary partition starts
   at one track in (sector `sectors_per_track`), so mtools reach a 17-sector
   image as `hd1.img@@8704` (`17 * 512`) and a 63-sector image as
   `hd1.img@@32256` (`63 * 512`).
@@ -806,10 +815,11 @@ PICO_SDK_PATH=/usr/share/pico-sdk ./pico/picocalc/build.sh pico2
   checked against its SHA-256, which says it is unchanged and keeps the tree
   to our own code. To upgrade, replace the zip and hash and carry our
   settings over.
-- **`shared/fatfs/ffconf.h` is the release's with four changes**: code page 437,
-  `FF_FS_TINY`, `FF_FS_NORTC` and `FF_USE_FASTSEEK`; long names and exFAT are
-  off. `configure_file()` copies it over the stock one - `ff.h` includes it
-  from its own directory first - and reconfigures when it changes.
+- **`shared/fatfs/ffconf.h` is the release's with five changes**: code page 437,
+  `FF_FS_TINY`, `FF_FS_NORTC`, `FF_USE_FASTSEEK` and `FF_USE_EXPAND`; long
+  names and exFAT are off. `configure_file()` copies it over the stock one -
+  `ff.h` includes it from its own directory first - and reconfigures when it
+  changes.
 - **Both controllers move a byte at a time, and `src/disk_image.c` keeps one
   sector of each image**, so a sector costs one card access. A written sector
   goes to the card as soon as its last byte is in, so nothing waits to be

@@ -21,6 +21,7 @@
 #include "shared/boot/boot_watcher.h"
 #include "shared/debug/debug_protocol.h"
 #include "shared/disk/floppy.h"
+#include "shared/disk/hard_disk_geometry.h"
 #include "shared/disk/harddisk.h"
 #include "shared/fs/fs_path.h"
 #include "shared/pacing/pacer.h"
@@ -712,8 +713,9 @@ static size_t FormatHardDiskSummary(
   }
   char label[16];
   if (image->status == kDiskImageOpen) {
-    const uint32_t size_mb = (image->size + 512u * 1024u) / (1024u * 1024u);
-    snprintf(label, sizeof(label), "%s %luMB:", name, (unsigned long)size_mb);
+    snprintf(
+        label, sizeof(label), "%s %uMB:", name,
+        (unsigned)HardDiskGeometryMegabytes(image->size));
   } else {
     snprintf(label, sizeof(label), "%s:", name);
   }

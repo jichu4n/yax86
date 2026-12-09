@@ -21,6 +21,10 @@ bool FSExists(const char* path);
 // does not exist or is a folder.
 bool FSFileSize(const char* path, uint32_t* size);
 
+// Read the volume's free space in bytes (into *free_bytes if non-NULL) and
+// cluster size in bytes (into *cluster_size if non-NULL).
+FRESULT FSFreeSpace(uint64_t* free_bytes, uint32_t* cluster_size);
+
 // Why the card would not do something, as a problem says it: "the card is
 // full".
 const char* FSDescribeResult(FRESULT result);
@@ -64,6 +68,13 @@ FRESULT FSCopyFolder(const char* from, const char* to, FSTransfer* transfer);
 // Write a new file at path of size zeros, through transfer's buffer, which it
 // zeroes first, calling its progress as it goes.
 FRESULT FSWriteZeros(const char* path, uint32_t size, FSTransfer* transfer);
+
+// Create a new file of size bytes at path by allocating a contiguous block
+// with f_expand() and zeroing only the first zero_bytes bytes (leaving the
+// rest with whatever data was already on the card). If no contiguous run of
+// clusters is available, falls back to writing size zeros the whole way.
+FRESULT FSAllocateBlankFile(
+    const char* path, uint32_t size, uint32_t zero_bytes, FSTransfer* transfer);
 
 // Delete the folder at path and everything in it, at any depth. last, if not
 // NULL, is a file directly in it deleted after everything else, so that a

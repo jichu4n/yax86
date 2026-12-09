@@ -93,11 +93,13 @@ VMOpsResult VMOpsRename(
 // Make a new VM, name: its folder (creating parent folders under kVMsFolder if
 // needed), with a vm.cfg naming its drives and machine settings, and its blank
 // disks, written through transfer's buffer, calling its progress as it goes. A
-// blank disk is zeros, unformatted as a new disk was, for DOS's FORMAT - and
-// for a hard disk, FDISK first: a 360KB, 720KB, 1.2MB or 1.44MB floppy for
-// drive A or B, `fd1.img` or `fd2.img`, and the core's 10MB hard disk for hard
-// disk 1 or 2, `hd1.img` or `hd2.img` - or `fd1_2.img`, `hd1_2.img` and on, if
-// the name is taken. One image in two drives is refused. created is the new
+// blank floppy is zeros, unformatted as a new disk was, for DOS's FORMAT:
+// 360KB, 720KB, 1.2MB or 1.44MB for drive A or B, `fd1.img` or `fd2.img`. A
+// blank hard disk (`hd1.img` or `hd2.img`) is allocated contiguously with
+// f_expand() with only its first cylinder zeroed (falling back to full zeros
+// if fragmented), for FDISK and FORMAT. When a name is taken, `fd1_2.img`,
+// `hd1_2.img` and on are used instead. Free space is checked with f_getfree()
+// before creating, and one image in two drives is refused. created is the new
 // VM. Anything but kVMOpsDone comes with the problem described, as for
 // VMOpsRename(); a VM that could not be made has what was made of it
 // deleted.

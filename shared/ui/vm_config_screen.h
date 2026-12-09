@@ -16,10 +16,10 @@ extern "C" {
 #endif  // __cplusplus
 
 // Configure a new VM: no name, 640K, CGA, 4.77MHz, floppy disk 1 empty, floppy
-// disk 2 and hard disk 2 disabled, and a new disk image as hard disk 1. Create
-// makes the VM and notes it in vm_manager before the screen goes back; a name
-// or drives that will not do show why, and the form stays. vm_manager must
-// outlive the screen.
+// disk 2 and hard disk 2 disabled, and a new 20MB disk image as hard disk 1.
+// Create makes the VM and notes it in vm_manager before the screen goes back;
+// a name or drives that will not do show why, and the form stays. vm_manager
+// must outlive the screen.
 ScreenResult VMConfigScreenOpenNew(VMManager* vm_manager);
 
 // Configure the existing VM at index in vm_manager's list, starting from its

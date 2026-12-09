@@ -4,7 +4,6 @@
 #include <stdio.h>
 
 #include "core/fdc.h"
-#include "core/hdc.h"
 #include "shared/disk/disk_image.h"
 #include "shared/fs/fs.h"
 #include "shared/ui/box.h"
@@ -12,6 +11,7 @@
 #include "shared/ui/list_box.h"
 #include "shared/ui/ui_hints.h"
 #include "shared/ui/vm_floppy_type_screen.h"
+#include "shared/ui/vm_hard_disk_size_screen.h"
 #include "shared/vm/vm_config.h"
 
 // A drive's choices.
@@ -28,7 +28,7 @@ typedef enum DriveItem {
   kDriveBlank720KB,
   kDriveBlank1200KB,
   kDriveBlank1440KB,
-  kDriveBlank10MB,
+  kDriveBlankHardDisk,
   kDriveFloppyImage,
   kDriveHardDiskImage,
   kNumDriveItems,
@@ -42,7 +42,7 @@ static const BoxItem kDriveItems[kNumDriveItems] = {
     [kDriveBlank720KB] = {"New floppy image (720KB)", false},
     [kDriveBlank1200KB] = {"New floppy image (1.2MB)", false},
     [kDriveBlank1440KB] = {"New floppy image (1.44MB)", false},
-    [kDriveBlank10MB] = {"New disk image (10MB)", false},
+    [kDriveBlankHardDisk] = {"New disk image", true},
     [kDriveFloppyImage] = {"Existing floppy image", true},
     [kDriveHardDiskImage] = {"Existing disk image", true},
 };
@@ -55,7 +55,7 @@ static const DriveItem kBlankFloppyItems[Y_FDC_NUM_FORMATS] = {
 };
 
 static const DriveItem kHardDiskChoices[] = {
-    kDriveDisabled, kDriveBlank10MB, kDriveHardDiskImage};
+    kDriveDisabled, kDriveBlankHardDisk, kDriveHardDiskImage};
 
 extern const Screen kVMDriveConfigScreen;
 
@@ -65,8 +65,13 @@ static ListBox g_list_box;
 // The drive, and the form's choice for it.
 static uint8_t g_drive;
 static VMDriveChoice* g_choice;
-// Whether the screen opened over this one is the drive type choice.
+// Whether the screen opened over this one is the drive type choice or the
+// blank hard disk size entry.
 static bool g_is_choosing_type;
+static bool g_is_choosing_size;
+// The blank hard disk size returned by VMHardDiskSizeScreen.
+static uint32_t g_chosen_blank_size;
+static bool g_did_confirm_size;
 // The image found in the browser, empty for none, and its size.
 static char g_found_path[kFSMaxPath + 1];
 static uint32_t g_found_size;
@@ -121,8 +126,6 @@ static uint32_t ChoiceBlankSize(DriveItem choice) {
       return Y_FDC_FORMAT_1200KB_IMAGE_SIZE;
     case kDriveBlank1440KB:
       return Y_FDC_FORMAT_1440KB_IMAGE_SIZE;
-    case kDriveBlank10MB:
-      return Y_HDC_GEOMETRY_10MB_IMAGE_SIZE;
     default:
       return 0;
   }
@@ -134,9 +137,14 @@ ScreenResult VMDriveConfigScreenOpen(
   g_drive = drive;
   g_choice = chosen;
   g_is_choosing_type = false;
+  g_is_choosing_size = false;
+  g_did_confirm_size = false;
+  g_found_path[0] = '\0';
   DriveItem item = kDriveNone;
   if (!chosen->is_present) {
     item = drive >= kVMDriveHD1 ? kDriveDisabled : kDriveFloppyType;
+  } else if (drive >= kVMDriveHD1 && chosen->blank_size != 0) {
+    item = kDriveBlankHardDisk;
   } else if (chosen->blank_size == Y_FDC_FORMAT_360KB_IMAGE_SIZE) {
     item = kDriveBlank360KB;
   } else if (chosen->blank_size == Y_FDC_FORMAT_720KB_IMAGE_SIZE) {
@@ -145,8 +153,6 @@ ScreenResult VMDriveConfigScreenOpen(
     item = kDriveBlank1200KB;
   } else if (chosen->blank_size == Y_FDC_FORMAT_1440KB_IMAGE_SIZE) {
     item = kDriveBlank1440KB;
-  } else if (chosen->blank_size == Y_HDC_GEOMETRY_10MB_IMAGE_SIZE) {
-    item = kDriveBlank10MB;
   } else if (chosen->path[0] != '\0') {
     item = drive >= kVMDriveHD1 ? kDriveHardDiskImage : kDriveFloppyImage;
   }
@@ -154,9 +160,9 @@ ScreenResult VMDriveConfigScreenOpen(
   return ScreenOpen(&kVMDriveConfigScreen);
 }
 
-// Take the choice, back to the form; open the drive type choices; or for an
-// image, find it in the browser, starting where the one selected is, if one
-// is.
+// Take the choice, back to the form; open the drive type choices or blank hard
+// disk size screen; or for an image, find it in the browser, starting where
+// the one selected is, if one is.
 static ScreenResult OnSelect(void) {
   uint8_t num_choices = 0;
   const DriveItem choice = Choices(&num_choices)[g_list_box.selected];
@@ -165,6 +171,13 @@ static ScreenResult OnSelect(void) {
     return VMFloppyTypeScreenOpen(
         &g_choice->floppy_type,
         g_drive == kVMDriveFD2 ? &g_choice->is_present : NULL);
+  }
+  if (choice == kDriveBlankHardDisk) {
+    g_is_choosing_size = true;
+    g_chosen_blank_size = g_choice->blank_size;
+    g_did_confirm_size = false;
+    return VMHardDiskSizeScreenOpen(
+        g_vm_manager, &g_chosen_blank_size, &g_did_confirm_size);
   }
   if (choice == kDriveFloppyImage || choice == kDriveHardDiskImage) {
     char folder[kFSMaxPath + 1];
@@ -220,8 +233,9 @@ static void ReconcileFloppyTypeChange(void) {
   }
 }
 
-// Back from the drive type choices or the browser: with Disabled chosen, or a
-// compatible image found, back on the form.
+// Back from the drive type choices, the blank hard disk size screen, or the
+// browser: with Disabled chosen, a size confirmed, or a compatible image
+// found, back on the form.
 static ScreenResult OnResume(void) {
   if (g_is_choosing_type) {
     g_is_choosing_type = false;
@@ -232,6 +246,16 @@ static ScreenResult OnResume(void) {
     }
     ReconcileFloppyTypeChange();
     g_list_box.is_dirty = true;
+    return ScreenStays();
+  }
+  if (g_is_choosing_size) {
+    g_is_choosing_size = false;
+    if (g_did_confirm_size) {
+      g_choice->path[0] = '\0';
+      g_choice->blank_size = g_chosen_blank_size;
+      g_choice->is_present = true;
+      return ScreenBack();
+    }
     return ScreenStays();
   }
   if (g_found_path[0] != '\0') {

@@ -6,6 +6,7 @@
 #include <vector>
 
 #include "ff.h"
+#include "shared/disk/hard_disk_geometry.h"
 #include "shared/fs/fatfs_test_disk.h"
 #include "shared/fs/fs.h"
 #include "shared/ui/browser_screen.h"
@@ -134,7 +135,7 @@ TEST_F(VMManagerTest, CreateConfigureRenameCloneAndDeleteFlow) {
   PressKey(&stack, kUIKeyDown);  // FD2
   PressKey(&stack, kUIKeyDown);  // HD1
   PressKey(&stack, kUIKeyEnter);
-  // Default selection is New disk image (10MB) (row 1); move up to Disabled.
+  // Default selection is New disk image (row 1); move up to Disabled.
   PressKey(&stack, kUIKeyUp);
   PressKey(&stack, kUIKeyEnter);
   EXPECT_STREQ(ScreenStackPageName(&stack), "vm_create");
@@ -298,6 +299,121 @@ TEST_F(VMManagerTest, ConfigureSavePreservesUnknownValuesUntilChosen) {
   EXPECT_NE(after_second.find("video_adapter=ega\n"), std::string::npos);
   EXPECT_NE(after_second.find("speed=1x\n"), std::string::npos);
   EXPECT_EQ(after_second.find("speed=turbo"), std::string::npos);
+}
+
+TEST_F(VMManagerTest, HardDiskSizeEntryDefaultsValidatesAndCreates) {
+  VMList vms = {};
+  uint8_t copy_buffer[4096] = {};
+  ManagerTestContext ctx = {};
+  const VMManagerConfig cfg = {
+      .vms = &vms,
+      .copy_buffer = copy_buffer,
+      .copy_buffer_size = sizeof(copy_buffer),
+      .direct_memory_limit_bytes = Y_PLATFORM_MAX_CONVENTIONAL_MEMORY_SIZE,
+      .context = &ctx,
+      .refresh_vms = nullptr,
+      .boot_default = ctx.boot_default,
+      .save_boot_default = SaveBootDefault,
+      .now_us = nullptr,
+      .set_problem = RecordProblem,
+      .draw_progress = RecordProgress,
+      .logger = nullptr,
+      .log_module = nullptr,
+  };
+
+  ScreenStack stack = {};
+  ASSERT_TRUE(ScreenStackShow(&stack, VMManagerScreenOpen(&cfg)));
+  PressKey(&stack, kUIKeyEnter);  // New VM
+  ASSERT_STREQ(ScreenStackPageName(&stack), "vm_create");
+
+  // Default New VM shows "new 20MB image" for HD1.
+  Box box = {};
+  EXPECT_TRUE(ScreenStackDraw(&stack, &box));
+  bool found_default_20mb = false;
+  for (uint8_t r = 0; r < box.rows; ++r) {
+    if (RowText(box.text[r], box.columns).find("new 20MB image") !=
+        std::string::npos) {
+      found_default_20mb = true;
+    }
+  }
+  EXPECT_TRUE(found_default_20mb);
+
+  // Type name "hdtest", try creating with 20MB default on the 16MB test disk ->
+  // refused with a free-space problem while staying on vm_create.
+  TypeText(&stack, "hdtest");
+  for (int i = 0; i < 8; ++i) {
+    PressKey(&stack, kUIKeyDown);  // Move to Create
+  }
+  PressKey(&stack, kUIKeyEnter);
+  EXPECT_STREQ(ScreenStackPageName(&stack), "vm_create");
+  ASSERT_FALSE(ctx.problems.empty());
+  EXPECT_NE(ctx.problems.back().find("Not enough space"), std::string::npos);
+  ctx.problems.clear();
+
+  // Move up to HD1 (Create -> HD2 -> HD1), open drive config, open New disk
+  // image size entry screen.
+  PressKey(&stack, kUIKeyUp);  // HD2
+  PressKey(&stack, kUIKeyUp);  // HD1
+  PressKey(&stack, kUIKeyEnter);
+  ASSERT_STREQ(ScreenStackPageName(&stack), "vm_drive_config");
+  // Default selection is New disk image (row 1); Enter opens size screen.
+  PressKey(&stack, kUIKeyEnter);
+  ASSERT_STREQ(ScreenStackPageName(&stack), "vm_hard_disk_size");
+  EXPECT_STREQ(ScreenStackHint(&stack), UIHintText(kUIHintConfirm));
+
+  // Prefilled with "20"; letters are ignored, invalid values are refused.
+  TypeText(&stack, "a");
+  PressKey(&stack, kUIKeyBackspace);
+  PressKey(&stack, kUIKeyBackspace);
+  // Empty input is refused.
+  PressKey(&stack, kUIKeyEnter);
+  EXPECT_STREQ(ScreenStackPageName(&stack), "vm_hard_disk_size");
+  ASSERT_FALSE(ctx.problems.empty());
+  // Below minimum (1) is refused.
+  TypeText(&stack, "1");
+  PressKey(&stack, kUIKeyEnter);
+  EXPECT_STREQ(ScreenStackPageName(&stack), "vm_hard_disk_size");
+  // Above maximum (505) is refused.
+  PressKey(&stack, kUIKeyBackspace);
+  TypeText(&stack, "505");
+  PressKey(&stack, kUIKeyEnter);
+  EXPECT_STREQ(ScreenStackPageName(&stack), "vm_hard_disk_size");
+  // Esc cancels back to vm_drive_config without changing HD1's 20MB choice.
+  PressKey(&stack, kUIKeyEsc);
+  ASSERT_STREQ(ScreenStackPageName(&stack), "vm_drive_config");
+
+  // Re-open New disk image, type "2", confirm -> back on vm_create with
+  // "new 2MB image".
+  PressKey(&stack, kUIKeyEnter);
+  ASSERT_STREQ(ScreenStackPageName(&stack), "vm_hard_disk_size");
+  PressKey(&stack, kUIKeyBackspace);
+  PressKey(&stack, kUIKeyBackspace);
+  TypeText(&stack, "2");
+  PressKey(&stack, kUIKeyEnter);
+  ASSERT_STREQ(ScreenStackPageName(&stack), "vm_create");
+  EXPECT_TRUE(ScreenStackDraw(&stack, &box));
+  bool found_2mb = false;
+  for (uint8_t r = 0; r < box.rows; ++r) {
+    if (RowText(box.text[r], box.columns).find("new 2MB image") !=
+        std::string::npos) {
+      found_2mb = true;
+    }
+  }
+  EXPECT_TRUE(found_2mb);
+
+  // Move to Create (HD1 -> HD2 -> Create) and confirm: creates cylinder-rounded
+  // 2MB image.
+  ctx.problems.clear();
+  PressKey(&stack, kUIKeyDown);  // HD2
+  PressKey(&stack, kUIKeyDown);  // Create
+  PressKey(&stack, kUIKeyEnter);
+  EXPECT_STREQ(ScreenStackPageName(&stack), "vm_manager");
+  EXPECT_TRUE(ctx.problems.empty());
+  ASSERT_EQ(vms.num_vms, 1u);
+  EXPECT_STREQ(vms.vms[0].name, "HDTEST");
+  uint32_t size = 0;
+  ASSERT_TRUE(FSFileSize("yax86/vm/HDTEST/hd1.img", &size));
+  EXPECT_EQ(size, HardDiskGeometryBlankSizeForMB(2));
 }
 
 }  // namespace

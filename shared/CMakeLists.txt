@@ -105,6 +105,7 @@ add_library(yax86_shared_ui STATIC
   ui/vm_delete_screen.c
   ui/vm_drive_config_screen.c
   ui/vm_floppy_type_screen.c
+  ui/vm_hard_disk_size_screen.c
   ui/vm_manager.c
   ui/vm_manager_screen.c
   ui/vm_memory_screen.c

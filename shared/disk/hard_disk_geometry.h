@@ -34,6 +34,11 @@ enum {
   kHardDiskMaxSectors = kHardDiskMaxCylinders * kHardDiskMaxHeads *
       kHardDiskMaxSectorsPerTrack,
   kHardDiskMaxImageSize = kHardDiskMaxSectors * Y_HDC_SECTOR_SIZE,
+  // Megabyte unit and target bounds for creating a new blank hard disk image.
+  kHardDiskBytesPerMB = 1024 * 1024,
+  kHardDiskMinBlankMB = 2,
+  kHardDiskMaxBlankMB = 504,
+  kHardDiskDefaultBlankMB = 20,
 };
 
 // Returns whether image_size is within the accepted hard disk image limits and
@@ -43,6 +48,18 @@ bool HardDiskGeometryIsValidImageSize(uint32_t image_size);
 // Returns the byte length of an image with the given geometry, or 0 if
 // geometry is NULL.
 uint32_t HardDiskGeometryImageSize(const YHDCDriveGeometry* geometry);
+
+// Returns the byte length of one cylinder of geometry, or 0 if geometry is
+// NULL.
+uint32_t HardDiskGeometryCylinderSize(const YHDCDriveGeometry* geometry);
+
+// Returns the cylinder-rounded byte length of a new blank hard disk image for
+// a target size in megabytes (1MB = 1,048,576 bytes) in [kHardDiskMinBlankMB,
+// kHardDiskMaxBlankMB], or 0 if out of range.
+uint32_t HardDiskGeometryBlankSizeForMB(uint16_t megabytes);
+
+// Returns image_size rounded to the nearest megabyte (1MB = 1,048,576 bytes).
+uint16_t HardDiskGeometryMegabytes(uint32_t image_size);
 
 // Computes a geometry for an image of image_size bytes: 17 sectors per track
 // with the fewest heads from 4 to 16 that keep cylinders at most 1024, or 63

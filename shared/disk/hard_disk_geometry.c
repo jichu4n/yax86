@@ -39,6 +39,31 @@ uint32_t HardDiskGeometryImageSize(const YHDCDriveGeometry* geometry) {
          (uint32_t)geometry->num_sectors_per_track * Y_HDC_SECTOR_SIZE;
 }
 
+uint32_t HardDiskGeometryCylinderSize(const YHDCDriveGeometry* geometry) {
+  if (geometry == NULL) {
+    return 0;
+  }
+  return (uint32_t)geometry->num_heads *
+         (uint32_t)geometry->num_sectors_per_track * Y_HDC_SECTOR_SIZE;
+}
+
+uint32_t HardDiskGeometryBlankSizeForMB(uint16_t megabytes) {
+  if (megabytes < kHardDiskMinBlankMB || megabytes > kHardDiskMaxBlankMB) {
+    return 0;
+  }
+  YHDCDriveGeometry geometry;
+  if (!HardDiskGeometryForSize(
+          (uint32_t)megabytes * (uint32_t)kHardDiskBytesPerMB, &geometry)) {
+    return 0;
+  }
+  return HardDiskGeometryImageSize(&geometry);
+}
+
+uint16_t HardDiskGeometryMegabytes(uint32_t image_size) {
+  return (uint16_t)(((uint64_t)image_size + (uint64_t)kHardDiskBytesPerMB / 2) /
+                    (uint64_t)kHardDiskBytesPerMB);
+}
+
 bool HardDiskGeometryForSize(uint32_t image_size, YHDCDriveGeometry* geometry) {
   if (geometry == NULL || !HardDiskGeometryIsValidImageSize(image_size)) {
     return false;

@@ -186,6 +186,7 @@ add_executable(yax86_picocalc
     "${YAX86_ROOT}/shared/ui/vm_delete_screen.c"
     "${YAX86_ROOT}/shared/ui/vm_drive_config_screen.c"
     "${YAX86_ROOT}/shared/ui/vm_floppy_type_screen.c"
+    "${YAX86_ROOT}/shared/ui/vm_hard_disk_size_screen.c"
     "${YAX86_ROOT}/shared/ui/vm_manager.c"
     "${YAX86_ROOT}/shared/ui/vm_manager_screen.c"
     "${YAX86_ROOT}/shared/ui/vm_memory_screen.c"

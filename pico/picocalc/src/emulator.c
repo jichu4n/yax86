@@ -27,6 +27,7 @@
 #include "runtime_log.h"
 #include "sdcard.h"
 #include "shared/boot/boot_watcher.h"
+#include "shared/disk/hard_disk_geometry.h"
 #include "shared/pacing/pacer.h"
 #include "shared/ui/screen.h"
 #include "shared/ui/status_screen.h"
@@ -376,10 +377,9 @@ static size_t FormatDrives(
           label, sizeof(label), "%s %s:", kVMDriveLabels[drive],
           VMConfigFloppyDriveTypeLabel(FloppyGetDriveType((FloppyDrive)drive)));
     } else if (image->status == kDiskImageOpen) {
-      const uint32_t size_mb = (image->size + 512u * 1024u) / (1024u * 1024u);
       snprintf(
-          label, sizeof(label), "%s %luMB:", kVMDriveLabels[drive],
-          (unsigned long)size_mb);
+          label, sizeof(label), "%s %uMB:", kVMDriveLabels[drive],
+          (unsigned)HardDiskGeometryMegabytes(image->size));
     } else {
       snprintf(label, sizeof(label), "%s:", kVMDriveLabels[drive]);
     }

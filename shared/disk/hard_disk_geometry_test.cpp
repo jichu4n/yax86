@@ -306,4 +306,32 @@ TEST(HardDiskGeometryTest, ComputedAndPartitionTableRulesAgree) {
   }
 }
 
+TEST(HardDiskGeometryTest, BlankSizeForMBAndHelpersCoverFullRange) {
+  EXPECT_EQ(HardDiskGeometryCylinderSize(nullptr), 0u);
+  EXPECT_EQ(HardDiskGeometryBlankSizeForMB(0), 0u);
+  EXPECT_EQ(HardDiskGeometryBlankSizeForMB(1), 0u);
+  EXPECT_EQ(HardDiskGeometryBlankSizeForMB(505), 0u);
+  EXPECT_EQ(HardDiskGeometryBlankSizeForMB(1000), 0u);
+
+  // Typing 10 gives 301 x 4 x 17 = 10,479,616 bytes.
+  EXPECT_EQ(HardDiskGeometryBlankSizeForMB(10), 301u * 4u * 17u * 512u);
+  // Default 20MB gives 602 x 4 x 17 = 20,959,232 bytes.
+  EXPECT_EQ(HardDiskGeometryBlankSizeForMB(20), 602u * 4u * 17u * 512u);
+  // Maximum 504MB gives exact 1024 x 16 x 63 = 528,482,304 bytes.
+  EXPECT_EQ(HardDiskGeometryBlankSizeForMB(504), kHardDiskMaxImageSize);
+
+  for (uint16_t mb = kHardDiskMinBlankMB; mb <= kHardDiskMaxBlankMB; ++mb) {
+    const uint32_t size = HardDiskGeometryBlankSizeForMB(mb);
+    ASSERT_TRUE(HardDiskGeometryIsValidImageSize(size)) << "mb=" << mb;
+    YHDCDriveGeometry geom = {};
+    ASSERT_TRUE(HardDiskGeometryForSize(size, &geom)) << "mb=" << mb;
+    EXPECT_EQ(HardDiskGeometryImageSize(&geom), size) << "mb=" << mb;
+    EXPECT_EQ(HardDiskGeometryMegabytes(size), mb) << "mb=" << mb;
+    const uint32_t cyl_bytes = HardDiskGeometryCylinderSize(&geom);
+    EXPECT_GT(cyl_bytes, 0u) << "mb=" << mb;
+    EXPECT_LE(cyl_bytes, size) << "mb=" << mb;
+    EXPECT_EQ(size % cyl_bytes, 0u) << "mb=" << mb;
+  }
+}
+
 }  // namespace

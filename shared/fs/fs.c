@@ -23,6 +23,23 @@ bool FSFileSize(const char* path, uint32_t* size) {
   return true;
 }
 
+FRESULT FSFreeSpace(uint64_t* free_bytes, uint32_t* cluster_size) {
+  DWORD free_clusters = 0;
+  FATFS* fs = NULL;
+  const FRESULT result = f_getfree("", &free_clusters, &fs);
+  if (result != FR_OK) {
+    return result;
+  }
+  const uint32_t bytes_per_cluster = (uint32_t)fs->csize * FF_MIN_SS;
+  if (cluster_size != NULL) {
+    *cluster_size = bytes_per_cluster;
+  }
+  if (free_bytes != NULL) {
+    *free_bytes = (uint64_t)free_clusters * bytes_per_cluster;
+  }
+  return FR_OK;
+}
+
 const char* FSDescribeResult(FRESULT result) {
   switch (result) {
     case FR_DENIED:
@@ -169,20 +186,15 @@ static FRESULT CopyFile(
   return result != FR_OK ? result : closed;
 }
 
-FRESULT FSWriteZeros(const char* path, uint32_t size, FSTransfer* transfer) {
-  memset(transfer->buffer, 0, transfer->buffer_size);
-  FIL out;
-  FRESULT result = f_open(&out, path, FA_WRITE | FA_CREATE_NEW);
-  if (result != FR_OK) {
-    return result;
-  }
+static FRESULT WriteZeroBytes(FIL* out, uint32_t size, FSTransfer* transfer) {
+  FRESULT result = FR_OK;
   uint32_t done = 0;
   while (result == FR_OK && done < size) {
     const uint32_t left = size - done;
     const UINT length =
         left < transfer->buffer_size ? left : transfer->buffer_size;
     UINT written = 0;
-    result = f_write(&out, transfer->buffer, length, &written);
+    result = f_write(out, transfer->buffer, length, &written);
     if (result == FR_OK && written < length) {
       // FatFs writes short when the card is full.
       result = FR_DENIED;
@@ -192,6 +204,44 @@ FRESULT FSWriteZeros(const char* path, uint32_t size, FSTransfer* transfer) {
     if (transfer->progress != NULL) {
       transfer->progress(transfer->done, transfer->total);
     }
+  }
+  return result;
+}
+
+FRESULT FSWriteZeros(const char* path, uint32_t size, FSTransfer* transfer) {
+  memset(transfer->buffer, 0, transfer->buffer_size);
+  FIL out;
+  FRESULT result = f_open(&out, path, FA_WRITE | FA_CREATE_NEW);
+  if (result != FR_OK) {
+    return result;
+  }
+  result = WriteZeroBytes(&out, size, transfer);
+  const FRESULT closed = f_close(&out);
+  return result != FR_OK ? result : closed;
+}
+
+FRESULT FSAllocateBlankFile(
+    const char* path, uint32_t size, uint32_t zero_bytes,
+    FSTransfer* transfer) {
+  memset(transfer->buffer, 0, transfer->buffer_size);
+  FIL out;
+  FRESULT result = f_open(&out, path, FA_WRITE | FA_CREATE_NEW);
+  if (result != FR_OK) {
+    return result;
+  }
+  result = f_expand(&out, size, 1);
+  if (result == FR_OK) {
+    const uint32_t to_zero = zero_bytes < size ? zero_bytes : size;
+    result = WriteZeroBytes(&out, to_zero, transfer);
+    if (result == FR_OK && to_zero < size) {
+      transfer->done += size - to_zero;
+      if (transfer->progress != NULL) {
+        transfer->progress(transfer->done, transfer->total);
+      }
+    }
+  } else if (result == FR_DENIED) {
+    // No contiguous run large enough; fall back to writing zeros the whole way.
+    result = WriteZeroBytes(&out, size, transfer);
   }
   const FRESULT closed = f_close(&out);
   return result != FR_OK ? result : closed;
