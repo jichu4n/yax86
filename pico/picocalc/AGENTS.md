@@ -738,12 +738,15 @@ PICO_SDK_PATH=/usr/share/pico-sdk ./pico/picocalc/build.sh pico2
   disk is allocated contiguously with FatFs's `f_expand()` (which also keeps it
   in one fragment for the fast-seek map) and only its first cylinder is zeroed
   - enough for FDISK and FORMAT, which write their own partition tables, boot
-  sectors, FATs and root directories. The rest of the file keeps whatever data
-  was previously on those clusters of the card; DOS never reads it, but those
-  unwritten sectors go out with the image if it is exported over USB. If
-  `f_expand()` finds no contiguous run on a fragmented card, creation falls
-  back to writing zeros the whole way. Floppies are always written as zeros: a
-  360KB floppy takes a fifth of a second, a 720KB floppy half a second, a 1.2MB
+  sectors, FATs and root directories. On a 250MHz PicoCalc a new 20MB hard disk
+  takes 0.2 seconds (198ms on Pico, 191ms on Pico 2) and a 504MB hard disk
+  takes 1.0 second (1,034ms on Pico, 1,035ms on Pico 2). The rest of the file
+  keeps whatever data was previously on those clusters of the card; DOS never
+  reads it, but those unwritten sectors go out with the image if it is exported
+  over USB. If `f_expand()` finds no contiguous run on a fragmented card,
+  creation falls back to writing zeros the whole way (at about 2MB a second,
+  about 5.1 seconds for 10MB). Floppies are always written as zeros: a 360KB
+  floppy takes a fifth of a second, a 720KB floppy half a second, a 1.2MB
   floppy 0.7 seconds, and a 1.44MB floppy 0.8 seconds.
 - **A clone copies through 32KB of the guest's RAM**, which is not the
   guest's until a VM starts, and is zeroed after. Whole runs of the card's

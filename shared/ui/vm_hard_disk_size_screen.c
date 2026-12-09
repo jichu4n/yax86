@@ -55,7 +55,7 @@ static ScreenResult Confirm(void) {
   if (g_digits_length == 0 || size_bytes == 0) {
     char problem[kBoxMaxColumns + 1];
     snprintf(
-        problem, sizeof(problem), "Enter a size from %u to %u MB",
+        problem, sizeof(problem), "Enter a size from %u to %uMB",
         (unsigned)kHardDiskMinBlankMB, (unsigned)kHardDiskMaxBlankMB);
     VMManagerSetProblem(g_vm_manager, problem);
     return ScreenStays();
@@ -98,7 +98,7 @@ static ScreenResult OnKey(UIKeyEvent event) {
 static void OnDraw(Box* box) {
   char range_line[kListBoxNarrowColumns];
   snprintf(
-      range_line, sizeof(range_line), "%u to %u MB.",
+      range_line, sizeof(range_line), "%u to %uMB.",
       (unsigned)kHardDiskMinBlankMB, (unsigned)kHardDiskMaxBlankMB);
   const char* const lines[] = {
       "Size in MB:",

@@ -264,14 +264,13 @@ static void FormatNotEnoughSpace(
         need_mb > UINT32_MAX ? UINT32_MAX : (unsigned)need_mb;
     snprintf(
         problem, kVMProblemLength + 1,
-        "Not enough space (%u MB free, need %u MB)", free_clamped,
-        need_clamped);
+        "Not enough space (%uMB free, need %uMB)", free_clamped, need_clamped);
   } else {
     const unsigned free_kb = (unsigned)(free_bytes / 1024);
     const unsigned need_kb = (unsigned)((needed_bytes + 1023) / 1024);
     snprintf(
         problem, kVMProblemLength + 1,
-        "Not enough space (%u KB free, need %u KB)", free_kb, need_kb);
+        "Not enough space (%uKB free, need %uKB)", free_kb, need_kb);
   }
 }
 
@@ -432,15 +431,17 @@ VMOpsResult VMOpsClone(
   FolderOf(copy, g_path_b);
   transfer->done = 0;
   transfer->total = FSFolderSize(g_path_a);
-  if (transfer->total > 0) {
+  {
     uint64_t free_bytes = 0;
-    const FRESULT free_result = FSFreeSpace(&free_bytes, NULL);
+    uint32_t cluster_size = 0;
+    const FRESULT free_result = FSFreeSpace(&free_bytes, &cluster_size);
     if (free_result != FR_OK) {
       Describe("check free space for", vm, free_result, problem);
       return kVMOpsFailed;
     }
-    if (transfer->total > free_bytes) {
-      FormatNotEnoughSpace(free_bytes, transfer->total, problem);
+    const uint64_t needed_bytes = FSFolderAllocatedSize(g_path_a, cluster_size);
+    if (needed_bytes > free_bytes) {
+      FormatNotEnoughSpace(free_bytes, needed_bytes, problem);
       return kVMOpsRefused;
     }
   }

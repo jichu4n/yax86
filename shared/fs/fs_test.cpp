@@ -75,6 +75,9 @@ TEST_F(FSTest, ExistsListSizeCopyAndDelete) {
 
   const uint64_t expected_size = std::strlen("memory_kb=640\n") + 10u;
   EXPECT_EQ(FSFolderSize("SRC"), expected_size);
+  // SRC + SUB (2 folders) + VM.CFG + DATA.BIN (2 files) = 4 x 512-byte
+  // clusters.
+  EXPECT_EQ(FSFolderAllocatedSize("SRC", 512), 4u * 512u);
 
   uint8_t scratch[512];
   FSTransfer transfer = {};

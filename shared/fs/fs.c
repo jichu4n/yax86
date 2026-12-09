@@ -95,8 +95,10 @@ typedef struct Walk {
   const char* last;
   // The first failure, which stops the walk.
   FRESULT result;
-  // Accumulated byte count for FSFolderSize().
+  // Accumulated byte count for FSFolderSize() / FSFolderAllocatedSize().
   uint64_t size;
+  // Cluster size for FSFolderAllocatedSize(), or 0 for raw byte totals.
+  uint32_t cluster_size;
 } Walk;
 
 static Walk g_walk;
@@ -123,12 +125,20 @@ static uint16_t Append(char* path, uint16_t length, const char* name) {
   return (uint16_t)(length + written);
 }
 
+static uint64_t RoundUpToCluster(uint64_t bytes, uint32_t cluster_size) {
+  if (cluster_size == 0 || bytes == 0) {
+    return bytes;
+  }
+  return ((bytes + cluster_size - 1) / cluster_size) * cluster_size;
+}
+
 static bool AddSize(const FILINFO* info, void* context) {
   const Level* level = context;
   if (!(info->fattrib & AM_DIR)) {
-    g_walk.size += info->fsize;
+    g_walk.size += RoundUpToCluster(info->fsize, g_walk.cluster_size);
     return true;
   }
+  g_walk.size += g_walk.cluster_size;
   Level below = {
       .from_length = Append(g_walk.from, level->from_length, info->fname),
       .depth = (uint8_t)(level->depth + 1),
@@ -142,6 +152,14 @@ static bool AddSize(const FILINFO* info, void* context) {
 
 uint64_t FSFolderSize(const char* path) {
   g_walk = (Walk){0};
+  FSCopyPath(path, g_walk.from);
+  Level top = {.from_length = (uint16_t)strlen(g_walk.from)};
+  FSListFolder(g_walk.from, AddSize, &top);
+  return g_walk.size;
+}
+
+uint64_t FSFolderAllocatedSize(const char* path, uint32_t cluster_size) {
+  g_walk = (Walk){.size = cluster_size, .cluster_size = cluster_size};
   FSCopyPath(path, g_walk.from);
   Level top = {.from_length = (uint16_t)strlen(g_walk.from)};
   FSListFolder(g_walk.from, AddSize, &top);

@@ -61,6 +61,10 @@ typedef struct FSTransfer {
 // The bytes of every file in the folder at path, at any depth.
 uint64_t FSFolderSize(const char* path);
 
+// The bytes every file and subfolder in path (including path itself) occupies
+// when rounded up to cluster_size-byte clusters.
+uint64_t FSFolderAllocatedSize(const char* path, uint32_t cluster_size);
+
 // Make the folder to, and copy everything in the folder from into it, at any
 // depth. On a failure what was made of to is deleted.
 FRESULT FSCopyFolder(const char* from, const char* to, FSTransfer* transfer);
