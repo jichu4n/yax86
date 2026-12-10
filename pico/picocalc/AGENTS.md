@@ -449,7 +449,7 @@ PICO_SDK_PATH=/usr/share/pico-sdk ./pico/picocalc/build.sh pico2
   a 720KB image and no `fdN_type` fails to open with `"wrong disk type for
   drive"` until `Drive type` is set to `720KB`), `hd1` and `hd2` the hard disk
   controller's master and slave (any whole number of 512-byte sectors larger
-  than 1.44MB up to 504MB, with geometry from `shared/disk/hard_disk_geometry.h`),
+  than 1.44MB up to 504MB, with geometry from `YHDCGeometryFromImage()`),
   `video_adapter` is
   `cga` or `mda`, `cga` without it, `memory_kb` is a multiple of 16 from 64
   to 640, 640 without it, and `speed` is `1x` or `max`, `1x` without it. 16KB
@@ -794,7 +794,7 @@ PICO_SDK_PATH=/usr/share/pico-sdk ./pico/picocalc/build.sh pico2
   `core/AGENTS.md` for how MS-DOS 3.30 reads, boots and formats each.
 - **A hard disk image is any whole number of 512-byte sectors larger than
   `Y_FDC_MAX_IMAGE_SIZE` (1.44MB) up to `1024 x 16 x 63` sectors (528,482,304
-  bytes, 504MB)**, with geometry chosen by `shared/disk/hard_disk_geometry.h`
+  bytes, 504MB)**, with geometry chosen by `YHDCGeometryFromImage()`
   from a self-consistent MBR partition table in sector 0 or computed from the
   image's byte length (17 sectors per track and 4 to 16 heads up to 278,528
   sectors, then 63 sectors per track above that). A 10MB image (10,653,696

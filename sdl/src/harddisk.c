@@ -3,7 +3,6 @@
 #include <stdio.h>
 
 #include "app_log.h"
-#include "shared/disk/hard_disk_geometry.h"
 
 enum {
 #ifdef __EMSCRIPTEN__
@@ -14,7 +13,7 @@ enum {
 #else
   // Untouched pages of a static BSS array cost no physical RAM on native
   // hosts, so sizing to the maximum accepted image avoids dynamic allocation.
-  kMaxHardDiskImageSize = kHardDiskMaxImageSize,
+  kMaxHardDiskImageSize = Y_HDC_MAX_IMAGE_SIZE,
 #endif
 };
 
@@ -53,11 +52,11 @@ bool HardDiskAttach(YPlatformState* platform, const char* path) {
     }
     const long file_size = ftell(file);
     if (file_size < 0 || (unsigned long)file_size > kMaxHardDiskImageSize ||
-        !HardDiskGeometryIsValidImageSize((uint32_t)file_size)) {
+        !YHDCIsValidImageSize((uint32_t)file_size)) {
       fclose(file);
       APP_ERROR(
           "hard_disk_wrong_size", Y_LOG_STRING("path", path),
-          Y_LOG_UINT("min_bytes", kHardDiskMinImageSize),
+          Y_LOG_UINT("min_bytes", Y_HDC_MIN_IMAGE_SIZE),
           Y_LOG_UINT("max_bytes", kMaxHardDiskImageSize));
       return false;
     }
@@ -75,7 +74,7 @@ bool HardDiskAttach(YPlatformState* platform, const char* path) {
       APP_ERROR("hard_disk_read_failed", Y_LOG_STRING("path", path));
       return false;
     }
-    if (!HardDiskGeometryFromImage(g_hdd_image, image_size, &geometry)) {
+    if (!YHDCGeometryFromImage(g_hdd_image, image_size, &geometry)) {
       APP_ERROR("hard_disk_invalid_geometry", Y_LOG_STRING("path", path));
       return false;
     }

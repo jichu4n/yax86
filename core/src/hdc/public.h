@@ -16,6 +16,7 @@
 // targets like the Raspberry Pi Pico, which have no file system.
 
 #include <stdbool.h>
+#include <stddef.h>
 #include <stdint.h>
 
 #ifndef YAX86_HDC_BUNDLE_H
@@ -162,6 +163,17 @@ enum {
   Y_HDC_MAX_SECTORS_PER_TRACK = 63,
   // Maximum total sectors whose byte offsets fit in a uint32_t.
   Y_HDC_MAX_SECTORS = UINT32_MAX / Y_HDC_SECTOR_SIZE,
+  // Smallest accepted raw hard disk image size in bytes: one sector larger
+  // than a 1.44MB floppy (1,474,560 bytes), so raw floppy and hard disk images
+  // stay disjoint.
+  Y_HDC_MIN_IMAGE_SIZE = 1474560 + Y_HDC_SECTOR_SIZE,
+  // Maximum cylinders without BIOS geometry translation. The bundled XTIDE
+  // Universal BIOS uses the drive's geometry as-is up to 1024 x 16 x 63.
+  Y_HDC_MAX_IMAGE_CYLINDERS = 1024,
+  // Maximum accepted raw image capacity in sectors and bytes (504MB).
+  Y_HDC_MAX_IMAGE_SECTORS = Y_HDC_MAX_IMAGE_CYLINDERS * Y_HDC_MAX_HEADS *
+      Y_HDC_MAX_SECTORS_PER_TRACK,
+  Y_HDC_MAX_IMAGE_SIZE = Y_HDC_MAX_IMAGE_SECTORS * Y_HDC_SECTOR_SIZE,
 };
 
 // Physical geometry of an attached drive.
@@ -189,6 +201,62 @@ Y_PUBLIC_HEADER const YHDCDriveGeometry YHDCGeometry10MB = {
     .num_heads = Y_HDC_GEOMETRY_10MB_NUM_HEADS,
     .num_sectors_per_track = Y_HDC_GEOMETRY_10MB_NUM_SECTORS_PER_TRACK,
 };
+
+// Returns whether image_size is within the accepted raw hard disk image limits
+// and a whole number of 512-byte sectors.
+Y_PUBLIC_HEADER inline bool YHDCIsValidImageSize(uint32_t image_size) {
+  return image_size >= Y_HDC_MIN_IMAGE_SIZE &&
+         image_size <= Y_HDC_MAX_IMAGE_SIZE &&
+         (image_size % Y_HDC_SECTOR_SIZE) == 0;
+}
+
+// Returns the byte length of an image with the given geometry, or 0 if
+// geometry is NULL.
+Y_PUBLIC_HEADER inline uint32_t YHDCGeometryImageSize(
+    const YHDCDriveGeometry* geometry) {
+  if (geometry == NULL) {
+    return 0;
+  }
+  return (uint32_t)geometry->num_cylinders * (uint32_t)geometry->num_heads *
+         (uint32_t)geometry->num_sectors_per_track * Y_HDC_SECTOR_SIZE;
+}
+
+// Returns the byte length of one cylinder of geometry, or 0 if geometry is
+// NULL.
+Y_PUBLIC_HEADER inline uint32_t YHDCGeometryCylinderSize(
+    const YHDCDriveGeometry* geometry) {
+  if (geometry == NULL) {
+    return 0;
+  }
+  return (uint32_t)geometry->num_heads *
+         (uint32_t)geometry->num_sectors_per_track * Y_HDC_SECTOR_SIZE;
+}
+
+// Computes a geometry for a raw image of image_size bytes: 17 sectors per
+// track with the fewest heads from 4 to 16 that keep cylinders at most 1024,
+// or 63 sectors per track the same way above 278,528 sectors. Cylinders are
+// rounded down. Returns false if image_size is outside the accepted limits or
+// geometry is NULL.
+Y_PUBLIC bool YHDCGeometryForSize(
+    uint32_t image_size, YHDCDriveGeometry* geometry);
+
+// Infers a geometry from the MBR partition table in first_sector for a raw
+// image of image_size bytes. Accepts the table only when sector 0 ends in
+// 55 AA, has at least one non-empty partition entry, yields 1 to 16 heads, 1
+// to 63 sectors per track and at least 1 cylinder (clamped to 1024 so BIOS
+// translation is not needed), and every non-empty entry's start and end CHS
+// match its start LBA and end LBA inside that geometry.
+Y_PUBLIC bool YHDCGeometryFromPartitionTable(
+    const uint8_t first_sector[Y_HDC_SECTOR_SIZE], uint32_t image_size,
+    YHDCDriveGeometry* geometry);
+
+// Chooses a geometry for a raw image given its first sector (or NULL to skip
+// partition table inspection) and byte size: from the partition table if it is
+// valid and self-consistent, otherwise from YHDCGeometryForSize(). Returns
+// false only if image_size is outside the accepted limits or geometry is NULL.
+Y_PUBLIC bool YHDCGeometryFromImage(
+    const uint8_t first_sector[Y_HDC_SECTOR_SIZE], uint32_t image_size,
+    YHDCDriveGeometry* geometry);
 
 // What the data register is currently moving.
 typedef enum YHDCTransfer {

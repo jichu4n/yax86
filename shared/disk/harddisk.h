@@ -1,7 +1,7 @@
 // The hard disks: FatFs-backed images on a mounted volume as the hard disk
 // controller's master and slave.
 //
-// Any image accepted by HardDiskGeometryFromImage() (a whole number of
+// Any image accepted by YHDCGeometryFromImage() (a whole number of
 // 512-byte sectors larger than 1.44MB up to 504MB) can be attached, with its
 // geometry read from a valid MBR partition table in sector 0 or computed from
 // its size. What the guest writes is written to the card. A drive with no open
@@ -24,6 +24,22 @@ typedef enum HardDiskDrive {
   kHardDisk2,
   kNumHardDisks,
 } HardDiskDrive;
+
+enum {
+  // Megabyte unit and target bounds for creating a new blank hard disk image.
+  kHardDiskBytesPerMB = 1024 * 1024,
+  kHardDiskMinBlankMB = 2,
+  kHardDiskMaxBlankMB = 504,
+  kHardDiskDefaultBlankMB = 20,
+};
+
+// Returns the cylinder-rounded byte length of a new blank hard disk image for
+// a target size in megabytes (1MB = 1,048,576 bytes) in [kHardDiskMinBlankMB,
+// kHardDiskMaxBlankMB], or 0 if out of range.
+uint32_t HardDiskBlankSizeForMB(uint16_t megabytes);
+
+// Returns image_size rounded to the nearest megabyte (1MB = 1,048,576 bytes).
+uint16_t HardDiskSizeInMB(uint32_t image_size);
 
 typedef struct HardDiskDrives {
   DiskImage images[kNumHardDisks];

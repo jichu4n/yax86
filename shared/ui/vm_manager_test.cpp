@@ -6,7 +6,7 @@
 #include <vector>
 
 #include "ff.h"
-#include "shared/disk/hard_disk_geometry.h"
+#include "shared/disk/harddisk.h"
 #include "shared/fs/fatfs_test_disk.h"
 #include "shared/fs/fs.h"
 #include "shared/ui/browser_screen.h"
@@ -413,7 +413,7 @@ TEST_F(VMManagerTest, HardDiskSizeEntryDefaultsValidatesAndCreates) {
   EXPECT_STREQ(vms.vms[0].name, "HDTEST");
   uint32_t size = 0;
   ASSERT_TRUE(FSFileSize("yax86/vm/HDTEST/hd1.img", &size));
-  EXPECT_EQ(size, HardDiskGeometryBlankSizeForMB(2));
+  EXPECT_EQ(size, HardDiskBlankSizeForMB(2));
 }
 
 }  // namespace

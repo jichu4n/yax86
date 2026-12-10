@@ -4,8 +4,9 @@
 #include <string.h>
 #include <strings.h>
 
+#include "core/hdc.h"
 #include "ff.h"
-#include "shared/disk/hard_disk_geometry.h"
+#include "shared/disk/harddisk.h"
 #include "shared/vm/vm_config.h"
 
 static const char kConfigFile[] = "vm.cfg";
@@ -355,8 +356,8 @@ static bool WriteConfig(
     }
     if (written >= kVMDriveHD1) {
       YHDCDriveGeometry geometry;
-      const uint32_t zero_bytes = HardDiskGeometryForSize(blank_size, &geometry)
-                                      ? HardDiskGeometryCylinderSize(&geometry)
+      const uint32_t zero_bytes = YHDCGeometryForSize(blank_size, &geometry)
+                                      ? YHDCGeometryCylinderSize(&geometry)
                                       : blank_size;
       result = FSAllocateBlankFile(
           g_scratch.blank_paths[written], blank_size, zero_bytes, transfer);

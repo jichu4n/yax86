@@ -27,7 +27,7 @@
 #include "runtime_log.h"
 #include "sdcard.h"
 #include "shared/boot/boot_watcher.h"
-#include "shared/disk/hard_disk_geometry.h"
+#include "shared/disk/harddisk.h"
 #include "shared/pacing/pacer.h"
 #include "shared/ui/screen.h"
 #include "shared/ui/status_screen.h"
@@ -379,7 +379,7 @@ static size_t FormatDrives(
     } else if (image->status == kDiskImageOpen) {
       snprintf(
           label, sizeof(label), "%s %uMB:", kVMDriveLabels[drive],
-          (unsigned)HardDiskGeometryMegabytes(image->size));
+          (unsigned)HardDiskSizeInMB(image->size));
     } else {
       snprintf(label, sizeof(label), "%s:", kVMDriveLabels[drive]);
     }

@@ -2,8 +2,6 @@
 
 #include <stddef.h>
 
-#include "shared/disk/hard_disk_geometry.h"
-
 enum {
   // What a read from an out-of-range drive returns: what an undriven data bus
   // reads.
@@ -12,7 +10,7 @@ enum {
 
 static bool AcceptHardDiskSize(uint32_t size, void* context) {
   (void)context;
-  return HardDiskGeometryIsValidImageSize(size);
+  return YHDCIsValidImageSize(size);
 }
 
 void HardDiskDrivesOpen(
@@ -44,7 +42,7 @@ void HardDiskDrivesOpen(
       image->status = kDiskImageCardNotAnswering;
       continue;
     }
-    if (!HardDiskGeometryFromImage(
+    if (!YHDCGeometryFromImage(
             first_sector, image->size, &drives->geometries[drive])) {
       DiskImageClose(image);
       image->status = kDiskImageWrongSize;
@@ -85,4 +83,21 @@ const DiskImage* HardDiskDrivesGetImage(
 const YHDCDriveGeometry* HardDiskDrivesGetGeometry(
     const HardDiskDrives* drives, HardDiskDrive drive) {
   return &drives->geometries[drive];
+}
+
+uint32_t HardDiskBlankSizeForMB(uint16_t megabytes) {
+  if (megabytes < kHardDiskMinBlankMB || megabytes > kHardDiskMaxBlankMB) {
+    return 0;
+  }
+  YHDCDriveGeometry geometry;
+  if (!YHDCGeometryForSize(
+          (uint32_t)megabytes * (uint32_t)kHardDiskBytesPerMB, &geometry)) {
+    return 0;
+  }
+  return YHDCGeometryImageSize(&geometry);
+}
+
+uint16_t HardDiskSizeInMB(uint32_t image_size) {
+  return (uint16_t)(((uint64_t)image_size + (uint64_t)kHardDiskBytesPerMB / 2) /
+                    (uint64_t)kHardDiskBytesPerMB);
 }

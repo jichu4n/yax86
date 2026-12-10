@@ -9,7 +9,7 @@
 // at path. A NULL path attaches a blank 10MB disk, which the guest can
 // partition and format for itself.
 //
-// Any image accepted by HardDiskGeometryFromImage() (a whole number of
+// Any image accepted by YHDCGeometryFromImage() (a whole number of
 // 512-byte sectors larger than 1.44MB up to 504MB natively, or 10MB under
 // Emscripten) is copied into memory with its geometry chosen from its MBR
 // partition table or computed from its size. Guest writes go to that copy and

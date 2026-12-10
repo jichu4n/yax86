@@ -32,7 +32,7 @@ An SDL3 runtime for the emulator, built natively and through Emscripten as
   360KB. **A blank 10MB hard disk is attached by default** unless `--hdd
   <image>` names an image (any whole number of 512-byte sectors larger than
   1.44MB up to 504MB natively, with geometry chosen by
-  `shared/disk/hard_disk_geometry.h` from its partition table or size), and
+  `YHDCGeometryFromImage()` from its partition table or size), and
   `--no-hdd` leaves it out. The static image buffer is 504MB natively (untouched
   BSS pages cost nothing) and 10MB under Emscripten, which has no command line
   and always gets the default blank disk.

@@ -8,7 +8,7 @@
 #include "core/fdc.h"
 #include "core/util.h"
 #include "shared/disk/disk_image.h"
-#include "shared/disk/hard_disk_geometry.h"
+#include "shared/disk/harddisk.h"
 #include "shared/ui/box.h"
 #include "shared/ui/list_box.h"
 #include "shared/ui/ui_hints.h"
@@ -78,9 +78,8 @@ ScreenResult VMConfigScreenOpenNew(VMManager* vm_manager) {
   for (uint8_t drive = 0; drive < kNumVMDrives; ++drive) {
     g_drives[drive].path[0] = '\0';
     g_drives[drive].blank_size =
-        drive == kVMDriveHD1
-            ? HardDiskGeometryBlankSizeForMB(kHardDiskDefaultBlankMB)
-            : 0;
+        drive == kVMDriveHD1 ? HardDiskBlankSizeForMB(kHardDiskDefaultBlankMB)
+                             : 0;
     g_drives[drive].floppy_type = drive < kNumVMFloppyDrives
                                       ? Y_FDC_DRIVE_TYPE_360KB
                                       : Y_FDC_DRIVE_TYPE_NONE;
@@ -320,7 +319,7 @@ static void OnDraw(Box* box) {
       if (drive >= kVMDriveHD1) {
         snprintf(
             blank_label, sizeof(blank_label), "new %uMB image",
-            (unsigned)HardDiskGeometryMegabytes(g_drives[drive].blank_size));
+            (unsigned)HardDiskSizeInMB(g_drives[drive].blank_size));
         what = blank_label;
       } else if (g_drives[drive].blank_size == Y_FDC_FORMAT_1440KB_IMAGE_SIZE) {
         what = "new 1.44MB image";

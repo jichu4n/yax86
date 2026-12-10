@@ -3,7 +3,7 @@
 #include <stddef.h>
 #include <stdio.h>
 
-#include "shared/disk/hard_disk_geometry.h"
+#include "shared/disk/harddisk.h"
 #include "shared/ui/box.h"
 #include "shared/ui/list_box.h"
 #include "shared/ui/ui_hints.h"
@@ -33,7 +33,7 @@ ScreenResult VMHardDiskSizeScreenOpen(
   *g_did_confirm = false;
   uint16_t initial_mb = kHardDiskDefaultBlankMB;
   if (*size_bytes != 0) {
-    const uint16_t current_mb = HardDiskGeometryMegabytes(*size_bytes);
+    const uint16_t current_mb = HardDiskSizeInMB(*size_bytes);
     if (current_mb >= kHardDiskMinBlankMB &&
         current_mb <= kHardDiskMaxBlankMB) {
       initial_mb = current_mb;
@@ -51,7 +51,7 @@ static ScreenResult Confirm(void) {
   for (uint8_t i = 0; i < g_digits_length; ++i) {
     megabytes = (uint16_t)(megabytes * 10 + (uint16_t)(g_digits[i] - '0'));
   }
-  const uint32_t size_bytes = HardDiskGeometryBlankSizeForMB(megabytes);
+  const uint32_t size_bytes = HardDiskBlankSizeForMB(megabytes);
   if (g_digits_length == 0 || size_bytes == 0) {
     char problem[kBoxMaxColumns + 1];
     snprintf(

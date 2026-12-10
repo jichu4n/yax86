@@ -5,8 +5,9 @@
 #include <string>
 #include <vector>
 
+#include "core/hdc.h"
 #include "ff.h"
-#include "shared/disk/hard_disk_geometry.h"
+#include "shared/disk/harddisk.h"
 #include "shared/fs/fatfs_test_disk.h"
 #include "shared/fs/fs.h"
 #include "shared/vm/floppy_session.h"
@@ -543,7 +544,7 @@ TEST_F(VMTest, BlankHardDiskContiguousCreationAndFreeSpaceCheck) {
   // creating the VM folder.
   const VMOpsDrives too_big = {
       .paths = {"", nullptr, "", nullptr},
-      .blank_sizes = {0, 0, HardDiskGeometryBlankSizeForMB(20), 0},
+      .blank_sizes = {0, 0, HardDiskBlankSizeForMB(20), 0},
       .floppy_types = {Y_FDC_DRIVE_TYPE_360KB, Y_FDC_DRIVE_TYPE_NONE},
   };
   EXPECT_EQ(
@@ -553,7 +554,7 @@ TEST_F(VMTest, BlankHardDiskContiguousCreationAndFreeSpaceCheck) {
   EXPECT_FALSE(FSExists("yax86/vm/BIG"));
 
   // A 2MB blank disk fits on the 16MB test disk and zeroes its first cylinder.
-  const uint32_t size_2mb = HardDiskGeometryBlankSizeForMB(2);
+  const uint32_t size_2mb = HardDiskBlankSizeForMB(2);
   const VMOpsDrives fits = {
       .paths = {"", nullptr, "", nullptr},
       .blank_sizes = {0, 0, size_2mb, 0},
@@ -569,8 +570,8 @@ TEST_F(VMTest, BlankHardDiskContiguousCreationAndFreeSpaceCheck) {
   EXPECT_EQ(transfer.done, size_2mb);
 
   YHDCDriveGeometry geom = {};
-  ASSERT_TRUE(HardDiskGeometryForSize(size_2mb, &geom));
-  const uint32_t first_cyl = HardDiskGeometryCylinderSize(&geom);
+  ASSERT_TRUE(YHDCGeometryForSize(size_2mb, &geom));
+  const uint32_t first_cyl = YHDCGeometryCylinderSize(&geom);
   FIL file;
   ASSERT_EQ(f_open(&file, "yax86/vm/SMALL/hd1.img", FA_READ), FR_OK);
   std::vector<uint8_t> cyl_data(first_cyl);
@@ -587,7 +588,7 @@ TEST_F(VMTest, BlankHardDiskContiguousCreationAndFreeSpaceCheck) {
   // Editing to add a 20MB HD2 is also refused without modifying vm.cfg.
   const VMOpsDrives edit_too_big = {
       .paths = {"", nullptr, "yax86/vm/SMALL/hd1.img", ""},
-      .blank_sizes = {0, 0, 0, HardDiskGeometryBlankSizeForMB(20)},
+      .blank_sizes = {0, 0, 0, HardDiskBlankSizeForMB(20)},
       .floppy_types = {Y_FDC_DRIVE_TYPE_360KB, Y_FDC_DRIVE_TYPE_NONE},
   };
   EXPECT_EQ(
