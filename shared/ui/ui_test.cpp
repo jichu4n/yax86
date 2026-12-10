@@ -296,6 +296,8 @@ TEST(UIHintsTest, FormatsCustomKeyNamesFallsBackAndRestoresDefaults) {
       UIHintText(kUIHintRename), "Enter=Rename  Bksp=Erase  $+Click=Cancel");
   EXPECT_STREQ(
       UIHintText(kUIHintClone), "Enter=Clone  Bksp=Erase  $+Click=Cancel");
+  EXPECT_STREQ(
+      UIHintText(kUIHintConfirm), "Enter=OK  Bksp=Erase  $+Click=Cancel");
   EXPECT_STREQ(UIHintText(kUIHintDisconnect), "Click/Enter=Disconnect");
   EXPECT_NE(UIHintText(kUIHintList), UIHintText(kUIHintMenu));
 

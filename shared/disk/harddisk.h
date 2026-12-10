@@ -25,6 +25,22 @@ typedef enum HardDiskDrive {
   kNumHardDisks,
 } HardDiskDrive;
 
+enum {
+  // Megabyte unit and target bounds for creating a new blank hard disk image.
+  kHardDiskBytesPerMB = 1024 * 1024,
+  kHardDiskMinBlankMB = 2,
+  kHardDiskMaxBlankMB = 504,
+  kHardDiskDefaultBlankMB = 20,
+};
+
+// Returns the cylinder-rounded byte length of a new blank hard disk image for
+// a target size in megabytes (1MB = 1,048,576 bytes) in [kHardDiskMinBlankMB,
+// kHardDiskMaxBlankMB], or 0 if out of range.
+uint32_t HardDiskBlankSizeForMB(uint16_t megabytes);
+
+// Returns image_size rounded to the nearest megabyte (1MB = 1,048,576 bytes).
+uint16_t HardDiskSizeInMB(uint32_t image_size);
+
 typedef struct HardDiskDrives {
   DiskImage images[kNumHardDisks];
   // Geometry chosen for each open drive's image.

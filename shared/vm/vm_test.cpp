@@ -5,7 +5,9 @@
 #include <string>
 #include <vector>
 
+#include "core/hdc.h"
 #include "ff.h"
+#include "shared/disk/harddisk.h"
 #include "shared/fs/fatfs_test_disk.h"
 #include "shared/fs/fs.h"
 #include "shared/vm/floppy_session.h"
@@ -524,6 +526,76 @@ TEST_F(VMTest, EditPreservesUnknownSpeedAndVideoAdapterUntilChanged) {
   EXPECT_NE(std::strstr(raw, "video_adapter=ega\n"), nullptr);
   EXPECT_NE(std::strstr(raw, "speed=1x\n"), nullptr);
   EXPECT_EQ(std::strstr(raw, "speed=turbo"), nullptr);
+}
+
+TEST_F(VMTest, BlankHardDiskContiguousCreationAndFreeSpaceCheck) {
+  uint8_t scratch[4096];
+  FSTransfer transfer = {.buffer = scratch, .buffer_size = sizeof(scratch)};
+
+  const VMMachine machine = {
+      .video_adapter = Y_VIDEO_ADAPTER_CGA,
+      .memory_kb = 640,
+      .speed = kVMSpeed1x,
+  };
+  VMEntry created = {};
+  char problem[kVMProblemLength + 1] = {};
+
+  // A 20MB blank disk exceeds the 16MB FAT16 test disk and is refused before
+  // creating the VM folder.
+  const VMOpsDrives too_big = {
+      .paths = {"", nullptr, "", nullptr},
+      .blank_sizes = {0, 0, HardDiskBlankSizeForMB(20), 0},
+      .floppy_types = {Y_FDC_DRIVE_TYPE_360KB, Y_FDC_DRIVE_TYPE_NONE},
+  };
+  EXPECT_EQ(
+      VMOpsCreate("BIG", &too_big, &machine, &transfer, &created, problem),
+      kVMOpsRefused);
+  EXPECT_NE(std::strstr(problem, "Not enough space"), nullptr);
+  EXPECT_FALSE(FSExists("yax86/vm/BIG"));
+
+  // A 2MB blank disk fits on the 16MB test disk and zeroes its first cylinder.
+  const uint32_t size_2mb = HardDiskBlankSizeForMB(2);
+  const VMOpsDrives fits = {
+      .paths = {"", nullptr, "", nullptr},
+      .blank_sizes = {0, 0, size_2mb, 0},
+      .floppy_types = {Y_FDC_DRIVE_TYPE_360KB, Y_FDC_DRIVE_TYPE_NONE},
+  };
+  ASSERT_EQ(
+      VMOpsCreate("SMALL", &fits, &machine, &transfer, &created, problem),
+      kVMOpsDone)
+      << problem;
+  uint32_t actual_size = 0;
+  ASSERT_TRUE(FSFileSize("yax86/vm/SMALL/hd1.img", &actual_size));
+  EXPECT_EQ(actual_size, size_2mb);
+  EXPECT_EQ(transfer.done, size_2mb);
+
+  YHDCDriveGeometry geom = {};
+  ASSERT_TRUE(YHDCGeometryForSize(size_2mb, &geom));
+  const uint32_t first_cyl = YHDCGeometryCylinderSize(&geom);
+  FIL file;
+  ASSERT_EQ(f_open(&file, "yax86/vm/SMALL/hd1.img", FA_READ), FR_OK);
+  std::vector<uint8_t> cyl_data(first_cyl);
+  UINT read = 0;
+  ASSERT_EQ(
+      f_read(&file, cyl_data.data(), static_cast<UINT>(cyl_data.size()), &read),
+      FR_OK);
+  ASSERT_EQ(f_close(&file), FR_OK);
+  ASSERT_EQ(read, cyl_data.size());
+  for (uint8_t byte : cyl_data) {
+    ASSERT_EQ(byte, 0u);
+  }
+
+  // Editing to add a 20MB HD2 is also refused without modifying vm.cfg.
+  const VMOpsDrives edit_too_big = {
+      .paths = {"", nullptr, "yax86/vm/SMALL/hd1.img", ""},
+      .blank_sizes = {0, 0, 0, HardDiskBlankSizeForMB(20)},
+      .floppy_types = {Y_FDC_DRIVE_TYPE_360KB, Y_FDC_DRIVE_TYPE_NONE},
+  };
+  EXPECT_EQ(
+      VMOpsEdit(&created, &edit_too_big, &machine, &transfer, problem),
+      kVMOpsRefused);
+  EXPECT_NE(std::strstr(problem, "Not enough space"), nullptr);
+  EXPECT_FALSE(FSExists("yax86/vm/SMALL/hd2.img"));
 }
 
 }  // namespace

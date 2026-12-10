@@ -712,8 +712,9 @@ static size_t FormatHardDiskSummary(
   }
   char label[16];
   if (image->status == kDiskImageOpen) {
-    const uint32_t size_mb = (image->size + 512u * 1024u) / (1024u * 1024u);
-    snprintf(label, sizeof(label), "%s %luMB:", name, (unsigned long)size_mb);
+    snprintf(
+        label, sizeof(label), "%s %uMB:", name,
+        (unsigned)HardDiskSizeInMB(image->size));
   } else {
     snprintf(label, sizeof(label), "%s:", name);
   }

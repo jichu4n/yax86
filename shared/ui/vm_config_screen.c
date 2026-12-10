@@ -6,9 +6,9 @@
 #include <stdio.h>
 
 #include "core/fdc.h"
-#include "core/hdc.h"
 #include "core/util.h"
 #include "shared/disk/disk_image.h"
+#include "shared/disk/harddisk.h"
 #include "shared/ui/box.h"
 #include "shared/ui/list_box.h"
 #include "shared/ui/ui_hints.h"
@@ -78,7 +78,8 @@ ScreenResult VMConfigScreenOpenNew(VMManager* vm_manager) {
   for (uint8_t drive = 0; drive < kNumVMDrives; ++drive) {
     g_drives[drive].path[0] = '\0';
     g_drives[drive].blank_size =
-        drive == kVMDriveHD1 ? Y_HDC_GEOMETRY_10MB_IMAGE_SIZE : 0;
+        drive == kVMDriveHD1 ? HardDiskBlankSizeForMB(kHardDiskDefaultBlankMB)
+                             : 0;
     g_drives[drive].floppy_type = drive < kNumVMFloppyDrives
                                       ? Y_FDC_DRIVE_TYPE_360KB
                                       : Y_FDC_DRIVE_TYPE_NONE;
@@ -311,11 +312,15 @@ static void OnDraw(Box* box) {
     const uint8_t item = (uint8_t)(kFormDriveA + drive);
     const char* what = "empty";
     char name[kDiskImageNameLength + 1];
+    char blank_label[24];
     if (!g_drives[drive].is_present) {
       what = "disabled";
     } else if (g_drives[drive].blank_size != 0) {
       if (drive >= kVMDriveHD1) {
-        what = "new disk image";
+        snprintf(
+            blank_label, sizeof(blank_label), "new %uMB image",
+            (unsigned)HardDiskSizeInMB(g_drives[drive].blank_size));
+        what = blank_label;
       } else if (g_drives[drive].blank_size == Y_FDC_FORMAT_1440KB_IMAGE_SIZE) {
         what = "new 1.44MB image";
       } else if (g_drives[drive].blank_size == Y_FDC_FORMAT_1200KB_IMAGE_SIZE) {

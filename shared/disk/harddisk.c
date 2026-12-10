@@ -84,3 +84,20 @@ const YHDCDriveGeometry* HardDiskDrivesGetGeometry(
     const HardDiskDrives* drives, HardDiskDrive drive) {
   return &drives->geometries[drive];
 }
+
+uint32_t HardDiskBlankSizeForMB(uint16_t megabytes) {
+  if (megabytes < kHardDiskMinBlankMB || megabytes > kHardDiskMaxBlankMB) {
+    return 0;
+  }
+  YHDCDriveGeometry geometry;
+  if (!YHDCGeometryForSize(
+          (uint32_t)megabytes * (uint32_t)kHardDiskBytesPerMB, &geometry)) {
+    return 0;
+  }
+  return YHDCGeometryImageSize(&geometry);
+}
+
+uint16_t HardDiskSizeInMB(uint32_t image_size) {
+  return (uint16_t)(((uint64_t)image_size + (uint64_t)kHardDiskBytesPerMB / 2) /
+                    (uint64_t)kHardDiskBytesPerMB);
+}

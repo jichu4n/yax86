@@ -4,7 +4,9 @@
 #include <string.h>
 #include <strings.h>
 
+#include "core/hdc.h"
 #include "ff.h"
+#include "shared/disk/harddisk.h"
 #include "shared/vm/vm_config.h"
 
 static const char kConfigFile[] = "vm.cfg";
@@ -243,11 +245,43 @@ static bool BlankPath(
   return false;
 }
 
+static uint64_t RoundUpToCluster(uint64_t bytes, uint32_t cluster_size) {
+  if (cluster_size == 0) {
+    return bytes;
+  }
+  return ((bytes + cluster_size - 1) / cluster_size) * cluster_size;
+}
+
+static void FormatNotEnoughSpace(
+    uint64_t free_bytes, uint64_t needed_bytes,
+    char problem[kVMProblemLength + 1]) {
+  if (needed_bytes >= kHardDiskBytesPerMB) {
+    const uint64_t free_mb = free_bytes / kHardDiskBytesPerMB;
+    const uint64_t need_mb =
+        (needed_bytes + kHardDiskBytesPerMB - 1) / kHardDiskBytesPerMB;
+    const unsigned free_clamped =
+        free_mb > UINT32_MAX ? UINT32_MAX : (unsigned)free_mb;
+    const unsigned need_clamped =
+        need_mb > UINT32_MAX ? UINT32_MAX : (unsigned)need_mb;
+    snprintf(
+        problem, kVMProblemLength + 1,
+        "Not enough space (%uMB free, need %uMB)", free_clamped, need_clamped);
+  } else {
+    const unsigned free_kb = (unsigned)(free_bytes / 1024);
+    const unsigned need_kb = (unsigned)((needed_bytes + 1023) / 1024);
+    snprintf(
+        problem, kVMProblemLength + 1,
+        "Not enough space (%uKB free, need %uKB)", free_kb, need_kb);
+  }
+}
+
 // Work out what vm's drives are to hold, in g_paths, refusing one image in
-// two drives or a blank disk with no free name.
-static bool PlanDrives(
+// two drives, a blank disk with no free name, or blank disks larger than the
+// card's free space.
+static VMOpsResult PlanDrives(
     const VMEntry* vm, const char* folder, const VMOpsDrives* drives,
-    FSTransfer* transfer, char problem[kVMProblemLength + 1]) {
+    uint8_t extra_clusters, FSTransfer* transfer,
+    char problem[kVMProblemLength + 1]) {
   transfer->done = 0;
   transfer->total = 0;
   for (uint8_t drive = 0; drive < kNumVMDrives; ++drive) {
@@ -260,7 +294,7 @@ static bool PlanDrives(
       snprintf(
           problem, kVMProblemLength + 1, "No name is free in %s for %s",
           vm->name, kVMDriveLabels[drive]);
-      return false;
+      return kVMOpsRefused;
     }
     g_paths[drive] = g_scratch.blank_paths[drive];
     transfer->total += blank_size;
@@ -278,11 +312,31 @@ static bool PlanDrives(
         snprintf(
             problem, kVMProblemLength + 1, "%s is in both %s and %s", name,
             kVMDriveLabels[earlier], kVMDriveLabels[drive]);
-        return false;
+        return kVMOpsRefused;
       }
     }
   }
-  return true;
+  if (transfer->total > 0) {
+    uint64_t free_bytes = 0;
+    uint32_t cluster_size = 0;
+    const FRESULT free_result = FSFreeSpace(&free_bytes, &cluster_size);
+    if (free_result != FR_OK) {
+      Describe("check free space for", vm, free_result, problem);
+      return kVMOpsFailed;
+    }
+    uint64_t needed_bytes = (uint64_t)extra_clusters * cluster_size;
+    for (uint8_t drive = 0; drive < kNumVMDrives; ++drive) {
+      if (drives->paths[drive] != NULL && drives->blank_sizes[drive] != 0) {
+        needed_bytes +=
+            RoundUpToCluster(drives->blank_sizes[drive], cluster_size);
+      }
+    }
+    if (needed_bytes > free_bytes) {
+      FormatNotEnoughSpace(free_bytes, needed_bytes, problem);
+      return kVMOpsRefused;
+    }
+  }
+  return kVMOpsDone;
 }
 
 // Write the blank disks planned, then vm's file naming every drive and its
@@ -297,7 +351,17 @@ static bool WriteConfig(
   uint8_t written = 0;
   for (; written < kNumVMDrives && result == FR_OK; ++written) {
     const uint32_t blank_size = drives->blank_sizes[written];
-    if (blank_size != 0) {
+    if (drives->paths[written] == NULL || blank_size == 0) {
+      continue;
+    }
+    if (written >= kVMDriveHD1) {
+      YHDCDriveGeometry geometry;
+      const uint32_t zero_bytes = YHDCGeometryForSize(blank_size, &geometry)
+                                      ? YHDCGeometryCylinderSize(&geometry)
+                                      : blank_size;
+      result = FSAllocateBlankFile(
+          g_scratch.blank_paths[written], blank_size, zero_bytes, transfer);
+    } else {
       result =
           FSWriteZeros(g_scratch.blank_paths[written], blank_size, transfer);
     }
@@ -309,7 +373,7 @@ static bool WriteConfig(
     return true;
   }
   for (uint8_t drive = 0; drive < written; ++drive) {
-    if (drives->blank_sizes[drive] != 0) {
+    if (drives->paths[drive] != NULL && drives->blank_sizes[drive] != 0) {
       f_unlink(g_scratch.blank_paths[drive]);
     }
   }
@@ -324,8 +388,10 @@ VMOpsResult VMOpsCreate(
     return kVMOpsRefused;
   }
   FolderOf(created, g_path_a);
-  if (!PlanDrives(created, g_path_a, drives, transfer, problem)) {
-    return kVMOpsRefused;
+  const VMOpsResult planned =
+      PlanDrives(created, g_path_a, drives, 2, transfer, problem);
+  if (planned != kVMOpsDone) {
+    return planned;
   }
   FRESULT result = EnsureVMsFolder();
   if (result == FR_OK) {
@@ -346,8 +412,10 @@ VMOpsResult VMOpsEdit(
     const VMEntry* vm, const VMOpsDrives* drives, const VMMachine* machine,
     FSTransfer* transfer, char problem[kVMProblemLength + 1]) {
   FolderOf(vm, g_path_a);
-  if (!PlanDrives(vm, g_path_a, drives, transfer, problem)) {
-    return kVMOpsRefused;
+  const VMOpsResult planned =
+      PlanDrives(vm, g_path_a, drives, 1, transfer, problem);
+  if (planned != kVMOpsDone) {
+    return planned;
   }
   return WriteConfig(vm, drives, machine, transfer, problem) ? kVMOpsDone
                                                              : kVMOpsFailed;
@@ -364,6 +432,18 @@ VMOpsResult VMOpsClone(
   FolderOf(copy, g_path_b);
   transfer->done = 0;
   transfer->total = FSFolderSize(g_path_a);
+  uint64_t free_bytes = 0;
+  uint32_t cluster_size = 0;
+  const FRESULT free_result = FSFreeSpace(&free_bytes, &cluster_size);
+  if (free_result != FR_OK) {
+    Describe("check free space for", vm, free_result, problem);
+    return kVMOpsFailed;
+  }
+  const uint64_t needed_bytes = FSFolderAllocatedSize(g_path_a, cluster_size);
+  if (needed_bytes > free_bytes) {
+    FormatNotEnoughSpace(free_bytes, needed_bytes, problem);
+    return kVMOpsRefused;
+  }
   if (transfer->progress != NULL) {
     transfer->progress(0, transfer->total);
   }

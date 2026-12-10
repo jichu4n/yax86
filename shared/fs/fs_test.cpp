@@ -75,6 +75,9 @@ TEST_F(FSTest, ExistsListSizeCopyAndDelete) {
 
   const uint64_t expected_size = std::strlen("memory_kb=640\n") + 10u;
   EXPECT_EQ(FSFolderSize("SRC"), expected_size);
+  // SRC + SUB (2 folders) + VM.CFG + DATA.BIN (2 files) = 4 x 512-byte
+  // clusters.
+  EXPECT_EQ(FSFolderAllocatedSize("SRC", 512), 4u * 512u);
 
   uint8_t scratch[512];
   FSTransfer transfer = {};
@@ -117,6 +120,137 @@ TEST_F(FSTest, WriteZerosCreatesExactSizeZeroFile) {
   ASSERT_EQ(read, 1200u);
   for (uint8_t b : verify) {
     EXPECT_EQ(b, 0u);
+  }
+}
+
+TEST_F(FSTest, FreeSpaceReflectsWrites) {
+  uint64_t free_before = 0;
+  uint32_t cluster_size = 0;
+  ASSERT_EQ(FSFreeSpace(&free_before, &cluster_size), FR_OK);
+  EXPECT_EQ(cluster_size, 512u);
+  EXPECT_GT(free_before, 100u * 1024u);
+
+  uint8_t scratch[512];
+  FSTransfer transfer = {.buffer = scratch, .buffer_size = sizeof(scratch)};
+  ASSERT_EQ(FSWriteZeros("TEN.BIN", 4096, &transfer), FR_OK);
+
+  uint64_t free_after = 0;
+  ASSERT_EQ(FSFreeSpace(&free_after, nullptr), FR_OK);
+  EXPECT_EQ(free_before - free_after, 4096u);
+}
+
+TEST_F(FSTest, AllocateBlankFileExpandsContiguouslyAndZeroesPrefix) {
+  // Fill clusters with a non-zero pattern and delete the file so f_expand()
+  // reuses non-zero media blocks.
+  {
+    FIL seed;
+    ASSERT_EQ(f_open(&seed, "SEED.BIN", FA_WRITE | FA_CREATE_ALWAYS), FR_OK);
+    std::vector<uint8_t> pattern(16384, 0xA5);
+    UINT written = 0;
+    ASSERT_EQ(
+        f_write(
+            &seed, pattern.data(), static_cast<UINT>(pattern.size()), &written),
+        FR_OK);
+    ASSERT_EQ(written, pattern.size());
+    ASSERT_EQ(f_close(&seed), FR_OK);
+    ASSERT_EQ(f_unlink("SEED.BIN"), FR_OK);
+    // Remount so FatFs's next-cluster hint restarts at cluster 2 and reuses
+    // the seeded clusters.
+    ASSERT_EQ(f_mount(nullptr, "", 0), FR_OK);
+    ASSERT_EQ(f_mount(&volume_, "", 1), FR_OK);
+  }
+
+  uint8_t scratch[512];
+  std::memset(scratch, 0xFF, sizeof(scratch));
+  FSTransfer transfer = {
+      .buffer = scratch,
+      .buffer_size = sizeof(scratch),
+      .total = 16384,
+  };
+  ASSERT_EQ(FSAllocateBlankFile("HD.IMG", 16384, 4096, &transfer), FR_OK);
+  EXPECT_EQ(transfer.done, 16384u);
+
+  FILINFO info;
+  ASSERT_EQ(f_stat("HD.IMG", &info), FR_OK);
+  EXPECT_EQ(info.fsize, 16384u);
+
+  FIL file;
+  ASSERT_EQ(f_open(&file, "HD.IMG", FA_READ), FR_OK);
+  DWORD cltbl[8] = {8};
+  file.cltbl = cltbl;
+  ASSERT_EQ(f_lseek(&file, CREATE_LINKMAP), FR_OK);
+  // 1 contiguous fragment uses 4 entries: count, start, length, terminator.
+  EXPECT_EQ(cltbl[0], 4u);
+  file.cltbl = nullptr;
+
+  std::vector<uint8_t> data(16384);
+  UINT read = 0;
+  ASSERT_EQ(
+      f_read(&file, data.data(), static_cast<UINT>(data.size()), &read), FR_OK);
+  ASSERT_EQ(f_close(&file), FR_OK);
+  ASSERT_EQ(read, data.size());
+
+  for (size_t i = 0; i < 4096; ++i) {
+    ASSERT_EQ(data[i], 0u) << "offset " << i;
+  }
+  bool has_nonzero_tail = false;
+  for (size_t i = 4096; i < data.size(); ++i) {
+    if (data[i] == 0xA5) {
+      has_nonzero_tail = true;
+      break;
+    }
+  }
+  EXPECT_TRUE(has_nonzero_tail);
+}
+
+TEST_F(FSTest, AllocateBlankFileFallsBackToZerosWhenFragmented) {
+  // Fill the 128KB FAT12 disk with 1KB files, then delete alternating files so
+  // plenty of total space is free but no contiguous run reaches 8KB.
+  uint8_t block[1024];
+  std::memset(block, 0x5A, sizeof(block));
+  int num_files = 0;
+  for (int i = 0; i < 100; ++i) {
+    char name[16];
+    std::snprintf(name, sizeof(name), "F%03d.BIN", i);
+    FIL file;
+    if (f_open(&file, name, FA_WRITE | FA_CREATE_NEW) != FR_OK) {
+      break;
+    }
+    UINT written = 0;
+    const FRESULT res = f_write(&file, block, sizeof(block), &written);
+    f_close(&file);
+    if (res != FR_OK || written < sizeof(block)) {
+      f_unlink(name);
+      break;
+    }
+    ++num_files;
+  }
+  ASSERT_GT(num_files, 30);
+  for (int i = 0; i < num_files; i += 2) {
+    char name[16];
+    std::snprintf(name, sizeof(name), "F%03d.BIN", i);
+    ASSERT_EQ(f_unlink(name), FR_OK);
+  }
+
+  uint8_t scratch[512];
+  FSTransfer transfer = {
+      .buffer = scratch,
+      .buffer_size = sizeof(scratch),
+      .total = 8192,
+  };
+  ASSERT_EQ(FSAllocateBlankFile("FRAG.IMG", 8192, 1024, &transfer), FR_OK);
+  EXPECT_EQ(transfer.done, 8192u);
+
+  FIL file;
+  ASSERT_EQ(f_open(&file, "FRAG.IMG", FA_READ), FR_OK);
+  std::vector<uint8_t> data(8192);
+  UINT read = 0;
+  ASSERT_EQ(
+      f_read(&file, data.data(), static_cast<UINT>(data.size()), &read), FR_OK);
+  ASSERT_EQ(f_close(&file), FR_OK);
+  ASSERT_EQ(read, data.size());
+  for (size_t i = 0; i < data.size(); ++i) {
+    ASSERT_EQ(data[i], 0u) << "offset " << i;
   }
 }
 

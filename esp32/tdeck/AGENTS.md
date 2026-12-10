@@ -225,8 +225,9 @@ export IDF_PATH=~/esp/esp-idf-v6.1.1
   (set `boot_delay=0` in `yax86/yax86.cfg` to boot immediately, e.g. when
   measuring with a VM card, or `boot_delay=never` to wait for a key). The
   launcher lets the user pick a VM, open `Manage VMs` (create new VMs with
-  blank floppy or 10MB hard disk images via `SdcardGetTransferBuffer()`'s 4KB
-  DMA-capable internal SRAM buffer, configure memory/video/speed/drives, rename,
+  blank floppy or 2–504MB hard disk images via `SdcardGetTransferBuffer()`'s
+  4KB DMA-capable internal SRAM buffer, configure memory/video/speed/drives,
+  rename,
   clone with progress display, and delete with file and cross-VM-user warnings;
   `KeymapToUIKey()` maps letters and `Sym` digits/`-`/`_` to `kUIKeyChar`),
   open `USB mass storage` (`shared/ui/usb_storage_screen.c`,
