@@ -38,8 +38,8 @@ static bool MapClusters(DiskImage* image) {
 }
 
 static DiskImageStatus Open(
-    DiskImage* image, const char* path, const uint32_t* sizes,
-    uint8_t num_sizes) {
+    DiskImage* image, const char* path, DiskImageAcceptSize accept_size,
+    void* context) {
   const FRESULT result = f_open(&image->file, path, FA_READ | FA_WRITE);
   if (result == FR_NOT_READY || result == FR_DISK_ERR) {
     return kDiskImageCardNotAnswering;
@@ -51,31 +51,49 @@ static DiskImageStatus Open(
     return kDiskImageNotFound;
   }
   const FSIZE_t file_size = f_size(&image->file);
-  uint8_t i = 0;
-  while (i < num_sizes && file_size != sizes[i]) {
-    ++i;
-  }
-  if (i == num_sizes) {
+  if (accept_size == NULL || !accept_size((uint32_t)file_size, context)) {
     f_close(&image->file);
     return kDiskImageWrongSize;
   }
-  image->size = sizes[i];
+  image->size = (uint32_t)file_size;
   image->sector_index = kNoSector;
   image->uses_fast_seek = MapClusters(image);
   return kDiskImageOpen;
 }
 
-DiskImageStatus DiskImageOpenSizes(
-    DiskImage* image, const char* path, const uint32_t* sizes,
-    uint8_t num_sizes, DiskImageClock now_us) {
+typedef struct ExactSizesFilter {
+  const uint32_t* sizes;
+  uint8_t num_sizes;
+} ExactSizesFilter;
+
+static bool AcceptExactSize(uint32_t size, void* context) {
+  const ExactSizesFilter* filter = context;
+  for (uint8_t i = 0; i < filter->num_sizes; ++i) {
+    if (size == filter->sizes[i]) {
+      return true;
+    }
+  }
+  return false;
+}
+
+DiskImageStatus DiskImageOpenWithFilter(
+    DiskImage* image, const char* path, DiskImageAcceptSize accept_size,
+    void* context, DiskImageClock now_us) {
   image->path = path;
   image->now_us = now_us;
   image->uses_fast_seek = false;
   image->is_sector_dirty = false;
   image->size = 0;
   image->sector_index = kNoSector;
-  image->status = Open(image, path, sizes, num_sizes);
+  image->status = Open(image, path, accept_size, context);
   return image->status;
+}
+
+DiskImageStatus DiskImageOpenSizes(
+    DiskImage* image, const char* path, const uint32_t* sizes,
+    uint8_t num_sizes, DiskImageClock now_us) {
+  ExactSizesFilter filter = {.sizes = sizes, .num_sizes = num_sizes};
+  return DiskImageOpenWithFilter(image, path, AcceptExactSize, &filter, now_us);
 }
 
 DiskImageStatus DiskImageOpen(

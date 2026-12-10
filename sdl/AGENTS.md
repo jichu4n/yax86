@@ -29,10 +29,13 @@ An SDL3 runtime for the emulator, built natively and through Emscripten as
   the image with `YFDCDoesDriveTypeSupportFormat()`); without `--fd-type` the
   drive is a `360KB` drive (`Y_FDC_DRIVE_TYPE_360KB`, so a 720KB image needs
   `--fd-type 720k`), and the browser build's packaged boot floppy remains
-  360KB. **A 10MB hard disk is attached by default** - blank unless
-  `--hdd <image>` names one, to be partitioned and formatted from DOS - and
-  `--no-hdd` leaves it out. The default matters because the browser build has
-  no command line.
+  360KB. **A blank 10MB hard disk is attached by default** unless `--hdd
+  <image>` names an image (any whole number of 512-byte sectors larger than
+  1.44MB up to 504MB natively, with geometry chosen by
+  `YHDCGeometryFromImage()` from its partition table or size), and
+  `--no-hdd` leaves it out. The static image buffer is 504MB natively (untouched
+  BSS pages cost nothing) and 10MB under Emscripten, which has no command line
+  and always gets the default blank disk.
 - `--cga` or `--mda`, default CGA, through `YPlatformConfig.video_adapter`
   before `YPlatformInit()`. It decides what the platform registers and what
   the PPI's DIP switches report, which the BIOS reads.

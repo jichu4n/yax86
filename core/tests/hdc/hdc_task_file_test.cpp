@@ -18,7 +18,7 @@ class HDCTaskFileTest : public ::testing::Test {
   void SetUp() override {
     hdc_.config.context = this;
     YHDCInit(&hdc_);
-    YHDCAttachDrive(&hdc_, 0, &kTestGeometry);
+    ASSERT_TRUE(YHDCAttachDrive(&hdc_, 0, &kTestGeometry));
   }
 
   // Reads and writes go through the physical port, so every test exercises the
@@ -505,6 +505,64 @@ TEST_F(HDCTaskFileTest, UnmappedPortOffsetsReadAsOpenBus) {
         YHDCReadPort(&hdc_, Y_HDC_PORT_BASE + offset), Y_HDC_OPEN_BUS_VALUE)
         << "offset " << (int)offset;
   }
+}
+
+TEST_F(HDCTaskFileTest, AttachDriveValidatesGeometryLimits) {
+  // Invalid drive slot or NULL geometry is refused without attaching.
+  EXPECT_FALSE(YHDCAttachDrive(&hdc_, Y_HDC_NUM_DRIVES, &kTestGeometry));
+  EXPECT_FALSE(YHDCAttachDrive(&hdc_, 1, nullptr));
+  EXPECT_FALSE(hdc_.drives[1].is_present);
+
+  // Zero in any dimension is refused.
+  const YHDCDriveGeometry kZeroCyl = {0, 4, 17};
+  const YHDCDriveGeometry kZeroHead = {10, 0, 17};
+  const YHDCDriveGeometry kZeroSector = {10, 4, 0};
+  EXPECT_FALSE(YHDCAttachDrive(&hdc_, 1, &kZeroCyl));
+  EXPECT_FALSE(YHDCAttachDrive(&hdc_, 1, &kZeroHead));
+  EXPECT_FALSE(YHDCAttachDrive(&hdc_, 1, &kZeroSector));
+  EXPECT_FALSE(hdc_.drives[1].is_present);
+
+  // Minimum valid geometry (1 x 1 x 1) is accepted.
+  const YHDCDriveGeometry kMinGeometry = {1, 1, 1};
+  EXPECT_TRUE(YHDCAttachDrive(&hdc_, 1, &kMinGeometry));
+  EXPECT_TRUE(hdc_.drives[1].is_present);
+  YHDCDetachDrive(&hdc_, 1);
+
+  // Heads at Y_HDC_MAX_HEADS (16) is accepted; 17 is refused.
+  const YHDCDriveGeometry kMaxHeads = {10, Y_HDC_MAX_HEADS, 17};
+  const YHDCDriveGeometry kTooManyHeads = {10, Y_HDC_MAX_HEADS + 1, 17};
+  EXPECT_FALSE(YHDCAttachDrive(&hdc_, 1, &kTooManyHeads));
+  EXPECT_FALSE(hdc_.drives[1].is_present);
+  EXPECT_TRUE(YHDCAttachDrive(&hdc_, 1, &kMaxHeads));
+  YHDCDetachDrive(&hdc_, 1);
+
+  // Sectors per track at Y_HDC_MAX_SECTORS_PER_TRACK (63) is accepted; 64 is
+  // refused.
+  const YHDCDriveGeometry kMaxSpt = {10, 4, Y_HDC_MAX_SECTORS_PER_TRACK};
+  const YHDCDriveGeometry kTooManySpt = {
+      10, 4, Y_HDC_MAX_SECTORS_PER_TRACK + 1};
+  EXPECT_FALSE(YHDCAttachDrive(&hdc_, 1, &kTooManySpt));
+  EXPECT_FALSE(hdc_.drives[1].is_present);
+  EXPECT_TRUE(YHDCAttachDrive(&hdc_, 1, &kMaxSpt));
+  YHDCDetachDrive(&hdc_, 1);
+
+  // Total sectors at/below Y_HDC_MAX_SECTORS (8,388,607) is accepted;
+  // 8,388,608 (16384 * 16 * 32 = 4GB exact, overflowing uint32_t byte offset)
+  // is refused.
+  // 42799 * 4 * 49 = 8,388,604 sectors (<= 8,388,607).
+  const YHDCDriveGeometry kAtSectorLimit = {42799, 4, 49};
+  // 16384 * 16 * 32 = 8,388,608 sectors (Y_HDC_MAX_SECTORS + 1).
+  const YHDCDriveGeometry kPastSectorLimit = {16384, 16, 32};
+  // 8322 * 16 * 63 = 8,388,576 sectors (<= 8,388,607).
+  const YHDCDriveGeometry kMaxCylAt16x63 = {8322, 16, 63};
+  // 8323 * 16 * 63 = 8,389,584 sectors (> 8,388,607).
+  const YHDCDriveGeometry kPastCylAt16x63 = {8323, 16, 63};
+  EXPECT_FALSE(YHDCAttachDrive(&hdc_, 1, &kPastSectorLimit));
+  EXPECT_FALSE(YHDCAttachDrive(&hdc_, 1, &kPastCylAt16x63));
+  EXPECT_FALSE(hdc_.drives[1].is_present);
+  EXPECT_TRUE(YHDCAttachDrive(&hdc_, 1, &kAtSectorLimit));
+  YHDCDetachDrive(&hdc_, 1);
+  EXPECT_TRUE(YHDCAttachDrive(&hdc_, 1, &kMaxCylAt16x63));
 }
 
 }  // namespace

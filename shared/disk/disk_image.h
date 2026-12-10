@@ -81,6 +81,16 @@ typedef struct DiskImage {
   DiskImageClock now_us;
 } DiskImage;
 
+// Returns whether an image file of size bytes is accepted by the caller.
+typedef bool (*DiskImageAcceptSize)(uint32_t size, void* context);
+
+// Open the image at path on a mounted FatFs volume if accept_size accepts its
+// byte length, and return whether it opened. The result is also kept in
+// image->status, and its byte length in image->size.
+DiskImageStatus DiskImageOpenWithFilter(
+    DiskImage* image, const char* path, DiskImageAcceptSize accept_size,
+    void* context, DiskImageClock now_us);
+
 // Open the image at path on a mounted FatFs volume, which must be one of
 // sizes[0..num_sizes) bytes long, and return whether it opened. The result is
 // also kept in image->status, and its byte length in image->size.

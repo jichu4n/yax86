@@ -448,7 +448,9 @@ PICO_SDK_PATH=/usr/share/pico-sdk ./pico/picocalc/build.sh pico2
   (`360k`, `720k`, `1.2m` or `1.44m`, `360k` without it, so an existing VM with
   a 720KB image and no `fdN_type` fails to open with `"wrong disk type for
   drive"` until `Drive type` is set to `720KB`), `hd1` and `hd2` the hard disk
-  controller's master and slave, each the core's 10MB drive, `video_adapter` is
+  controller's master and slave (any whole number of 512-byte sectors larger
+  than 1.44MB up to 504MB, with geometry from `YHDCGeometryFromImage()`),
+  `video_adapter` is
   `cga` or `mda`, `cga` without it, `memory_kb` is a multiple of 16 from 64
   to 640, 640 without it, and `speed` is `1x` or `max`, `1x` without it. 16KB
   is the granularity GLaBIOS probes conventional memory at; MS-DOS 3.30 stops
@@ -701,7 +703,8 @@ PICO_SDK_PATH=/usr/share/pico-sdk ./pico/picocalc/build.sh pico2
   the form, and its page then has only Drive type: being there is the drive's
   setting, not a disk to put in it, so it is not among the disks. A hard
   disk is Disabled,
-  New disk image (10MB), or Existing disk image, a 10MB one. A new VM starts
+  New disk image (10MB), or Existing disk image (any hard disk image larger
+  than 1.44MB up to 504MB). A new VM starts
   with `640K`, `CGA`, floppy disk 1 empty (`360KB`), floppy disk 2 and hard
   disk 2 disabled, and a new disk image as hard disk 1. An existing image is
   shared, like any image outside the VM's folder. A floppy drive with no disk
@@ -778,12 +781,19 @@ PICO_SDK_PATH=/usr/share/pico-sdk ./pico/picocalc/build.sh pico2
   for 720KB, `2400` for 1.2MB, `2880` for 1.44MB), formatted with
   `mformat -i fd1.img -f <size> ::` (`360`, `720`, `1200` or `1440`). See
   `core/AGENTS.md` for how MS-DOS 3.30 reads, boots and formats each.
-- **A hard disk image is the core's 10MB drive**, 306 cylinders, 4 heads, 17 sectors, exactly
-  10,653,696 bytes. A blank one is `dd if=/dev/zero of=hd1.img bs=512
-  count=20808`, partitioned with FDISK and formatted with `FORMAT C: /S` from
-  the boot floppy; New VM and Configure make the blank one on the device.
-  Its partition starts
-  at sector 17, so mtools reach it as `hd1.img@@8704`.
+- **A hard disk image is any whole number of 512-byte sectors larger than
+  `Y_FDC_MAX_IMAGE_SIZE` (1.44MB) up to `1024 x 16 x 63` sectors (528,482,304
+  bytes, 504MB)**, with geometry chosen by `YHDCGeometryFromImage()`
+  from a self-consistent MBR partition table in sector 0 or computed from the
+  image's byte length (17 sectors per track and 4 to 16 heads up to 278,528
+  sectors, then 63 sectors per track above that). A 10MB image (10,653,696
+  bytes) gets 306 cylinders, 4 heads, 17 sectors under both rules. A blank
+  image is `dd if=/dev/zero of=hd1.img bs=512 count=<sectors>`, partitioned
+  with FDISK and formatted with `FORMAT C: /S` from the boot floppy; New VM and
+  Configure make a blank 10MB one on the device. Its primary partition starts
+  at one track in (sector `sectors_per_track`), so mtools reach a 17-sector
+  image as `hd1.img@@8704` (`17 * 512`) and a 63-sector image as
+  `hd1.img@@32256` (`63 * 512`).
 - `src/sdcard.c` runs the card in SPI mode on SPI0, from the SD simplified
   physical layer spec: 400kHz to bring it up, then 24MHz - the 48MHz
   peripheral clock divided evenly, under the 25MHz default speed limit. Each
@@ -1063,9 +1073,10 @@ PICO_SDK_PATH=/usr/share/pico-sdk ./pico/picocalc/build.sh pico2
   adapter, `CGA` or `MDA`. `Floppy` has
   each floppy drive with its type and the sectors it has read and written
   (`FD1 360KB: 120r 0w  FD2 1.44MB: 5931r 3018w`), and `Hard disk` the hard
-  disks the same way, then the time all the drives have spent on the card
-  (`HD1: 812r 34w  card 0.412s`). Words in place of `r` and `w`, or the
-  drives on one line, run past the box's right edge with two drives busy.
+  disks with their size in MB the same way, then the time all the drives have
+  spent on the card (`HD1 10MB: 812r 34w  card 0.412s`). Words in place of `r`
+  and `w`, or the drives on one line, run past the box's right edge with two
+  drives busy.
 - **A list box is a box that lists items, one of them selected**: most
   screens, and the menu's pages. `shared/ui/list_box.c` has what they share:
   moving the selection, scrolling a long list, and drawing the items. A
@@ -1192,7 +1203,10 @@ PICO_SDK_PATH=/usr/share/pico-sdk ./pico/picocalc/build.sh pico2
   taking it back before then is an unsafe disconnect.
 - **An image on USB is its own disk**: a floppy is a FAT12 volume with no
   partition table, which a computer mounts whole, and a hard disk has its
-  table, with the partition at sector 17. The card stays mounted, and the
+  table, with the first partition starting at `sectors_per_track` sectors in
+  for the computed geometry (17 up to ~136MB, 63 above that, or whatever its
+  partition table specifies for an image partitioned elsewhere). The card stays
+  mounted, and the
   image is read and written through `DiskImage` a run of sectors at a time,
   `DiskImageReadSectors()` and `DiskImageWriteSectors()`, which FatFs hands
   to the card whole as far as a cluster goes, found through the fast seek's

@@ -375,6 +375,11 @@ static size_t FormatDrives(
       snprintf(
           label, sizeof(label), "%s %s:", kVMDriveLabels[drive],
           VMConfigFloppyDriveTypeLabel(FloppyGetDriveType((FloppyDrive)drive)));
+    } else if (image->status == kDiskImageOpen) {
+      const uint32_t size_mb = (image->size + 512u * 1024u) / (1024u * 1024u);
+      snprintf(
+          label, sizeof(label), "%s %luMB:", kVMDriveLabels[drive],
+          (unsigned long)size_mb);
     } else {
       snprintf(label, sizeof(label), "%s:", kVMDriveLabels[drive]);
     }
@@ -492,20 +497,38 @@ static void UpdateStatusRows(void) {
       Y_LOG_UINT("busy_us", g_status.boot_busy_us),                           \
       Y_LOG_UINT("speed_pm", BootSpeedPermille())
 
+#define DISK_IMAGE_FIELDS(image)                                        \
+  Y_LOG_STRING("image", DiskImageDescribeStatus((image)->status)),      \
+      Y_LOG_STRING("path", (image)->path != NULL ? (image)->path : ""), \
+      Y_LOG_BOOL("fast_seek", (image)->uses_fast_seek),                 \
+      Y_LOG_UINT("reads", (image)->stats.num_sector_reads),             \
+      Y_LOG_UINT("writes", (image)->stats.num_sector_writes),           \
+      Y_LOG_UINT("errors", (image)->stats.num_errors),                  \
+      Y_LOG_UINT("read_us", (image)->stats.read_us),                    \
+      Y_LOG_UINT("write_us", (image)->stats.write_us)
+
 // A drive's group of a report.
 static void ReplyDiskImage(
     const DebugCommand* command, const char* group, const DiskImage* image) {
-  const DiskImageStats* stats = &image->stats;
   DEBUG_COMMAND_REPLY_GROUP(
-      &g_runtime_logger, command, group,
-      Y_LOG_STRING("image", DiskImageDescribeStatus(image->status)),
-      Y_LOG_STRING("path", image->path != NULL ? image->path : ""),
-      Y_LOG_BOOL("fast_seek", image->uses_fast_seek),
-      Y_LOG_UINT("reads", stats->num_sector_reads),
-      Y_LOG_UINT("writes", stats->num_sector_writes),
-      Y_LOG_UINT("errors", stats->num_errors),
-      Y_LOG_UINT("read_us", stats->read_us),
-      Y_LOG_UINT("write_us", stats->write_us));
+      &g_runtime_logger, command, group, DISK_IMAGE_FIELDS(image));
+}
+
+// A hard disk's group of a report, adding image size and chosen geometry.
+static __noinline void ReplyHardDiskImage(
+    const DebugCommand* command, const char* group, const DiskImage* image,
+    const YHDCDriveGeometry* geometry) {
+  char chs[16] = "";
+  if (image->status == kDiskImageOpen) {
+    snprintf(
+        chs, sizeof(chs), "%ux%ux%u", (unsigned)geometry->num_cylinders,
+        (unsigned)geometry->num_heads,
+        (unsigned)geometry->num_sectors_per_track);
+  }
+  DEBUG_COMMAND_REPLY_GROUP(
+      &g_runtime_logger, command, group, DISK_IMAGE_FIELDS(image),
+      Y_LOG_UINT("bytes", image->status == kDiskImageOpen ? image->size : 0),
+      Y_LOG_STRING("chs", chs));
 }
 
 // Emulator mode's groups of a report, after the system's: the VM's paging and
@@ -550,8 +573,12 @@ static __noinline void ReportRunning(const DebugCommand* command) {
 static __noinline void ReportDrives(const DebugCommand* command) {
   ReplyDiskImage(command, "fd1", FloppyGetImage(kFloppyDriveA));
   ReplyDiskImage(command, "fd2", FloppyGetImage(kFloppyDriveB));
-  ReplyDiskImage(command, "hd1", HardDiskGetImage(kHardDisk1));
-  ReplyDiskImage(command, "hd2", HardDiskGetImage(kHardDisk2));
+  ReplyHardDiskImage(
+      command, "hd1", HardDiskGetImage(kHardDisk1),
+      HardDiskGetGeometry(kHardDisk1));
+  ReplyHardDiskImage(
+      command, "hd2", HardDiskGetImage(kHardDisk2),
+      HardDiskGetGeometry(kHardDisk2));
   DEBUG_COMMAND_REPLY_GROUP(
       &g_runtime_logger, command, "vm",
       Y_LOG_STRING("name", g_has_vm ? g_vm->entry.name : ""),

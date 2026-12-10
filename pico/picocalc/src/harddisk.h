@@ -17,4 +17,7 @@ void HardDiskAttach(YHDCState* hdc);
 // A drive's image on the card: whether it opened, and what it has cost.
 const DiskImage* HardDiskGetImage(HardDiskDrive drive);
 
+// The geometry chosen for a drive's open image (zeroed when not open).
+const YHDCDriveGeometry* HardDiskGetGeometry(HardDiskDrive drive);
+
 #endif  // YAX86_PICOCALC_HARDDISK_H

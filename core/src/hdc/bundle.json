@@ -1,5 +1,10 @@
 {
   "requires": ["util"],
   "public": ["public.h"],
-  "private": ["hdc_option_rom_data.h", "hdc_option_rom_data.c", "hdc.c"]
+  "private": [
+    "hdc_option_rom_data.h",
+    "hdc_option_rom_data.c",
+    "geometry.c",
+    "hdc.c"
+  ]
 }

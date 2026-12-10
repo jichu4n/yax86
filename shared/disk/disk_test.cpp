@@ -231,6 +231,9 @@ TEST_F(DiskTest, HardDiskDrivesOpenAndReadWrite) {
   YHDCInit(&hdc);
   HardDiskDrivesAttachDrives(&drives, &hdc);
   EXPECT_TRUE(hdc.drives[0].is_present);
+  EXPECT_EQ(hdc.drives[0].geometry.num_cylinders, 306);
+  EXPECT_EQ(hdc.drives[0].geometry.num_heads, 4);
+  EXPECT_EQ(hdc.drives[0].geometry.num_sectors_per_track, 17);
   EXPECT_FALSE(hdc.drives[1].is_present);
   DiskImageClose(&drives.images[kHardDisk1]);
 
@@ -242,6 +245,79 @@ TEST_F(DiskTest, HardDiskDrivesOpenAndReadWrite) {
   EXPECT_EQ(HardDiskDrivesReadByte(&reopened, kHardDisk1, 0), 0xCC);
   EXPECT_EQ(HardDiskDrivesReadByte(&reopened, kHardDisk1, 511), 0x99);
   DiskImageClose(&reopened.images[kHardDisk1]);
+}
+
+TEST_F(DiskTest, HardDiskDrivesAcceptAnyValidSizeAndReadPartitionTable) {
+  // 2MB blank image (2,097,152 bytes = 4,096 sectors -> 60 x 4 x 17).
+  constexpr uint32_t k2MBSize = 2u * 1024u * 1024u;
+  CreateSizedFile("hd2m.img", k2MBSize, 0x00);
+
+  // 3MB image with a valid 2-head, 17-sector partition table (3,145,728 bytes
+  // = 6,144 sectors -> 180 x 2 x 17).
+  constexpr uint32_t k3MBSize = 3u * 1024u * 1024u;
+  CreateSizedFile("hd3m.img", k3MBSize, 0x00);
+  {
+    FIL file;
+    ASSERT_EQ(f_open(&file, "hd3m.img", FA_READ | FA_WRITE), FR_OK);
+    uint8_t mbr[Y_HDC_SECTOR_SIZE] = {};
+    mbr[510] = 0x55;
+    mbr[511] = 0xAA;
+    uint8_t* entry = &mbr[446];
+    entry[0] = 0x80;
+    // Start CHS: (0, 1, 1) -> LBA 17.
+    entry[1] = 1;
+    entry[2] = 1;
+    entry[3] = 0;
+    entry[4] = 0x01;
+    // End CHS: (179, 1, 17) -> LBA 6,119.
+    entry[5] = 1;
+    entry[6] = 17;
+    entry[7] = 179;
+    // Start LBA = 17, num_sectors = 6119 - 17 + 1 = 6103.
+    entry[8] = 17;
+    entry[12] = static_cast<uint8_t>(6103u & 0xFFu);
+    entry[13] = static_cast<uint8_t>((6103u >> 8) & 0xFFu);
+    UINT written = 0;
+    ASSERT_EQ(f_write(&file, mbr, sizeof(mbr), &written), FR_OK);
+    ASSERT_EQ(written, sizeof(mbr));
+    ASSERT_EQ(f_close(&file), FR_OK);
+  }
+
+  HardDiskDrives drives = {};
+  const char* paths[kNumHardDisks] = {"hd2m.img", "hd3m.img"};
+  HardDiskDrivesOpen(&drives, paths, kDiskImageOpen, nullptr);
+  ASSERT_EQ(
+      HardDiskDrivesGetImage(&drives, kHardDisk1)->status, kDiskImageOpen);
+  ASSERT_EQ(
+      HardDiskDrivesGetImage(&drives, kHardDisk2)->status, kDiskImageOpen);
+
+  YHDCState hdc = {};
+  YHDCInit(&hdc);
+  HardDiskDrivesAttachDrives(&drives, &hdc);
+  EXPECT_TRUE(hdc.drives[0].is_present);
+  EXPECT_EQ(hdc.drives[0].geometry.num_cylinders, 60);
+  EXPECT_EQ(hdc.drives[0].geometry.num_heads, 4);
+  EXPECT_EQ(hdc.drives[0].geometry.num_sectors_per_track, 17);
+
+  EXPECT_TRUE(hdc.drives[1].is_present);
+
+  EXPECT_EQ(hdc.drives[1].geometry.num_cylinders, 180);
+  EXPECT_EQ(hdc.drives[1].geometry.num_heads, 2);
+  EXPECT_EQ(hdc.drives[1].geometry.num_sectors_per_track, 17);
+
+  DiskImageClose(&drives.images[kHardDisk1]);
+  DiskImageClose(&drives.images[kHardDisk2]);
+
+  // Floppy-sized and non-sector-aligned files are refused with WrongSize.
+  CreateSizedFile("floppy.img", Y_FDC_MAX_IMAGE_SIZE, 0x00);
+  CreateSizedFile("unalign.img", k2MBSize + 1, 0x00);
+  const char* bad_paths[kNumHardDisks] = {"floppy.img", "unalign.img"};
+  HardDiskDrives bad = {};
+  HardDiskDrivesOpen(&bad, bad_paths, kDiskImageOpen, nullptr);
+  EXPECT_EQ(
+      HardDiskDrivesGetImage(&bad, kHardDisk1)->status, kDiskImageWrongSize);
+  EXPECT_EQ(
+      HardDiskDrivesGetImage(&bad, kHardDisk2)->status, kDiskImageWrongSize);
 }
 
 }  // namespace

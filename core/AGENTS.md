@@ -364,6 +364,25 @@ visibility, and how performance work is measured - are in the root
 - Identify Device reports cylinders for the geometry the guest set with
   Initialize Device Parameters, worked out from the capacity, so nothing it
   advertises is unaddressable.
+- `YHDCAttachDrive()` validates the hardware's ATA limits before attaching:
+  nonzero cylinders, 1 to `Y_HDC_MAX_HEADS` (16) heads, 1 to
+  `Y_HDC_MAX_SECTORS_PER_TRACK` (63) sectors per track, and total sectors at
+  most `Y_HDC_MAX_SECTORS` (`8,388,607`, so every byte offset fits in a
+  `uint32_t`). Anything else is logged and refused with `false`.
+- **Raw image sizing and geometry selection live here too**, matching
+  `YFDCFindFormat()` in `fdc`: accepted raw images are a whole number of
+  512-byte sectors from `Y_HDC_MIN_IMAGE_SIZE` (one sector larger than a 1.44MB
+  floppy, keeping raw floppy and hard disk images disjoint) up to
+  `Y_HDC_MAX_IMAGE_SIZE` (`1024 x 16 x 63` sectors, 504MB, where the bundled
+  XTIDE Universal BIOS uses the drive's geometry without translation).
+  `YHDCIsValidImageSize()` checks the size bounds; `YHDCGeometryFromImage()`
+  reads a self-consistent MBR partition table from sector 0
+  (`YHDCGeometryFromPartitionTable()`, clamping cylinders to
+  `Y_HDC_MAX_IMAGE_CYLINDERS` = 1024) or falls back to `YHDCGeometryForSize()`
+  (17 sectors per track and 4 to 16 heads up to 278,528 sectors, then 63
+  sectors per track above that). `YHDCGeometryImageSize()` and
+  `YHDCGeometryCylinderSize()` give an image's and a single cylinder's byte
+  length.
 - The device control register is ATA 0xE, physical 0x307: a read is the
   alternate status, the same as status, and a write with the reset bit
   abandons any transfer. The ROM uses neither, but an unanswered alternate

@@ -101,12 +101,14 @@ TEST_F(FileBrowserTest, NavigatesFoldersSelectsCurrentAndMarksDrives) {
 TEST_F(FileBrowserTest, EitherModeLabelsFloppyAndHardDisk) {
   ASSERT_EQ(f_mkdir("ALL"), FR_OK);
   CreateZeroFile("ALL/FLOP.IMG", YFDCFormatImageSizes[0]);
-  CreateZeroFile("ALL/HARD.IMG", Y_HDC_GEOMETRY_10MB_IMAGE_SIZE);
+  CreateZeroFile("ALL/HARD10.IMG", Y_HDC_GEOMETRY_10MB_IMAGE_SIZE);
+  CreateZeroFile("ALL/HARD2.IMG", 2u * 1024u * 1024u);
+  CreateZeroFile("ALL/ODD.IMG", 2u * 1024u * 1024u + 1u);
 
   FileBrowser browser = {};
   browser.images = kFileBrowserEither;
   const uint8_t selected = FileBrowserOpen(&browser, "all");
-  ASSERT_EQ(FileBrowserNumEntries(&browser), 3u);
+  ASSERT_EQ(FileBrowserNumEntries(&browser), 4u);
 
   Box box = {};
   FileBrowserDraw(&browser, &box, selected);
@@ -114,6 +116,16 @@ TEST_F(FileBrowserTest, EitherModeLabelsFloppyAndHardDisk) {
       RowText(box.text[2], box.columns).find("floppy"), std::string::npos);
   EXPECT_NE(
       RowText(box.text[3], box.columns).find("hard disk"), std::string::npos);
+  EXPECT_NE(
+      RowText(box.text[4], box.columns).find("hard disk"), std::string::npos);
+
+  // Hard disk mode lists any valid hard disk size and excludes floppies and
+  // non-sector-aligned files.
+  browser.images = kFileBrowserHardDisks;
+  FileBrowserOpen(&browser, "all");
+  ASSERT_EQ(FileBrowserNumEntries(&browser), 3u);
+  EXPECT_STREQ(browser.list.entries[1].name, "HARD10.IMG");
+  EXPECT_STREQ(browser.list.entries[2].name, "HARD2.IMG");
 }
 
 TEST_F(FileBrowserTest, UnmountedAndEmptyFoldersRenderMessages) {

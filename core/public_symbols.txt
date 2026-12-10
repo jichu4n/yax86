@@ -23,6 +23,9 @@ T YFDCTick
 T YFDCWritePort
 T YHDCAttachDrive
 T YHDCDetachDrive
+T YHDCGeometryForSize
+T YHDCGeometryFromImage
+T YHDCGeometryFromPartitionTable
 T YHDCGetOptionROMData
 T YHDCGetOptionROMSize
 T YHDCInit

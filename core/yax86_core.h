@@ -15173,6 +15173,7 @@ extern "C" {
 // targets like the Raspberry Pi Pico, which have no file system.
 
 #include <stdbool.h>
+#include <stddef.h>
 #include <stdint.h>
 
 #ifndef YAX86_HDC_BUNDLE_H
@@ -15313,6 +15314,23 @@ enum {
   // Bytes per sector. ATA drives of this era have no other sector size, and
   // the option ROM assumes this one.
   Y_HDC_SECTOR_SIZE = 512,
+  // Maximum heads addressable by the 4-bit drive/head register.
+  Y_HDC_MAX_HEADS = 16,
+  // Maximum sectors per track addressable by ATA CHS and INT 13h.
+  Y_HDC_MAX_SECTORS_PER_TRACK = 63,
+  // Maximum total sectors whose byte offsets fit in a uint32_t.
+  Y_HDC_MAX_SECTORS = UINT32_MAX / Y_HDC_SECTOR_SIZE,
+  // Smallest accepted raw hard disk image size in bytes: one sector larger
+  // than a 1.44MB floppy (1,474,560 bytes), so raw floppy and hard disk images
+  // stay disjoint.
+  Y_HDC_MIN_IMAGE_SIZE = 1474560 + Y_HDC_SECTOR_SIZE,
+  // Maximum cylinders without BIOS geometry translation. The bundled XTIDE
+  // Universal BIOS uses the drive's geometry as-is up to 1024 x 16 x 63.
+  Y_HDC_MAX_IMAGE_CYLINDERS = 1024,
+  // Maximum accepted raw image capacity in sectors and bytes (504MB).
+  Y_HDC_MAX_IMAGE_SECTORS = Y_HDC_MAX_IMAGE_CYLINDERS * Y_HDC_MAX_HEADS *
+      Y_HDC_MAX_SECTORS_PER_TRACK,
+  Y_HDC_MAX_IMAGE_SIZE = Y_HDC_MAX_IMAGE_SECTORS * Y_HDC_SECTOR_SIZE,
 };
 
 // Physical geometry of an attached drive.
@@ -15340,6 +15358,62 @@ Y_PUBLIC_HEADER const YHDCDriveGeometry YHDCGeometry10MB = {
     .num_heads = Y_HDC_GEOMETRY_10MB_NUM_HEADS,
     .num_sectors_per_track = Y_HDC_GEOMETRY_10MB_NUM_SECTORS_PER_TRACK,
 };
+
+// Returns whether image_size is within the accepted raw hard disk image limits
+// and a whole number of 512-byte sectors.
+Y_PUBLIC_HEADER inline bool YHDCIsValidImageSize(uint32_t image_size) {
+  return image_size >= Y_HDC_MIN_IMAGE_SIZE &&
+         image_size <= Y_HDC_MAX_IMAGE_SIZE &&
+         (image_size % Y_HDC_SECTOR_SIZE) == 0;
+}
+
+// Returns the byte length of an image with the given geometry, or 0 if
+// geometry is NULL.
+Y_PUBLIC_HEADER inline uint32_t YHDCGeometryImageSize(
+    const YHDCDriveGeometry* geometry) {
+  if (geometry == NULL) {
+    return 0;
+  }
+  return (uint32_t)geometry->num_cylinders * (uint32_t)geometry->num_heads *
+         (uint32_t)geometry->num_sectors_per_track * Y_HDC_SECTOR_SIZE;
+}
+
+// Returns the byte length of one cylinder of geometry, or 0 if geometry is
+// NULL.
+Y_PUBLIC_HEADER inline uint32_t YHDCGeometryCylinderSize(
+    const YHDCDriveGeometry* geometry) {
+  if (geometry == NULL) {
+    return 0;
+  }
+  return (uint32_t)geometry->num_heads *
+         (uint32_t)geometry->num_sectors_per_track * Y_HDC_SECTOR_SIZE;
+}
+
+// Computes a geometry for a raw image of image_size bytes: 17 sectors per
+// track with the fewest heads from 4 to 16 that keep cylinders at most 1024,
+// or 63 sectors per track the same way above 278,528 sectors. Cylinders are
+// rounded down. Returns false if image_size is outside the accepted limits or
+// geometry is NULL.
+Y_PUBLIC bool YHDCGeometryForSize(
+    uint32_t image_size, YHDCDriveGeometry* geometry);
+
+// Infers a geometry from the MBR partition table in first_sector for a raw
+// image of image_size bytes. Accepts the table only when sector 0 ends in
+// 55 AA, has at least one non-empty partition entry, yields 1 to 16 heads, 1
+// to 63 sectors per track and at least 1 cylinder (clamped to 1024 so BIOS
+// translation is not needed), and every non-empty entry's start and end CHS
+// match its start LBA and end LBA inside that geometry.
+Y_PUBLIC bool YHDCGeometryFromPartitionTable(
+    const uint8_t first_sector[Y_HDC_SECTOR_SIZE], uint32_t image_size,
+    YHDCDriveGeometry* geometry);
+
+// Chooses a geometry for a raw image given its first sector (or NULL to skip
+// partition table inspection) and byte size: from the partition table if it is
+// valid and self-consistent, otherwise from YHDCGeometryForSize(). Returns
+// false only if image_size is outside the accepted limits or geometry is NULL.
+Y_PUBLIC bool YHDCGeometryFromImage(
+    const uint8_t first_sector[Y_HDC_SECTOR_SIZE], uint32_t image_size,
+    YHDCDriveGeometry* geometry);
 
 // What the data register is currently moving.
 typedef enum YHDCTransfer {
@@ -15447,8 +15521,12 @@ Y_PUBLIC uint8_t YHDCReadPort(YHDCState* hdc, uint16_t port);
 Y_PUBLIC void YHDCWritePort(YHDCState* hdc, uint16_t port, uint8_t value);
 
 // Attaches a drive with the given geometry. Drive 0 is the master and drive 1
-// is the slave.
-Y_PUBLIC void YHDCAttachDrive(
+// is the slave. Refuses an out-of-range drive slot or a geometry the
+// controller cannot address (zero cylinders/heads/sectors, heads above
+// Y_HDC_MAX_HEADS, sectors per track above Y_HDC_MAX_SECTORS_PER_TRACK, or
+// total sectors above Y_HDC_MAX_SECTORS), leaving the slot unchanged and
+// returning false.
+Y_PUBLIC bool YHDCAttachDrive(
     YHDCState* hdc, uint8_t drive, const YHDCDriveGeometry* geometry);
 
 // Detaches the drive in the given slot.
@@ -16297,6 +16375,191 @@ Y_MODULE_PRIVATE const uint8_t YHDCOptionROMData[] = {
 // ==============================================================================
 
 // ==============================================================================
+// src/hdc/geometry.c start
+// ==============================================================================
+
+#line 1 "./src/hdc/geometry.c"
+#include <stddef.h>
+
+#ifndef YAX86_HDC_BUNDLE_H
+#include "public.h"
+#endif  // YAX86_HDC_BUNDLE_H
+
+enum {
+  Y_HDC_MBR_SIGNATURE_OFFSET = 510,
+  Y_HDC_MBR_SIGNATURE_0 = 0x55,
+  Y_HDC_MBR_SIGNATURE_1 = 0xAA,
+  Y_HDC_MBR_PARTITION_TABLE_OFFSET = 446,
+  Y_HDC_MBR_PARTITION_ENTRY_SIZE = 16,
+  Y_HDC_MBR_NUM_PARTITIONS = 4,
+  Y_HDC_COMPUTED_MIN_HEADS = 4,
+};
+
+Y_FILE_PRIVATE uint32_t YHDCReadLE32(const uint8_t* bytes) {
+  return (uint32_t)bytes[0] | ((uint32_t)bytes[1] << 8) |
+         ((uint32_t)bytes[2] << 16) | ((uint32_t)bytes[3] << 24);
+}
+
+Y_FILE_PRIVATE uint16_t
+YHDCDecodeCHSCylinder(uint8_t sector_cyl_byte, uint8_t cyl_low) {
+  return (uint16_t)(((uint16_t)(sector_cyl_byte & 0xC0) << 2) | cyl_low);
+}
+
+Y_FILE_PRIVATE uint8_t YHDCDecodeCHSSector(uint8_t sector_cyl_byte) {
+  return (uint8_t)(sector_cyl_byte & 0x3F);
+}
+
+Y_PUBLIC bool YHDCGeometryForSize(
+    uint32_t image_size, YHDCDriveGeometry* geometry) {
+  if (geometry == NULL || !YHDCIsValidImageSize(image_size)) {
+    return false;
+  }
+  const uint32_t num_sectors = image_size / Y_HDC_SECTOR_SIZE;
+  static const uint8_t kSectorsPerTrackOptions[] = {17, 63};
+  for (size_t i = 0;
+       i < sizeof(kSectorsPerTrackOptions) / sizeof(kSectorsPerTrackOptions[0]);
+       ++i) {
+    const uint8_t spt = kSectorsPerTrackOptions[i];
+    for (uint8_t heads = Y_HDC_COMPUTED_MIN_HEADS; heads <= Y_HDC_MAX_HEADS;
+         ++heads) {
+      const uint32_t sectors_per_cylinder = (uint32_t)heads * spt;
+      if (num_sectors <=
+          (uint32_t)Y_HDC_MAX_IMAGE_CYLINDERS * sectors_per_cylinder) {
+        geometry->num_cylinders =
+            (uint16_t)(num_sectors / sectors_per_cylinder);
+        geometry->num_heads = heads;
+        geometry->num_sectors_per_track = spt;
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
+Y_PUBLIC bool YHDCGeometryFromPartitionTable(
+    const uint8_t first_sector[Y_HDC_SECTOR_SIZE], uint32_t image_size,
+    YHDCDriveGeometry* geometry) {
+  if (first_sector == NULL || geometry == NULL ||
+      !YHDCIsValidImageSize(image_size)) {
+    return false;
+  }
+  if (first_sector[Y_HDC_MBR_SIGNATURE_OFFSET] != Y_HDC_MBR_SIGNATURE_0 ||
+      first_sector[Y_HDC_MBR_SIGNATURE_OFFSET + 1] != Y_HDC_MBR_SIGNATURE_1) {
+    return false;
+  }
+
+  uint8_t num_heads = 0;
+  uint8_t num_sectors_per_track = 0;
+  uint8_t num_partitions = 0;
+  for (uint8_t i = 0; i < Y_HDC_MBR_NUM_PARTITIONS; ++i) {
+    const uint8_t* entry = &first_sector
+                               [Y_HDC_MBR_PARTITION_TABLE_OFFSET +
+                                i * Y_HDC_MBR_PARTITION_ENTRY_SIZE];
+    const uint8_t type = entry[4];
+    const uint32_t start_lba = YHDCReadLE32(&entry[8]);
+    const uint32_t num_sectors = YHDCReadLE32(&entry[12]);
+    if (type == 0) {
+      if (start_lba != 0 || num_sectors != 0) {
+        return false;
+      }
+      continue;
+    }
+    if (start_lba == 0 || num_sectors == 0) {
+      return false;
+    }
+    const uint8_t end_head = entry[5];
+    const uint8_t end_sector = YHDCDecodeCHSSector(entry[6]);
+    if (end_head >= Y_HDC_MAX_HEADS || end_sector == 0) {
+      return false;
+    }
+    if (end_head + 1 > num_heads) {
+      num_heads = (uint8_t)(end_head + 1);
+    }
+    if (end_sector > num_sectors_per_track) {
+      num_sectors_per_track = end_sector;
+    }
+    ++num_partitions;
+  }
+
+  if (num_partitions == 0) {
+    return false;
+  }
+
+  const uint32_t image_sectors = image_size / Y_HDC_SECTOR_SIZE;
+  const uint32_t sectors_per_cylinder =
+      (uint32_t)num_heads * num_sectors_per_track;
+  uint32_t num_cylinders = image_sectors / sectors_per_cylinder;
+  if (num_cylinders == 0) {
+    return false;
+  }
+  if (num_cylinders > Y_HDC_MAX_IMAGE_CYLINDERS) {
+    num_cylinders = Y_HDC_MAX_IMAGE_CYLINDERS;
+  }
+  const uint32_t total_geometry_sectors = num_cylinders * sectors_per_cylinder;
+
+  for (uint8_t i = 0; i < Y_HDC_MBR_NUM_PARTITIONS; ++i) {
+    const uint8_t* entry = &first_sector
+                               [Y_HDC_MBR_PARTITION_TABLE_OFFSET +
+                                i * Y_HDC_MBR_PARTITION_ENTRY_SIZE];
+    if (entry[4] == 0) {
+      continue;
+    }
+    const uint8_t start_head = entry[1];
+    const uint8_t start_sector = YHDCDecodeCHSSector(entry[2]);
+    const uint16_t start_cyl = YHDCDecodeCHSCylinder(entry[2], entry[3]);
+    const uint8_t end_head = entry[5];
+    const uint8_t end_sector = YHDCDecodeCHSSector(entry[6]);
+    const uint16_t end_cyl = YHDCDecodeCHSCylinder(entry[6], entry[7]);
+    const uint32_t start_lba = YHDCReadLE32(&entry[8]);
+    const uint32_t num_sectors = YHDCReadLE32(&entry[12]);
+
+    if (start_lba >= total_geometry_sectors ||
+        num_sectors > total_geometry_sectors - start_lba) {
+      return false;
+    }
+    if (start_sector == 0 || start_sector > num_sectors_per_track ||
+        start_head >= num_heads || start_cyl >= num_cylinders ||
+        end_sector == 0 || end_sector > num_sectors_per_track ||
+        end_head >= num_heads || end_cyl >= num_cylinders) {
+      return false;
+    }
+    const uint32_t chs_start_lba =
+        ((uint32_t)start_cyl * num_heads + start_head) * num_sectors_per_track +
+        (start_sector - 1);
+    const uint32_t chs_end_lba =
+        ((uint32_t)end_cyl * num_heads + end_head) * num_sectors_per_track +
+        (end_sector - 1);
+    const uint32_t expected_end_lba = start_lba + num_sectors - 1;
+    if (chs_start_lba != start_lba || chs_end_lba != expected_end_lba) {
+      return false;
+    }
+  }
+
+  geometry->num_cylinders = (uint16_t)num_cylinders;
+  geometry->num_heads = num_heads;
+  geometry->num_sectors_per_track = num_sectors_per_track;
+  return true;
+}
+
+Y_PUBLIC bool YHDCGeometryFromImage(
+    const uint8_t first_sector[Y_HDC_SECTOR_SIZE], uint32_t image_size,
+    YHDCDriveGeometry* geometry) {
+  if (geometry == NULL || !YHDCIsValidImageSize(image_size)) {
+    return false;
+  }
+  if (first_sector != NULL &&
+      YHDCGeometryFromPartitionTable(first_sector, image_size, geometry)) {
+    return true;
+  }
+  return YHDCGeometryForSize(image_size, geometry);
+}
+
+
+// ==============================================================================
+// src/hdc/geometry.c end
+// ==============================================================================
+
+// ==============================================================================
 // src/hdc/hdc.c start
 // ==============================================================================
 
@@ -16925,10 +17188,34 @@ Y_PUBLIC void YHDCWritePort(YHDCState* hdc, uint16_t port, uint8_t value) {
   }
 }
 
-Y_PUBLIC void YHDCAttachDrive(
+Y_PUBLIC bool YHDCAttachDrive(
     YHDCState* hdc, uint8_t drive, const YHDCDriveGeometry* geometry) {
-  if (drive >= Y_HDC_NUM_DRIVES) {
-    return;
+  if (drive >= Y_HDC_NUM_DRIVES || geometry == NULL) {
+    Y_HDC_ERROR("invalid_drive_attach", Y_LOG_UINT("drive", drive));
+    return false;
+  }
+  if (geometry->num_cylinders == 0 || geometry->num_heads == 0 ||
+      geometry->num_heads > Y_HDC_MAX_HEADS ||
+      geometry->num_sectors_per_track == 0 ||
+      geometry->num_sectors_per_track > Y_HDC_MAX_SECTORS_PER_TRACK) {
+    Y_HDC_ERROR(
+        "invalid_drive_geometry", Y_LOG_UINT("drive", drive),
+        Y_LOG_UINT("cylinders", geometry->num_cylinders),
+        Y_LOG_UINT("heads", geometry->num_heads),
+        Y_LOG_UINT("sectors_per_track", geometry->num_sectors_per_track));
+    return false;
+  }
+  const uint32_t num_sectors = (uint32_t)geometry->num_cylinders *
+                               (uint32_t)geometry->num_heads *
+                               (uint32_t)geometry->num_sectors_per_track;
+  if (num_sectors > Y_HDC_MAX_SECTORS) {
+    Y_HDC_ERROR(
+        "invalid_drive_geometry", Y_LOG_UINT("drive", drive),
+        Y_LOG_UINT("cylinders", geometry->num_cylinders),
+        Y_LOG_UINT("heads", geometry->num_heads),
+        Y_LOG_UINT("sectors_per_track", geometry->num_sectors_per_track),
+        Y_LOG_UINT("sectors", num_sectors));
+    return false;
   }
   YHDCDriveState* drive_state = &hdc->drives[drive];
   drive_state->is_present = true;
@@ -16938,6 +17225,7 @@ Y_PUBLIC void YHDCAttachDrive(
   drive_state->num_translated_heads = geometry->num_heads;
   drive_state->num_translated_sectors_per_track =
       geometry->num_sectors_per_track;
+  return true;
 }
 
 Y_PUBLIC void YHDCDetachDrive(YHDCState* hdc, uint8_t drive) {

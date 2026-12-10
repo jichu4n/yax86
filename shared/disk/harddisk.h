@@ -1,8 +1,10 @@
-// The hard disks: FatFs-backed 10MB images on a mounted volume as the hard disk
+// The hard disks: FatFs-backed images on a mounted volume as the hard disk
 // controller's master and slave.
 //
-// An image is the core's 10MB drive (306 cylinders of 4 heads and 17 sectors),
-// and what the guest writes to it is written to the card. A drive with no open
+// Any image accepted by YHDCGeometryFromImage() (a whole number of
+// 512-byte sectors larger than 1.44MB up to 504MB) can be attached, with its
+// geometry read from a valid MBR partition table in sector 0 or computed from
+// its size. What the guest writes is written to the card. A drive with no open
 // image is not attached.
 #ifndef YAX86_SHARED_DISK_HARDDISK_H
 #define YAX86_SHARED_DISK_HARDDISK_H
@@ -25,6 +27,8 @@ typedef enum HardDiskDrive {
 
 typedef struct HardDiskDrives {
   DiskImage images[kNumHardDisks];
+  // Geometry chosen for each open drive's image.
+  YHDCDriveGeometry geometries[kNumHardDisks];
   // Copies of the open images' paths, which images[i].path points to.
   char paths[kNumHardDisks][kFSMaxPath + 1];
 } HardDiskDrives;
@@ -50,6 +54,10 @@ void HardDiskDrivesWriteByte(
 
 // A drive's image on the card: whether it opened, and what it has cost.
 const DiskImage* HardDiskDrivesGetImage(
+    const HardDiskDrives* drives, HardDiskDrive drive);
+
+// The geometry chosen for a drive's open image (zeroed when not open).
+const YHDCDriveGeometry* HardDiskDrivesGetGeometry(
     const HardDiskDrives* drives, HardDiskDrive drive);
 
 #ifdef __cplusplus

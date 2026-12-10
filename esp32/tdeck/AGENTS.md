@@ -7,8 +7,9 @@ trackball, with the PC speaker, the battery on the status row, both backlights,
 an in-VM menu (`shared/ui/`), and driven over USB by `tools/debug.ts`. The SD
 card mounts via FatFs R0.16 (`shared/fatfs/ffconf.h`, `shared/fs/`), reads
 `yax86/yax86.cfg` (`shared/config/`), discovers VMs and parses `vm.cfg`
-(`shared/vm/`), and attaches SD-backed floppy and 10MB hard disk images
-(`shared/disk/`), with a startup VM launcher, `Manage VMs`, `USB mass storage`,
+(`shared/vm/`), and attaches SD-backed floppy and hard disk images
+(`shared/disk/`, any whole number of 512-byte sectors larger than 1.44MB up to
+504MB), with a startup VM launcher, `Manage VMs`, `USB mass storage`,
 and `Settings`.
 The radio, GPS, touch panel and microphone are out of scope (#215).
 
