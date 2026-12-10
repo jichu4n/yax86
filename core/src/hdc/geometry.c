@@ -1,46 +1,36 @@
-#include "shared/disk/hard_disk_geometry.h"
-
 #include <stddef.h>
 
+#ifndef YAX86_HDC_BUNDLE_H
+#include "public.h"
+#endif  // YAX86_HDC_BUNDLE_H
+
 enum {
-  kMBRSignatureOffset = 510,
-  kMBRSignature0 = 0x55,
-  kMBRSignature1 = 0xAA,
-  kMBRPartitionTableOffset = 446,
-  kMBRPartitionEntrySize = 16,
-  kMBRNumPartitions = 4,
-  kComputedMinHeads = 4,
+  Y_HDC_MBR_SIGNATURE_OFFSET = 510,
+  Y_HDC_MBR_SIGNATURE_0 = 0x55,
+  Y_HDC_MBR_SIGNATURE_1 = 0xAA,
+  Y_HDC_MBR_PARTITION_TABLE_OFFSET = 446,
+  Y_HDC_MBR_PARTITION_ENTRY_SIZE = 16,
+  Y_HDC_MBR_NUM_PARTITIONS = 4,
+  Y_HDC_COMPUTED_MIN_HEADS = 4,
 };
 
-static uint32_t ReadLE32(const uint8_t* bytes) {
+Y_FILE_PRIVATE uint32_t YHDCReadLE32(const uint8_t* bytes) {
   return (uint32_t)bytes[0] | ((uint32_t)bytes[1] << 8) |
          ((uint32_t)bytes[2] << 16) | ((uint32_t)bytes[3] << 24);
 }
 
-static uint16_t DecodeCHSCylinder(uint8_t sector_cyl_byte, uint8_t cyl_low) {
+Y_FILE_PRIVATE uint16_t
+YHDCDecodeCHSCylinder(uint8_t sector_cyl_byte, uint8_t cyl_low) {
   return (uint16_t)(((uint16_t)(sector_cyl_byte & 0xC0) << 2) | cyl_low);
 }
 
-static uint8_t DecodeCHSSector(uint8_t sector_cyl_byte) {
+Y_FILE_PRIVATE uint8_t YHDCDecodeCHSSector(uint8_t sector_cyl_byte) {
   return (uint8_t)(sector_cyl_byte & 0x3F);
 }
 
-bool HardDiskGeometryIsValidImageSize(uint32_t image_size) {
-  return image_size >= kHardDiskMinImageSize &&
-         image_size <= kHardDiskMaxImageSize &&
-         (image_size % Y_HDC_SECTOR_SIZE) == 0;
-}
-
-uint32_t HardDiskGeometryImageSize(const YHDCDriveGeometry* geometry) {
-  if (geometry == NULL) {
-    return 0;
-  }
-  return (uint32_t)geometry->num_cylinders * (uint32_t)geometry->num_heads *
-         (uint32_t)geometry->num_sectors_per_track * Y_HDC_SECTOR_SIZE;
-}
-
-bool HardDiskGeometryForSize(uint32_t image_size, YHDCDriveGeometry* geometry) {
-  if (geometry == NULL || !HardDiskGeometryIsValidImageSize(image_size)) {
+Y_PUBLIC bool YHDCGeometryForSize(
+    uint32_t image_size, YHDCDriveGeometry* geometry) {
+  if (geometry == NULL || !YHDCIsValidImageSize(image_size)) {
     return false;
   }
   const uint32_t num_sectors = image_size / Y_HDC_SECTOR_SIZE;
@@ -49,11 +39,11 @@ bool HardDiskGeometryForSize(uint32_t image_size, YHDCDriveGeometry* geometry) {
        i < sizeof(kSectorsPerTrackOptions) / sizeof(kSectorsPerTrackOptions[0]);
        ++i) {
     const uint8_t spt = kSectorsPerTrackOptions[i];
-    for (uint8_t heads = kComputedMinHeads; heads <= kHardDiskMaxHeads;
+    for (uint8_t heads = Y_HDC_COMPUTED_MIN_HEADS; heads <= Y_HDC_MAX_HEADS;
          ++heads) {
       const uint32_t sectors_per_cylinder = (uint32_t)heads * spt;
       if (num_sectors <=
-          (uint32_t)kHardDiskMaxCylinders * sectors_per_cylinder) {
+          (uint32_t)Y_HDC_MAX_IMAGE_CYLINDERS * sectors_per_cylinder) {
         geometry->num_cylinders =
             (uint16_t)(num_sectors / sectors_per_cylinder);
         geometry->num_heads = heads;
@@ -65,27 +55,28 @@ bool HardDiskGeometryForSize(uint32_t image_size, YHDCDriveGeometry* geometry) {
   return false;
 }
 
-bool HardDiskGeometryFromPartitionTable(
+Y_PUBLIC bool YHDCGeometryFromPartitionTable(
     const uint8_t first_sector[Y_HDC_SECTOR_SIZE], uint32_t image_size,
     YHDCDriveGeometry* geometry) {
   if (first_sector == NULL || geometry == NULL ||
-      !HardDiskGeometryIsValidImageSize(image_size)) {
+      !YHDCIsValidImageSize(image_size)) {
     return false;
   }
-  if (first_sector[kMBRSignatureOffset] != kMBRSignature0 ||
-      first_sector[kMBRSignatureOffset + 1] != kMBRSignature1) {
+  if (first_sector[Y_HDC_MBR_SIGNATURE_OFFSET] != Y_HDC_MBR_SIGNATURE_0 ||
+      first_sector[Y_HDC_MBR_SIGNATURE_OFFSET + 1] != Y_HDC_MBR_SIGNATURE_1) {
     return false;
   }
 
   uint8_t num_heads = 0;
   uint8_t num_sectors_per_track = 0;
   uint8_t num_partitions = 0;
-  for (uint8_t i = 0; i < kMBRNumPartitions; ++i) {
-    const uint8_t* entry =
-        &first_sector[kMBRPartitionTableOffset + i * kMBRPartitionEntrySize];
+  for (uint8_t i = 0; i < Y_HDC_MBR_NUM_PARTITIONS; ++i) {
+    const uint8_t* entry = &first_sector
+                               [Y_HDC_MBR_PARTITION_TABLE_OFFSET +
+                                i * Y_HDC_MBR_PARTITION_ENTRY_SIZE];
     const uint8_t type = entry[4];
-    const uint32_t start_lba = ReadLE32(&entry[8]);
-    const uint32_t num_sectors = ReadLE32(&entry[12]);
+    const uint32_t start_lba = YHDCReadLE32(&entry[8]);
+    const uint32_t num_sectors = YHDCReadLE32(&entry[12]);
     if (type == 0) {
       if (start_lba != 0 || num_sectors != 0) {
         return false;
@@ -96,8 +87,8 @@ bool HardDiskGeometryFromPartitionTable(
       return false;
     }
     const uint8_t end_head = entry[5];
-    const uint8_t end_sector = DecodeCHSSector(entry[6]);
-    if (end_head >= kHardDiskMaxHeads || end_sector == 0) {
+    const uint8_t end_sector = YHDCDecodeCHSSector(entry[6]);
+    if (end_head >= Y_HDC_MAX_HEADS || end_sector == 0) {
       return false;
     }
     if (end_head + 1 > num_heads) {
@@ -120,25 +111,26 @@ bool HardDiskGeometryFromPartitionTable(
   if (num_cylinders == 0) {
     return false;
   }
-  if (num_cylinders > kHardDiskMaxCylinders) {
-    num_cylinders = kHardDiskMaxCylinders;
+  if (num_cylinders > Y_HDC_MAX_IMAGE_CYLINDERS) {
+    num_cylinders = Y_HDC_MAX_IMAGE_CYLINDERS;
   }
   const uint32_t total_geometry_sectors = num_cylinders * sectors_per_cylinder;
 
-  for (uint8_t i = 0; i < kMBRNumPartitions; ++i) {
-    const uint8_t* entry =
-        &first_sector[kMBRPartitionTableOffset + i * kMBRPartitionEntrySize];
+  for (uint8_t i = 0; i < Y_HDC_MBR_NUM_PARTITIONS; ++i) {
+    const uint8_t* entry = &first_sector
+                               [Y_HDC_MBR_PARTITION_TABLE_OFFSET +
+                                i * Y_HDC_MBR_PARTITION_ENTRY_SIZE];
     if (entry[4] == 0) {
       continue;
     }
     const uint8_t start_head = entry[1];
-    const uint8_t start_sector = DecodeCHSSector(entry[2]);
-    const uint16_t start_cyl = DecodeCHSCylinder(entry[2], entry[3]);
+    const uint8_t start_sector = YHDCDecodeCHSSector(entry[2]);
+    const uint16_t start_cyl = YHDCDecodeCHSCylinder(entry[2], entry[3]);
     const uint8_t end_head = entry[5];
-    const uint8_t end_sector = DecodeCHSSector(entry[6]);
-    const uint16_t end_cyl = DecodeCHSCylinder(entry[6], entry[7]);
-    const uint32_t start_lba = ReadLE32(&entry[8]);
-    const uint32_t num_sectors = ReadLE32(&entry[12]);
+    const uint8_t end_sector = YHDCDecodeCHSSector(entry[6]);
+    const uint16_t end_cyl = YHDCDecodeCHSCylinder(entry[6], entry[7]);
+    const uint32_t start_lba = YHDCReadLE32(&entry[8]);
+    const uint32_t num_sectors = YHDCReadLE32(&entry[12]);
 
     if (start_lba >= total_geometry_sectors ||
         num_sectors > total_geometry_sectors - start_lba) {
@@ -168,15 +160,15 @@ bool HardDiskGeometryFromPartitionTable(
   return true;
 }
 
-bool HardDiskGeometryFromImage(
+Y_PUBLIC bool YHDCGeometryFromImage(
     const uint8_t first_sector[Y_HDC_SECTOR_SIZE], uint32_t image_size,
     YHDCDriveGeometry* geometry) {
-  if (geometry == NULL || !HardDiskGeometryIsValidImageSize(image_size)) {
+  if (geometry == NULL || !YHDCIsValidImageSize(image_size)) {
     return false;
   }
   if (first_sector != NULL &&
-      HardDiskGeometryFromPartitionTable(first_sector, image_size, geometry)) {
+      YHDCGeometryFromPartitionTable(first_sector, image_size, geometry)) {
     return true;
   }
-  return HardDiskGeometryForSize(image_size, geometry);
+  return YHDCGeometryForSize(image_size, geometry);
 }

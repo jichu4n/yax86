@@ -1,7 +1,7 @@
 // The hard disks: FatFs-backed images on a mounted volume as the hard disk
 // controller's master and slave.
 //
-// Any image accepted by HardDiskGeometryFromImage() (a whole number of
+// Any image accepted by YHDCGeometryFromImage() (a whole number of
 // 512-byte sectors larger than 1.44MB up to 504MB) can be attached, with its
 // geometry read from a valid MBR partition table in sector 0 or computed from
 // its size. What the guest writes is written to the card. A drive with no open

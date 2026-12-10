@@ -161,7 +161,6 @@ add_executable(yax86_picocalc
     "${YAX86_ROOT}/shared/debug/debug_protocol.c"
     "${YAX86_ROOT}/shared/disk/disk_image.c"
     "${YAX86_ROOT}/shared/disk/floppy.c"
-    "${YAX86_ROOT}/shared/disk/hard_disk_geometry.c"
     "${YAX86_ROOT}/shared/disk/harddisk.c"
     "${YAX86_ROOT}/shared/fonts/font_4x10.c"
     "${YAX86_ROOT}/shared/fs/file_list.c"

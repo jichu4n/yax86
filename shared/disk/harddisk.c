@@ -2,8 +2,6 @@
 
 #include <stddef.h>
 
-#include "shared/disk/hard_disk_geometry.h"
-
 enum {
   // What a read from an out-of-range drive returns: what an undriven data bus
   // reads.
@@ -12,7 +10,7 @@ enum {
 
 static bool AcceptHardDiskSize(uint32_t size, void* context) {
   (void)context;
-  return HardDiskGeometryIsValidImageSize(size);
+  return YHDCIsValidImageSize(size);
 }
 
 void HardDiskDrivesOpen(
@@ -44,7 +42,7 @@ void HardDiskDrivesOpen(
       image->status = kDiskImageCardNotAnswering;
       continue;
     }
-    if (!HardDiskGeometryFromImage(
+    if (!YHDCGeometryFromImage(
             first_sector, image->size, &drives->geometries[drive])) {
       DiskImageClose(image);
       image->status = kDiskImageWrongSize;

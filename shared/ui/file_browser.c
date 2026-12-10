@@ -5,7 +5,7 @@
 #include <string.h>
 
 #include "core/fdc.h"
-#include "shared/disk/hard_disk_geometry.h"
+#include "core/hdc.h"
 #include "shared/ui/list_box.h"
 #include "shared/vm/vm_config.h"
 
@@ -18,7 +18,7 @@ enum {
 static bool AcceptBrowserImageSize(uint32_t size, void* context) {
   const FileBrowserImages images = *(const FileBrowserImages*)context;
   const bool is_floppy = YFDCFindFormat(size) != NULL;
-  const bool is_hard_disk = HardDiskGeometryIsValidImageSize(size);
+  const bool is_hard_disk = YHDCIsValidImageSize(size);
   switch (images) {
     case kFileBrowserFloppies:
       return is_floppy;
