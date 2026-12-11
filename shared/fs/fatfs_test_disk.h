@@ -3,6 +3,7 @@
 #ifndef YAX86_SHARED_FS_FATFS_TEST_DISK_H
 #define YAX86_SHARED_FS_FATFS_TEST_DISK_H
 
+#include <cstdint>
 #include <string>
 
 namespace fatfs_test {
@@ -17,6 +18,11 @@ void FormatFreshFat16Disk();
 
 // Mark drive 0 as unavailable (simulating no SD card inserted).
 void EjectDisk();
+
+// Set FAT attribute bits (e.g. AM_HID, AM_SYS) on every 8.3 directory entry
+// matching the 11-byte padded uppercase name (e.g. "HIDDEN  IMG") on the RAM
+// disk. Returns the number of entries updated.
+int SetFatEntryAttr(const char* name_11, uint8_t attr_bits);
 
 // Create or overwrite path on the mounted test volume with text.
 void WriteFile(const char* path, const std::string& text);

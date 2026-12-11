@@ -49,7 +49,7 @@ ScreenResult BrowserScreenReopen(void) {
 // Open the selected entry: a folder to look in, or an image, which is the
 // parent's.
 static ScreenResult OpenEntry(void) {
-  uint8_t selected = g_list_box.selected;
+  uint16_t selected = g_list_box.selected;
   char path[kFSMaxPath + 1];
   uint32_t size = 0;
   switch (FileBrowserSelect(g_browser, &selected, path, &size)) {
@@ -73,7 +73,7 @@ static ScreenResult OnKey(UIKeyEvent event) {
   switch (ListBoxHandleKeyEvent(
       &g_list_box, event, FileBrowserNumEntries(g_browser))) {
     case kListBoxActionMoved:
-      FileBrowserScrollTo(g_browser, g_list_box.selected);
+      FileBrowserScrollTo(g_browser, &g_list_box.selected);
       return ScreenStays();
     case kListBoxActionSelect:
       return OpenEntry();

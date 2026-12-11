@@ -26,9 +26,8 @@ typedef enum FileBrowserImages {
 } FileBrowserImages;
 
 typedef struct FileBrowser {
-  // The folder showing, and the entry at the top of its rows.
+  // The folder showing, holding one screen's window of entries.
   FileList list;
-  uint8_t top;
   FileBrowserImages images;
   // The image selected when a folder that holds it opens: the one in the
   // drive, or selected for it before. NULL or empty for none. The string is
@@ -56,30 +55,32 @@ typedef enum FileBrowserSelection {
 
 // Show folder, with the browser's current image selected if it is there.
 // Returns the entry selected.
-uint8_t FileBrowserOpen(FileBrowser* browser, const char* folder);
+uint16_t FileBrowserOpen(FileBrowser* browser, const char* folder);
 
 // Whether the browser is at the card's root, with no folder above.
 bool FileBrowserIsAtRoot(const FileBrowser* browser);
 
 // Show the folder above, with the folder just left selected. Returns that
 // entry.
-uint8_t FileBrowserUp(FileBrowser* browser);
+uint16_t FileBrowserUp(FileBrowser* browser);
 
-// How many entries the folder showing has.
-uint8_t FileBrowserNumEntries(const FileBrowser* browser);
+// How many entries the folder showing has in all.
+uint16_t FileBrowserNumEntries(const FileBrowser* browser);
 
 // Open the entry at selected: a folder to look in, or an image, which is
 // returned in path and size.
 FileBrowserSelection FileBrowserSelect(
-    FileBrowser* browser, uint8_t* selected, char path[kFSMaxPath + 1],
+    FileBrowser* browser, uint16_t* selected, char path[kFSMaxPath + 1],
     uint32_t* size);
 
-// Keep the entry at selected among the browser's rows.
-void FileBrowserScrollTo(FileBrowser* browser, uint8_t selected);
+// Keep the entry at *selected among the browser's rows, rereading the folder
+// when *selected moves past the current window and clamping *selected if the
+// folder changed between scans.
+void FileBrowserScrollTo(FileBrowser* browser, uint16_t* selected);
 
 // The browser: the folder as the title, and a row for each entry that
 // shows, with arrows on the border where there is more above or below.
-void FileBrowserDraw(const FileBrowser* browser, Box* box, uint8_t selected);
+void FileBrowserDraw(const FileBrowser* browser, Box* box, uint16_t selected);
 
 #ifdef __cplusplus
 }

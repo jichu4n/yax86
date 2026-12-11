@@ -217,7 +217,7 @@ ScreenResult DisplayBrightnessScreenOpen(const SettingsScreenConfig* config) {
 }
 
 static ScreenResult DisplayBrightnessOnKey(UIKeyEvent event) {
-  const uint8_t previous = g_sub_list_box.selected;
+  const uint16_t previous = g_sub_list_box.selected;
   switch (ListBoxHandleKeyEvent(
       &g_sub_list_box, event, kNumDisplayBrightnessPresets)) {
     case kListBoxActionSelect: {
@@ -298,7 +298,7 @@ ScreenResult VolumeScreenOpen(const SettingsScreenConfig* config) {
 }
 
 static ScreenResult VolumeOnKey(UIKeyEvent event) {
-  const uint8_t previous = g_sub_list_box.selected;
+  const uint16_t previous = g_sub_list_box.selected;
   switch (ListBoxHandleKeyEvent(&g_sub_list_box, event, kNumVolumePresets)) {
     case kListBoxActionSelect: {
       const uint8_t level = kVolumePresets[g_sub_list_box.selected].value;
@@ -379,7 +379,7 @@ ScreenResult KeyboardBacklightScreenOpen(const SettingsScreenConfig* config) {
 }
 
 static ScreenResult KeyboardBacklightOnKey(UIKeyEvent event) {
-  const uint8_t previous = g_sub_list_box.selected;
+  const uint16_t previous = g_sub_list_box.selected;
   switch (ListBoxHandleKeyEvent(
       &g_sub_list_box, event, kNumKeyboardBacklightPresets)) {
     case kListBoxActionSelect: {

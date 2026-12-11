@@ -781,9 +781,12 @@ PICO_SDK_PATH=/usr/share/pico-sdk ./pico/picocalc/build.sh pico2
   and a delete, walking down to four folders deep with one pair of paths
   added to and put back, so a level costs the stack only its lengths.
 - `shared/fs/file_list.c` lists a folder for the menu's browser: `..`, folders,
-  then files matching the accepted image sizes, each by name, with hidden and
-  system entries left out. It holds 64, and says when a folder had more. Names
-  are 8.3, as FatFs is built without long names.
+  then files matching the accepted image sizes, each sorted by name ignoring
+  ASCII case, with hidden and system entries left out. It keeps a window of
+  `kFileListWindowSize` (12) entries matching one screen of the browser and
+  rescans the folder when the selection moves past it, with no fixed entry cap
+  (selection indices are `uint16_t`). Names are 8.3, as FatFs is built without
+  long names.
 - **A floppy image is 360KB (368,640 bytes), 720KB (737,280 bytes), 1.2MB
   (1,228,800 bytes) or 1.44MB (1,474,560 bytes)**, chosen from the file's size
   by `YFDCFindFormat()` and checked against the drive's type with

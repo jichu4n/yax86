@@ -291,7 +291,7 @@ name it defines is taken from the host. All of them are in a `Y` namespace:
 - **Counts use `Num` / `num_` / `NUM_`, and bounds use `Min` / `min_` / `MIN_`
   and `Max` / `max_` / `MAX_`**: `Y_VIDEO_NUM_MODES`, `YCPUNumBytes`,
   `num_floppy_drives`, `kNumFloppyDrives`, and `Y_LOG_MAX_MODULES`,
-  `max_pairs`, `kFileListMaxEntries`. Measurements in a unit (`*_SIZE`,
+  `max_pairs`, `kBoxMaxRows`. Measurements in a unit (`*_SIZE`,
   `*_BYTES`, `columns`, `rows`, `cycles`), hardware register names
   (`sector_count`, `base_count`), the shift and rotate operand Intel calls
   `count`, and `YStaticVector`'s `length` and `max_length` keep their names.

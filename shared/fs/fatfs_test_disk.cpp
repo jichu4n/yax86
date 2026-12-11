@@ -129,6 +129,18 @@ void FormatFreshFat16Disk() {
 
 void EjectDisk() { g_disk_ready = false; }
 
+int SetFatEntryAttr(const char* name_11, uint8_t attr_bits) {
+  int updated = 0;
+  for (size_t offset = 0; offset + 32 <= g_disk.size(); offset += 32) {
+    if (std::memcmp(&g_disk[offset], name_11, 11) == 0) {
+      g_disk[offset + 11] =
+          static_cast<uint8_t>(g_disk[offset + 11] | attr_bits);
+      ++updated;
+    }
+  }
+  return updated;
+}
+
 void WriteFile(const char* path, const std::string& text) {
   FIL file;
   ASSERT_EQ(f_open(&file, path, FA_WRITE | FA_CREATE_ALWAYS), FR_OK) << path;

@@ -14,9 +14,9 @@ extern "C" {
 #endif  // __cplusplus
 
 enum {
-  // The most entries a list holds. A folder with more lists the first ones
-  // found and says it was cut short.
-  kFileListMaxEntries = 64,
+  // The most entries a window holds at once, matching one screen of the file
+  // browser (kListBoxRows).
+  kFileListWindowSize = 12,
 };
 
 typedef enum FileListKind {
@@ -25,6 +25,27 @@ typedef enum FileListKind {
   kFileListFolder,
   kFileListImage,
 } FileListKind;
+
+// Which window of a sorted folder listing a scan keeps.
+typedef enum FileListScanMode {
+  // The first kFileListWindowSize entries overall.
+  kFileListScanFirst = 0,
+  // The last kFileListWindowSize entries overall.
+  kFileListScanLast,
+  // The first kFileListWindowSize entries strictly after anchor.
+  kFileListScanAfter,
+  // The last kFileListWindowSize entries strictly before anchor.
+  kFileListScanBefore,
+  // The first kFileListWindowSize entries at or after anchor.
+  kFileListScanFrom,
+} FileListScanMode;
+
+// A sort key used as the boundary for kFileListScanAfter, kFileListScanBefore,
+// and kFileListScanFrom.
+typedef struct FileListAnchor {
+  FileListKind kind;
+  const char* name;
+} FileListAnchor;
 
 typedef struct FileListEntry {
   FileListKind kind;
@@ -36,10 +57,17 @@ typedef struct FileListEntry {
 typedef struct FileList {
   // The folder listed.
   char path[kFSMaxPath + 1];
-  FileListEntry entries[kFileListMaxEntries];
+  // The entries currently in the window, sorted by kind then name
+  // (case-insensitive).
+  FileListEntry entries[kFileListWindowSize];
+  // Number of valid entries in entries[] (0..kFileListWindowSize).
   uint8_t num_entries;
-  // Whether the folder had more than kFileListMaxEntries.
-  bool is_truncated;
+  // 0-based position of entries[0] in the sorted folder listing (the count of
+  // accepted entries sorting before the window).
+  uint16_t window_start;
+  // Total number of accepted entries in the folder (including ".." when not at
+  // the root).
+  uint16_t total_entries;
   // Whether the folder could be read at all.
   bool is_readable;
 } FileList;
@@ -48,13 +76,17 @@ typedef struct FileList {
 // include.
 typedef bool (*FileListAcceptSize)(uint32_t size, void* context);
 
-// Read the folder at path, listing the files whose byte length accept_size
-// accepts as images, and every folder that is not hidden or a system folder.
-// If is_volume_mounted is false, records path (and ".." when non-root) and
-// leaves is_readable false without touching FatFs.
+// Read one window of the folder at path, listing the files whose byte length
+// accept_size accepts as images, and every folder that is not hidden or a
+// system folder. Entries are sorted by kind ("..", then folders, then images)
+// and then by name ignoring ASCII case. anchor is required for After, Before,
+// and From modes and ignored for First and Last; path and anchor->name may
+// point into list itself. If is_volume_mounted is false, records path (and ".."
+// when non-root) and leaves is_readable false without touching FatFs.
 void FileListRead(
-    FileList* list, const char* path, FileListAcceptSize accept_size,
-    void* context, bool is_volume_mounted);
+    FileList* list, const char* path, FileListScanMode mode,
+    const FileListAnchor* anchor, FileListAcceptSize accept_size, void* context,
+    bool is_volume_mounted);
 
 // The path of an entry of the list: the folder above for kFileListParent.
 // Returns false if it would not fit in kFSMaxPath.
