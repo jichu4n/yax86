@@ -1100,6 +1100,10 @@ static void RunVM(bool is_vm_ready) {
 // goes in the first: two drives writing one image would each overwrite the
 // other's sectors.
 static __noinline void OpenDrives(void) {
+  enum {
+    // Room inside "%s: could not open %s: %s" on an 80-column status row.
+    kDriveMessageNameWidth = 32,
+  };
   const char* paths[kNumVMDrives] = {"", "", "", ""};
   char message[kTextColumns + 1];
   if (g_has_vm) {
@@ -1110,8 +1114,8 @@ static __noinline void OpenDrives(void) {
       for (uint8_t earlier = 0; earlier < drive; ++earlier) {
         if (paths[drive][0] != '\0' &&
             FSIsSamePath(paths[drive], paths[earlier])) {
-          char name[kDiskImageNameLength + 1];
-          DiskImageName(paths[drive], name);
+          char name[kDriveMessageNameWidth + 1];
+          DiskImageName(paths[drive], name, kDriveMessageNameWidth);
           snprintf(
               message, sizeof(message), "%s: %s is already in %s",
               kVMDriveLabels[drive], name, kVMDriveLabels[earlier]);
@@ -1141,8 +1145,8 @@ static __noinline void OpenDrives(void) {
     if (paths[drive][0] == '\0' || opened[drive] == kDiskImageOpen) {
       continue;
     }
-    char name[kDiskImageNameLength + 1];
-    DiskImageName(paths[drive], name);
+    char name[kDriveMessageNameWidth + 1];
+    DiskImageName(paths[drive], name, kDriveMessageNameWidth);
     snprintf(
         message, sizeof(message), "%s: could not open %s: %s",
         kVMDriveLabels[drive], name, DiskImageDescribeStatus(opened[drive]));

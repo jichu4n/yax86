@@ -17,6 +17,11 @@ enum {
   // The most entries a window holds at once, matching one screen of the file
   // browser (kListBoxRows).
   kFileListWindowSize = 12,
+  // How many characters of an entry's name the window keeps for display: the
+  // usable width of a 40-column box (kListBoxNarrowColumns - 6). Longer names
+  // are shortened in the middle with '~', and full names are recovered from
+  // dir_index when an entry is selected.
+  kFileListDisplayNameLength = 34,
 };
 
 typedef enum FileListKind {
@@ -48,18 +53,29 @@ typedef struct FileListAnchor {
 } FileListAnchor;
 
 typedef struct FileListEntry {
-  FileListKind kind;
-  char name[kFSMaxName + 1];
-  // An image's size in bytes, one of the sizes listed.
+  // An image's size in bytes (0 for folders and "..").
   uint32_t size;
+  // 0-based position in f_readdir() order (skipping "." and ".."), used to
+  // recover the full name when this entry is selected.
+  uint16_t dir_index;
+  FileListKind kind;
+  // Whether the full filename was longer than kFileListDisplayNameLength and
+  // shortened into name.
+  bool is_truncated;
+  // Shortened display name (full name when is_truncated is false).
+  char name[kFileListDisplayNameLength + 1];
 } FileListEntry;
 
 typedef struct FileList {
   // The folder listed.
   char path[kFSMaxPath + 1];
-  // The entries currently in the window, sorted by kind then name
+  // The entries currently in the window, sorted by kind then full name
   // (case-insensitive).
   FileListEntry entries[kFileListWindowSize];
+  // Full names of entries[0] and entries[num_entries - 1], kept so the next
+  // scan can anchor on either edge of the window without rereading.
+  char first_name[kFSMaxName + 1];
+  char last_name[kFSMaxName + 1];
   // How many of entries hold an entry.
   uint8_t num_entries;
   // The position of entries[0] in the folder: how many entries sort before the
@@ -76,23 +92,45 @@ typedef struct FileList {
 // include.
 typedef bool (*FileListAcceptSize)(uint32_t size, void* context);
 
-// Read one window of the folder at path, listing the files whose byte length
-// accept_size accepts as images, and every folder that is not hidden or a
-// system folder. Entries are sorted by kind ("..", then folders, then images)
-// and then by name ignoring ASCII case. anchor is required for After, Before,
-// and From modes and ignored for First and Last; path and anchor->name may
-// point into list itself. If is_volume_mounted is false, records path (and ".."
-// when non-root) and leaves is_readable false without touching FatFs.
-void FileListRead(
-    FileList* list, const char* path, FileListScanMode mode,
-    const FileListAnchor* anchor, FileListAcceptSize accept_size, void* context,
-    bool is_volume_mounted);
+// Optional observer invoked once per accepted directory entry (excluding "..")
+// during FileListRead(), with its kind, full filename, and 0-based directory
+// position.
+typedef void (*FileListOnEntry)(
+    FileListKind kind, const char* full_name, uint16_t dir_index,
+    void* context);
 
-// The path of an entry of the list: the folder above for kFileListParent.
-// Returns false if it would not fit in kFSMaxPath.
-bool FileListEntryPath(
+typedef struct FileListScanOptions {
+  FileListScanMode mode;
+  // Boundary anchor for After, Before, and From modes (ignored for First/Last).
+  // anchor->name may point into list itself (such as first_name or last_name).
+  const FileListAnchor* anchor;
+  // Filter for disk image file sizes.
+  FileListAcceptSize accept_size;
+  // Optional observer for each accepted directory entry, or NULL.
+  FileListOnEntry on_entry;
+  // Context passed to accept_size and on_entry.
+  void* context;
+  // Whether the FatFs volume is mounted; false records path (and ".." when
+  // non-root) and leaves is_readable false without touching FatFs.
+  bool is_volume_mounted;
+} FileListScanOptions;
+
+// Read one window of the folder at path, listing the files whose byte length
+// accept_size accepts as images, and every folder that is not hidden, system,
+// or an unopenable "?" entry. Entries are sorted by kind ("..", then folders,
+// then images) and then by full name ignoring ASCII case. path may point into
+// list->path.
+void FileListRead(
+    FileList* list, const char* path, const FileListScanOptions* options);
+
+// Recover the full filename of an entry in list by rereading list->path to
+// entry->dir_index and checking that its kind, size, and shortened display
+// name still match. For kFileListParent, writes ".." without touching the
+// card. Returns false if the folder changed under the window or could not be
+// read.
+bool FileListResolveEntryName(
     const FileList* list, const FileListEntry* entry,
-    char path[kFSMaxPath + 1]);
+    char name[kFSMaxName + 1]);
 
 #ifdef __cplusplus
 }

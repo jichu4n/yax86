@@ -33,7 +33,10 @@ if(NOT CMAKE_BUILD_EARLY_EXPANSION)
         "${fatfs_dir}/ffconf.h"
         COPYONLY
     )
-    set(fatfs_srcs "${fatfs_dir}/ff.c")
+    set(fatfs_srcs
+        "${fatfs_dir}/ff.c"
+        "${fatfs_dir}/ffunicode.c"
+    )
     set(fatfs_includes "${fatfs_dir}")
 
     set(tinyusb_dir "${tinyusb_SOURCE_DIR}/src")

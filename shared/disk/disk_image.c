@@ -1,7 +1,8 @@
 #include "shared/disk/disk_image.h"
 
-#include <ctype.h>
 #include <string.h>
+
+#include "shared/fs/fs_path.h"
 
 enum {
   kSectorSize = kDiskImageSectorSize,
@@ -108,21 +109,10 @@ const char* DiskImageDescribeStatus(DiskImageStatus status) {
                                        : "unknown";
 }
 
-void DiskImageName(const char* path, char name[kDiskImageNameLength + 1]) {
+void DiskImageName(const char* path, char* name, uint8_t max_chars) {
   const char* slash = strrchr(path, '/');
   const char* start = slash != NULL ? slash + 1 : path;
-  const size_t length = strlen(start);
-  const size_t kept =
-      length > kDiskImageNameLength ? kDiskImageNameLength - 1 : length;
-  for (size_t i = 0; i < kept; ++i) {
-    name[i] = (char)toupper((unsigned char)start[i]);
-  }
-  if (length > kDiskImageNameLength) {
-    name[kept] = '~';
-    name[kept + 1] = '\0';
-  } else {
-    name[kept] = '\0';
-  }
+  FSShortenName(start, name, max_chars);
 }
 
 // Move the card's file position to a sector of the image.

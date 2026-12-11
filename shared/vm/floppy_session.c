@@ -9,6 +9,8 @@
 enum {
   // Fits on an 80-column status row with a terminating NUL byte.
   kMessageBufferSize = 81,
+  // Display width for image names in status-row messages.
+  kSessionNameWidth = 36,
 };
 
 #define SESSION_LOG(session, module, level, ...)                \
@@ -88,8 +90,8 @@ void FloppySessionEject(FloppySession* session, FloppyDrive drive) {
 void FloppySessionInsert(
     FloppySession* session, FloppyDrive drive, const char* path) {
   const DiskImageStatus card_status = GetCardStatus(session);
-  char name[kDiskImageNameLength + 1];
-  DiskImageName(path, name);
+  char name[kSessionNameWidth + 1];
+  DiskImageName(path, name, kSessionNameWidth);
   char message[kMessageBufferSize];
   const FloppyDrive holding = FloppyDrivesDriveHolding(session->drives, path);
   if (holding != kNumFloppyDrives) {

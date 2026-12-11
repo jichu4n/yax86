@@ -24,14 +24,16 @@ extern "C" {
 enum {
   // The most files and VMs VMOpsDescribe() names.
   kVMOpsNumNamed = 3,
+  // Display width kept for each named file in VMOpsContents.
+  kVMOpsFileNameLength = 24,
 };
 
 // What deleting a VM would take with it.
 typedef struct VMOpsContents {
   // The files and folders in the VM's folder besides its vm.cfg, and the
-  // first few of their names.
+  // first few of their shortened display names.
   uint8_t num_files;
-  char files[kVMOpsNumNamed][kFSMaxName + 1];
+  char files[kVMOpsNumNamed][kVMOpsFileNameLength + 1];
   // The other VMs with a drive naming a file in the folder, which would be
   // left without that disk, and the first few of their names.
   uint8_t num_users;

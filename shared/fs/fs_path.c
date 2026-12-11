@@ -157,12 +157,36 @@ bool FSRelativePath(
     }
   }
   for (; *p != '\0'; ++p) {
-    if (!PutChar(out, &length, (char)tolower((unsigned char)*p))) {
+    if (!PutChar(out, &length, *p)) {
       return false;
     }
   }
   out[length] = '\0';
   return true;
+}
+
+void FSShortenName(const char* name, char* out, uint8_t max_chars) {
+  const size_t length = strlen(name);
+  if (length <= max_chars) {
+    memcpy(out, name, length + 1);
+    return;
+  }
+  if (max_chars == 0) {
+    out[0] = '\0';
+    return;
+  }
+  if (max_chars == 1) {
+    out[0] = '~';
+    out[1] = '\0';
+    return;
+  }
+  const uint8_t kept = (uint8_t)(max_chars - 1);
+  const uint8_t head = (uint8_t)(kept / 2);
+  const uint8_t tail = (uint8_t)(kept - head);
+  memcpy(out, name, head);
+  out[head] = '~';
+  memcpy(out + head + 1, name + length - tail, tail);
+  out[max_chars] = '\0';
 }
 
 bool FSIsFolderNameCharacter(char c) {

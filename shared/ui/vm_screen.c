@@ -32,6 +32,8 @@ enum {
   // Two lines for the machine settings (memory and video/speed), plus up to
   // two drive lines, or "No disks.".
   kMaxVMLines = kNumVMDrives / 2 + 2,
+  // Display width for each drive's image name (two drives per 40-column line).
+  kVMDriveNameWidth = 12,
 };
 
 extern const Screen kVMScreen;
@@ -43,7 +45,7 @@ static ListBox g_list_box;
 // empty for none; whether each drive is there; its machine settings; and
 // whether its vm.cfg read.
 static uint8_t g_vm;
-static char g_drives[kNumVMDrives][kDiskImageNameLength + 1];
+static char g_drives[kNumVMDrives][kVMDriveNameWidth + 1];
 static bool g_is_present[kNumVMDrives];
 static VMMachine g_machine;
 static bool g_is_readable;
@@ -58,7 +60,7 @@ ScreenResult VMScreenOpen(VMManager* vm_manager, uint8_t index) {
   for (uint8_t drive = 0; drive < kNumVMDrives; ++drive) {
     g_drives[drive][0] = '\0';
     if (config.drives[drive][0] != '\0') {
-      DiskImageName(config.drives[drive], g_drives[drive]);
+      DiskImageName(config.drives[drive], g_drives[drive], kVMDriveNameWidth);
     }
     g_is_present[drive] =
         drive == kVMDriveFD1 ||

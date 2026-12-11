@@ -310,8 +310,12 @@ static void OnDraw(Box* box) {
   items[kFormName] = (BoxItem){rows[kFormName], false};
   for (uint8_t drive = 0; drive < kNumVMDrives; ++drive) {
     const uint8_t item = (uint8_t)(kFormDriveA + drive);
+    enum {
+      // Room after "%-15s " (16 cols) before '>' at column 37 in a 40-col box.
+      kDriveNameWidth = 17,
+    };
     const char* what = "empty";
-    char name[kDiskImageNameLength + 1];
+    char name[kDriveNameWidth + 1];
     char blank_label[24];
     if (!g_drives[drive].is_present) {
       what = "disabled";
@@ -331,7 +335,7 @@ static void OnDraw(Box* box) {
         what = "new 360KB image";
       }
     } else if (g_drives[drive].path[0] != '\0') {
-      DiskImageName(g_drives[drive].path, name);
+      DiskImageName(g_drives[drive].path, name, kDriveNameWidth);
       what = name;
     }
     snprintf(

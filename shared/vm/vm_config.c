@@ -25,10 +25,17 @@ typedef struct SaveData {
 // Parser state passed as context to TakePair().
 typedef struct Parser {
   VMConfig* config;
-  char folder[kFSMaxPath + 1];
+  char folder[kVMConfigPathLength + 1];
   VMConfigOnIgnored on_ignored;
   void* ignored_context;
 } Parser;
+
+static void VMFolderOf(
+    const char* vm_path, char folder[kVMConfigPathLength + 1]) {
+  snprintf(folder, kVMConfigPathLength + 1, "%s", vm_path);
+  char* slash = strrchr(folder, '/');
+  *(slash != NULL ? slash : folder) = '\0';
+}
 
 const char kVMsFolder[] = "yax86/vm";
 static const char kConfigFile[] = "vm.cfg";
@@ -189,7 +196,7 @@ static void ParserInit(
     VMConfigOnIgnored on_ignored, void* ignored_context) {
   VMConfigInit(vm, config);
   parser->config = config;
-  FSFolderOf(vm->path, parser->folder);
+  VMFolderOf(vm->path, parser->folder);
   parser->on_ignored = on_ignored;
   parser->ignored_context = ignored_context;
 }
@@ -284,8 +291,8 @@ static bool FormatDriveSetting(
     char problem[kVMProblemLength + 1]) {
   value[0] = '\0';
   if (path != NULL && path[0] != '\0') {
-    char folder[kFSMaxPath + 1];
-    FSFolderOf(config->entry.path, folder);
+    char folder[kVMConfigPathLength + 1];
+    VMFolderOf(config->entry.path, folder);
     if (!FSRelativePath(folder, path, value)) {
       snprintf(problem, kVMProblemLength + 1, "path too long");
       return false;
@@ -301,8 +308,8 @@ static bool FormatSave(
     const YFDCDriveType floppy_types[kNumVMFloppyDrives],
     const VMMachine* machine, SaveData* out,
     char problem[kVMProblemLength + 1]) {
-  char folder[kFSMaxPath + 1];
-  FSFolderOf(vm->path, folder);
+  char folder[kVMConfigPathLength + 1];
+  VMFolderOf(vm->path, folder);
   snprintf(
       out->memory_kb, sizeof(out->memory_kb), "%u",
       (unsigned)machine->memory_kb);

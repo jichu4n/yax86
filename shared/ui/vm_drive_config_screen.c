@@ -262,8 +262,12 @@ static ScreenResult OnResume(void) {
     if (g_drive < kNumVMFloppyDrives &&
         !YFDCDoesDriveTypeSupportFormat(
             g_choice->floppy_type, YFDCFindFormat(g_found_size))) {
-      char name[kDiskImageNameLength + 1];
-      DiskImageName(g_found_path, name);
+      enum {
+        // Room inside "%s does not fit a %s drive" on an 80-column status row.
+        kErrorNameWidth = 32,
+      };
+      char name[kErrorNameWidth + 1];
+      DiskImageName(g_found_path, name, kErrorNameWidth);
       char message[kBoxMaxColumns + 1];
       snprintf(
           message, sizeof(message), "%s does not fit a %s drive", name,

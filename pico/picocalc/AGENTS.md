@@ -637,7 +637,7 @@ PICO_SDK_PATH=/usr/share/pico-sdk ./pico/picocalc/build.sh pico2
   relative to the file's folder, climbing out with `..`, when the two
   share a folder from the root - `../../images/msdos330/disk02.img` from
   a VM in `yax86/vm` - and from the root with a leading `/` when they
-  share none. In lower case, FAT names being the same in either.
+  share none, preserving the original filename case.
 
 ## Managing VMs
 
@@ -681,12 +681,13 @@ PICO_SDK_PATH=/usr/share/pico-sdk ./pico/picocalc/build.sh pico2
   VMs' drives naming a file in the folder as they are, to find it gone when
   they start, and its question names those VMs; `boot_default` naming the
   VM is cleared, making the first VM listed the default.
-- **A name is up to 8 letters, digits, `-` and `_`**, in capitals as the
-  card keeps them: a folder's name, with no long names (`FF_USE_LFN` is 0)
-  and no extension. The names of DOS's devices, `CON` and `LPT1` and the
-  rest, are refused, since DOS cannot open a folder named so. A name that
-  will not do says why on the keys row and leaves it to be typed again; a
-  rename to the same name, in any capitals, does nothing.
+- **A name is up to 8 letters, digits, `-` and `_`**, in capitals: a
+  compact VM folder name with no extension (`kFSMaxFolderName`), kept
+  8.3-safe even though FatFs reads long filenames for disk images and
+  folders. The names of DOS's devices, `CON` and `LPT1` and the rest, are
+  refused, since DOS cannot open a folder named so. A name that will not
+  do says why on the keys row and leaves it to be typed again; a rename
+  to the same name, in any capitals, does nothing.
 - **New VM is a form**: the name, typed in place while its row is chosen,
 - **New VM is a form**: the name, typed in place while its row is chosen,
   Memory - `128K`, `256K`, `384K`, `512K` or `640K`, with `(paged)` on sizes
@@ -782,11 +783,15 @@ PICO_SDK_PATH=/usr/share/pico-sdk ./pico/picocalc/build.sh pico2
   added to and put back, so a level costs the stack only its lengths.
 - `shared/fs/file_list.c` lists a folder for the menu's browser: `..`, folders,
   then files matching the accepted image sizes, each sorted by name ignoring
-  ASCII case, with hidden and system entries left out. It keeps a window of
-  `kFileListWindowSize` (12) entries matching one screen of the browser and
-  rescans the folder when the selection moves past it, with no fixed entry cap
-  (selection indices are `uint16_t`). Names are 8.3, as FatFs is built without
-  long names.
+  ASCII case, with hidden, system, and unopenable (`"?"`) entries left out. It
+  keeps a window of `kFileListWindowSize` (12) compact entries matching one
+  screen of the browser (middle-shortened with `'~'` to
+  `kFileListDisplayNameLength = 34` characters via `FSShortenName()`, plus each
+  entry's `dir_index`), holding full 255-byte names only for the window's two
+  edges (`first_name`, `last_name`) for scrolling, and resolving prefix
+  collisions and selections by `dir_index` (verifying kind, size, and shortened
+  name so stale windows refresh instead of opening a different file). Rescans
+  have no fixed entry cap (selection indices are `uint16_t`).
 - **A floppy image is 360KB (368,640 bytes), 720KB (737,280 bytes), 1.2MB
   (1,228,800 bytes) or 1.44MB (1,474,560 bytes)**, chosen from the file's size
   by `YFDCFindFormat()` and checked against the drive's type with
@@ -821,11 +826,12 @@ PICO_SDK_PATH=/usr/share/pico-sdk ./pico/picocalc/build.sh pico2
   checked against its SHA-256, which says it is unchanged and keeps the tree
   to our own code. To upgrade, replace the zip and hash and carry our
   settings over.
-- **`shared/fatfs/ffconf.h` is the release's with five changes**: code page 437,
-  `FF_FS_TINY`, `FF_FS_NORTC`, `FF_USE_FASTSEEK` and `FF_USE_EXPAND`; long
-  names and exFAT are off. `configure_file()` copies it over the stock one -
-  `ff.h` includes it from its own directory first - and reconfigures when it
-  changes.
+- **`shared/fatfs/ffconf.h` is the release's with six changes**: code page 437,
+  `FF_USE_LFN 1` (static working buffer, `FF_MAX_LFN 255`, CP437 OEM API,
+  compiling `ffunicode.c` alongside `ff.c`), `FF_FS_TINY`, `FF_FS_NORTC`,
+  `FF_USE_FASTSEEK` and `FF_USE_EXPAND`; exFAT (`FF_FS_EXFAT`) is off.
+  `configure_file()` copies it over the stock one - `ff.h` includes it from its
+  own directory first - and reconfigures when it changes.
 - **Both controllers move a byte at a time, and `src/disk_image.c` keeps one
   sector of each image**, so a sector costs one card access. A written sector
   goes to the card as soon as its last byte is in, so nothing waits to be

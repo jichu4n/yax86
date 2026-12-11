@@ -125,10 +125,14 @@ static ScreenResult OnResume(void) {
 static void OnDraw(Box* box) {
   const DiskImage* image = g_config.floppy_image(g_config.context, g_drive);
   const bool is_empty = IsDriveEmpty();
+  enum {
+    // Room after "In the drive: " (14 cols) in a 40-column box (35 cols).
+    kDriveNameWidth = 21,
+  };
   const char* in_drive = "built-in floppy";
-  char name[kDiskImageNameLength + 1];
+  char name[kDriveNameWidth + 1];
   if (image->status == kDiskImageOpen) {
-    DiskImageName(image->path, name);
+    DiskImageName(image->path, name, kDriveNameWidth);
     in_drive = name;
   } else if (is_empty) {
     in_drive = "empty";

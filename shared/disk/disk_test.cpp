@@ -52,15 +52,18 @@ class DiskTest : public ::testing::Test {
 };
 
 TEST_F(DiskTest, DiskImageNameFormatsAndTruncates) {
-  char name[kDiskImageNameLength + 1];
-  DiskImageName("yax86/vm/dos/fd1.img", name);
-  EXPECT_STREQ(name, "FD1.IMG");
+  char name[32];
+  DiskImageName("yax86/vm/dos/fd1.img", name, 12);
+  EXPECT_STREQ(name, "fd1.img");
 
-  DiskImageName("disk01.img", name);
-  EXPECT_STREQ(name, "DISK01.IMG");
+  DiskImageName("Disk01.IMG", name, 12);
+  EXPECT_STREQ(name, "Disk01.IMG");
 
-  DiskImageName("dir/verylongfilename.img", name);
-  EXPECT_STREQ(name, "VERYLONGFIL~");
+  DiskImageName("dir/verylongfilename.img", name, 12);
+  EXPECT_STREQ(name, "veryl~me.img");
+
+  DiskImageName("dir/Prince of Persia (Disk 1 of 2).img", name, 25);
+  EXPECT_STREQ(name, "Prince of Pe~ 1 of 2).img");
 }
 
 TEST_F(DiskTest, DiskImageDescribeStatusCoversAllValues) {

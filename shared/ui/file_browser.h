@@ -37,6 +37,10 @@ typedef struct FileBrowser {
   // NULL for an empty drive, or when the browser is not finding a floppy for
   // a drive.
   const char* in_drives[kNumFloppyDrives];
+  // Directory positions of in_drives[] found during the latest scan of the
+  // current folder, so FileBrowserDraw() can label them without full names.
+  uint16_t in_drive_dir_index[kNumFloppyDrives];
+  bool has_in_drive[kNumFloppyDrives];
   // Optional callback called before each folder read to ensure the FatFs
   // volume is mounted and ready. NULL means the volume is already mounted.
   bool (*ensure_mounted)(void);
@@ -49,6 +53,9 @@ typedef enum FileBrowserSelection {
   // A folder, or the folder above, opened, and *selected is now the entry
   // to select in it.
   kFileBrowserOpenedFolder,
+  // The folder changed under the window before the entry could be resolved;
+  // the window was reread and *selected kept in bounds.
+  kFileBrowserRefreshed,
   // An image was selected: path is where it is, and *size how long.
   kFileBrowserSelectedImage,
 } FileBrowserSelection;

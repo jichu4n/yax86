@@ -47,22 +47,23 @@ ScreenResult BrowserScreenReopen(void) {
 }
 
 // Open the selected entry: a folder to look in, or an image, which is the
-// parent's.
+// parent's. Writes directly into g_path to keep a full path off the stack.
 static ScreenResult OpenEntry(void) {
   uint16_t selected = g_list_box.selected;
-  char path[kFSMaxPath + 1];
   uint32_t size = 0;
-  switch (FileBrowserSelect(g_browser, &selected, path, &size)) {
+  switch (FileBrowserSelect(g_browser, &selected, g_path, &size)) {
     case kFileBrowserNothing:
+      g_path[0] = '\0';
       return ScreenStays();
     case kFileBrowserOpenedFolder:
+    case kFileBrowserRefreshed:
+      g_path[0] = '\0';
       g_list_box.selected = selected;
       g_list_box.is_dirty = true;
       return ScreenStays();
     case kFileBrowserSelectedImage:
       break;
   }
-  FSCopyPath(path, g_path);
   if (g_size != NULL) {
     *g_size = size;
   }

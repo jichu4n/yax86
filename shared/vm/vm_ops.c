@@ -53,12 +53,19 @@ static bool TakeName(
 }
 
 // The folder a VM's file is in.
-static void FolderOf(const VMEntry* vm, char folder[kFSMaxPath + 1]) {
-  FSFolderOf(vm->path, folder);
+static void FolderOf(const VMEntry* vm, char folder[kVMConfigPathLength + 1]) {
+  const char* slash = strrchr(vm->path, '/');
+  if (slash == NULL) {
+    folder[0] = '\0';
+    return;
+  }
+  const size_t length = (size_t)(slash - vm->path);
+  memcpy(folder, vm->path, length);
+  folder[length] = '\0';
 }
 
 static bool IsTaken(const VMEntry* vm, char problem[kVMProblemLength + 1]) {
-  char folder[kFSMaxPath + 1];
+  char folder[kVMConfigPathLength + 1];
   FolderOf(vm, folder);
   if (!FSExists(folder)) {
     return false;
@@ -71,7 +78,7 @@ static bool IsTaken(const VMEntry* vm, char problem[kVMProblemLength + 1]) {
 // Create each path component of kVMsFolder if missing so creating the first VM
 // on a fresh card succeeds.
 static FRESULT EnsureVMsFolder(void) {
-  char path[kFSMaxPath + 1];
+  char path[kVMConfigPathLength + 1];
   size_t length = 0;
   for (const char* p = kVMsFolder;; ++p) {
     if (*p == '/' || *p == '\0') {
@@ -84,7 +91,7 @@ static FRESULT EnsureVMsFolder(void) {
         return FR_OK;
       }
     }
-    if (length >= kFSMaxPath) {
+    if (length >= kVMConfigPathLength) {
       return FR_INVALID_NAME;
     }
     path[length++] = *p;
@@ -109,8 +116,8 @@ static union {
   VMConfig config;
   char blank_paths[kNumVMDrives][kFSMaxPath + 1];
 } g_scratch;
-static char g_path_a[kFSMaxPath + 1];
-static char g_path_b[kFSMaxPath + 1];
+static char g_path_a[kVMConfigPathLength + 1];
+static char g_path_b[kVMConfigPathLength + 1];
 static const char* g_paths[kNumVMDrives];
 
 // Write again the drives of vm that name a file in from, to name it in to. A
@@ -149,9 +156,9 @@ static bool CountFile(const FILINFO* info, void* context) {
     return true;
   }
   if (contents->num_files < kVMOpsNumNamed) {
-    snprintf(
-        contents->files[contents->num_files],
-        sizeof(contents->files[contents->num_files]), "%s", info->fname);
+    FSShortenName(
+        info->fname, contents->files[contents->num_files],
+        kVMOpsFileNameLength);
   }
   if (contents->num_files < UINT8_MAX) {
     ++contents->num_files;
@@ -164,7 +171,7 @@ void VMOpsDescribe(
     void* ignored_context, VMOpsContents* contents) {
   contents->num_files = 0;
   contents->num_users = 0;
-  char folder[kFSMaxPath + 1];
+  char folder[kVMConfigPathLength + 1];
   FolderOf(vm, folder);
   FSListFolder(folder, CountFile, contents);
   for (uint8_t i = 0; i < list->num_vms; ++i) {
@@ -236,7 +243,7 @@ static bool BlankPath(
     return true;
   }
   for (char n = '2'; n <= '9'; ++n) {
-    char name[kFSMaxName + 1];
+    char name[16];
     snprintf(name, sizeof(name), "%s_%c.img", kBlankStems[drive], n);
     if (FSJoin(folder, name, path) && !FSExists(path)) {
       return true;
@@ -304,11 +311,12 @@ static VMOpsResult PlanDrives(
       if (g_paths[drive] != NULL && g_paths[earlier] != NULL &&
           g_paths[drive][0] != '\0' &&
           FSIsSamePath(g_paths[drive], g_paths[earlier])) {
-        char name[kFSMaxName + 1];
-        const char* slash = strrchr(g_paths[drive], '/');
-        snprintf(
-            name, sizeof(name), "%s",
-            slash != NULL ? slash + 1 : g_paths[drive]);
+        enum {
+          // Room inside "%s is in both %s and %s" within kVMProblemLength.
+          kDuplicateNameWidth = 32,
+        };
+        char name[kDuplicateNameWidth + 1];
+        DiskImageName(g_paths[drive], name, kDuplicateNameWidth);
         snprintf(
             problem, kVMProblemLength + 1, "%s is in both %s and %s", name,
             kVMDriveLabels[earlier], kVMDriveLabels[drive]);

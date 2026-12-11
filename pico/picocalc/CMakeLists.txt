@@ -198,6 +198,7 @@ add_executable(yax86_picocalc
     "${YAX86_ROOT}/shared/vm/vm_list.c"
     "${YAX86_ROOT}/shared/vm/vm_ops.c"
     "${fatfs_dir}/ff.c"
+    "${fatfs_dir}/ffunicode.c"
     "${floppy_data_prefix}.c"
     "${YAX86_ROOT}/core/yax86_core.c"
 )
