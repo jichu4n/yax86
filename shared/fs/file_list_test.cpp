@@ -65,7 +65,7 @@ TEST_F(FileListTest, SortsParentFoldersAndMatchingImages) {
   EXPECT_TRUE(list.is_readable);
   EXPECT_STREQ(list.path, "yax86");
   EXPECT_EQ(list.window_start, 0u);
-  EXPECT_EQ(list.total_entries, 5u);
+  EXPECT_EQ(list.num_folder_entries, 5u);
   ASSERT_EQ(list.num_entries, 5u);
 
   EXPECT_EQ(list.entries[0].kind, kFileListParent);
@@ -101,7 +101,7 @@ TEST_F(FileListTest, RangeFilterIncludesMatchingSizes) {
       &list, "range", kFileListScanFirst, nullptr, AcceptMultipleOf512Above512,
       nullptr, true);
   EXPECT_TRUE(list.is_readable);
-  EXPECT_EQ(list.total_entries, 3u);
+  EXPECT_EQ(list.num_folder_entries, 3u);
   ASSERT_EQ(list.num_entries, 3u);
   EXPECT_EQ(list.entries[0].kind, kFileListParent);
   EXPECT_STREQ(list.entries[1].name, "MID1.IMG");
@@ -119,7 +119,7 @@ TEST_F(FileListTest, RootEmptyAndUnmountedStates) {
       &root_list, "", kFileListScanFirst, nullptr, Accept512, nullptr, true);
   EXPECT_TRUE(root_list.is_readable);
   EXPECT_EQ(root_list.window_start, 0u);
-  EXPECT_EQ(root_list.total_entries, 2u);
+  EXPECT_EQ(root_list.num_folder_entries, 2u);
   ASSERT_EQ(root_list.num_entries, 2u);
   EXPECT_EQ(root_list.entries[0].kind, kFileListFolder);
   EXPECT_STREQ(root_list.entries[0].name, "EMPTY");
@@ -131,7 +131,7 @@ TEST_F(FileListTest, RootEmptyAndUnmountedStates) {
       &empty_list, "EMPTY", kFileListScanFirst, nullptr, Accept512, nullptr,
       true);
   EXPECT_TRUE(empty_list.is_readable);
-  EXPECT_EQ(empty_list.total_entries, 1u);
+  EXPECT_EQ(empty_list.num_folder_entries, 1u);
   ASSERT_EQ(empty_list.num_entries, 1u);
   EXPECT_EQ(empty_list.entries[0].kind, kFileListParent);
 
@@ -140,7 +140,7 @@ TEST_F(FileListTest, RootEmptyAndUnmountedStates) {
       &unmounted, "images", kFileListScanFirst, nullptr, Accept512, nullptr,
       false);
   EXPECT_FALSE(unmounted.is_readable);
-  EXPECT_EQ(unmounted.total_entries, 1u);
+  EXPECT_EQ(unmounted.num_folder_entries, 1u);
   ASSERT_EQ(unmounted.num_entries, 1u);
   EXPECT_EQ(unmounted.entries[0].kind, kFileListParent);
 
@@ -149,7 +149,7 @@ TEST_F(FileListTest, RootEmptyAndUnmountedStates) {
       &unmounted_root, "", kFileListScanFirst, nullptr, Accept512, nullptr,
       false);
   EXPECT_FALSE(unmounted_root.is_readable);
-  EXPECT_EQ(unmounted_root.total_entries, 0u);
+  EXPECT_EQ(unmounted_root.num_folder_entries, 0u);
   EXPECT_EQ(unmounted_root.num_entries, 0u);
 }
 
@@ -188,7 +188,7 @@ TEST_F(FileListTest, WindowsLargeFolderAcrossAllScanModes) {
   FileListRead(
       &list, "BIG", kFileListScanFirst, nullptr, Accept512, nullptr, true);
   EXPECT_TRUE(list.is_readable);
-  EXPECT_EQ(list.total_entries, kTotal);
+  EXPECT_EQ(list.num_folder_entries, kTotal);
   EXPECT_EQ(list.window_start, 0u);
   ASSERT_EQ(list.num_entries, kFileListWindowSize);
   EXPECT_EQ(list.entries[0].kind, kFileListParent);
@@ -204,7 +204,7 @@ TEST_F(FileListTest, WindowsLargeFolderAcrossAllScanModes) {
   FileListRead(
       &list, list.path, kFileListScanAfter, &after_d10, Accept512, nullptr,
       true);
-  EXPECT_EQ(list.total_entries, kTotal);
+  EXPECT_EQ(list.num_folder_entries, kTotal);
   EXPECT_EQ(list.window_start, 12u);
   ASSERT_EQ(list.num_entries, kFileListWindowSize);
   EXPECT_EQ(list.entries[0].kind, kFileListFolder);
@@ -218,7 +218,7 @@ TEST_F(FileListTest, WindowsLargeFolderAcrossAllScanModes) {
   // ScanLast: entries 254..265 ("F233.IMG".."F244.IMG").
   FileListRead(
       &list, "BIG", kFileListScanLast, nullptr, Accept512, nullptr, true);
-  EXPECT_EQ(list.total_entries, kTotal);
+  EXPECT_EQ(list.num_folder_entries, kTotal);
   EXPECT_EQ(list.window_start, kTotal - kFileListWindowSize);
   ASSERT_EQ(list.num_entries, kFileListWindowSize);
   EXPECT_STREQ(list.entries[0].name, "F233.IMG");
@@ -231,7 +231,7 @@ TEST_F(FileListTest, WindowsLargeFolderAcrossAllScanModes) {
   };
   FileListRead(
       &list, "BIG", kFileListScanAfter, &after_f240, Accept512, nullptr, true);
-  EXPECT_EQ(list.total_entries, kTotal);
+  EXPECT_EQ(list.num_folder_entries, kTotal);
   EXPECT_EQ(list.window_start, 262u);
   ASSERT_EQ(list.num_entries, 4u);
   EXPECT_STREQ(list.entries[0].name, "F241.IMG");
@@ -243,7 +243,7 @@ TEST_F(FileListTest, WindowsLargeFolderAcrossAllScanModes) {
   };
   FileListRead(
       &list, "BIG", kFileListScanAfter, &after_last, Accept512, nullptr, true);
-  EXPECT_EQ(list.total_entries, kTotal);
+  EXPECT_EQ(list.num_folder_entries, kTotal);
   EXPECT_EQ(list.window_start, kTotal);
   EXPECT_EQ(list.num_entries, 0u);
 
@@ -255,7 +255,7 @@ TEST_F(FileListTest, WindowsLargeFolderAcrossAllScanModes) {
   FileListRead(
       &list, "BIG", kFileListScanBefore, &before_f010, Accept512, nullptr,
       true);
-  EXPECT_EQ(list.total_entries, kTotal);
+  EXPECT_EQ(list.num_folder_entries, kTotal);
   EXPECT_EQ(list.window_start, 19u);
   ASSERT_EQ(list.num_entries, kFileListWindowSize);
   EXPECT_EQ(list.entries[0].kind, kFileListFolder);
@@ -270,7 +270,7 @@ TEST_F(FileListTest, WindowsLargeFolderAcrossAllScanModes) {
   const FileListAnchor before_d03 = {.kind = kFileListFolder, .name = "d03"};
   FileListRead(
       &list, "BIG", kFileListScanBefore, &before_d03, Accept512, nullptr, true);
-  EXPECT_EQ(list.total_entries, kTotal);
+  EXPECT_EQ(list.num_folder_entries, kTotal);
   EXPECT_EQ(list.window_start, 0u);
   ASSERT_EQ(list.num_entries, 4u);
   EXPECT_EQ(list.entries[0].kind, kFileListParent);
@@ -284,7 +284,7 @@ TEST_F(FileListTest, WindowsLargeFolderAcrossAllScanModes) {
   };
   FileListRead(
       &list, "BIG", kFileListScanFrom, &from_f150, Accept512, nullptr, true);
-  EXPECT_EQ(list.total_entries, kTotal);
+  EXPECT_EQ(list.num_folder_entries, kTotal);
   EXPECT_EQ(list.window_start, 171u);
   ASSERT_EQ(list.num_entries, kFileListWindowSize);
   EXPECT_STREQ(list.entries[0].name, "F150.IMG");
@@ -297,7 +297,7 @@ TEST_F(FileListTest, WindowsLargeFolderAcrossAllScanModes) {
   };
   FileListRead(
       &list, "BIG", kFileListScanFrom, &from_missing, Accept512, nullptr, true);
-  EXPECT_EQ(list.total_entries, kTotal);
+  EXPECT_EQ(list.num_folder_entries, kTotal);
   EXPECT_EQ(list.window_start, 172u);
   ASSERT_EQ(list.num_entries, kFileListWindowSize);
   EXPECT_STREQ(list.entries[0].name, "F151.IMG");

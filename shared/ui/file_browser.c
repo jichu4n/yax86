@@ -142,7 +142,7 @@ uint16_t FileBrowserUp(FileBrowser* browser) {
 }
 
 uint16_t FileBrowserNumEntries(const FileBrowser* browser) {
-  return browser->list.total_entries;
+  return browser->list.num_folder_entries;
 }
 
 FileBrowserSelection FileBrowserSelect(
@@ -171,17 +171,17 @@ FileBrowserSelection FileBrowserSelect(
 
 void FileBrowserScrollTo(FileBrowser* browser, uint16_t* selected) {
   FileList* list = &browser->list;
-  if (list->total_entries == 0) {
+  if (list->num_folder_entries == 0) {
     *selected = 0;
     return;
   }
-  if (*selected >= list->total_entries) {
-    *selected = (uint16_t)(list->total_entries - 1);
+  if (*selected >= list->num_folder_entries) {
+    *selected = (uint16_t)(list->num_folder_entries - 1);
   }
   const uint16_t old_start = list->window_start;
   const uint8_t old_count = list->num_entries;
   const uint32_t old_end = (uint32_t)old_start + old_count;
-  const uint16_t old_total = list->total_entries;
+  const uint16_t old_total = list->num_folder_entries;
   if (*selected >= old_start && *selected < old_end) {
     return;
   }
@@ -215,7 +215,7 @@ void FileBrowserScrollTo(FileBrowser* browser, uint16_t* selected) {
     const FileListAnchor anchor = {.kind = entry->kind, .name = entry->name};
     ReadWindow(browser, list->path, kFileListScanBefore, &anchor, is_mounted);
     if (list->window_start == 0 && list->num_entries < kFileListWindowSize &&
-        list->num_entries < list->total_entries) {
+        list->num_entries < list->num_folder_entries) {
       ReadWindow(browser, list->path, kFileListScanFirst, NULL, is_mounted);
     } else {
       ShiftSelection(selected, (int32_t)list->window_start - (int32_t)new_top);
@@ -225,8 +225,8 @@ void FileBrowserScrollTo(FileBrowser* browser, uint16_t* selected) {
   }
 
   ReadWindow(browser, list->path, kFileListScanLast, NULL, is_mounted);
-  if ((uint32_t)*selected + 1 == old_total && list->total_entries > 0) {
-    *selected = (uint16_t)(list->total_entries - 1);
+  if ((uint32_t)*selected + 1 == old_total && list->num_folder_entries > 0) {
+    *selected = (uint16_t)(list->num_folder_entries - 1);
   }
   ClampSelectionToWindow(list, selected);
 }
@@ -271,7 +271,7 @@ void FileBrowserDraw(const FileBrowser* browser, Box* box, uint16_t selected) {
       if (i == 0 && !list->is_readable) {
         BoxPutText(
             row, box->columns, 3, "The card cannot be read", kBoxAttrText);
-      } else if (i == 1 && list->total_entries <= 1) {
+      } else if (i == 1 && list->num_folder_entries <= 1) {
         BoxPutText(row, box->columns, 3, BrowseEmpty(browser), kBoxAttrText);
       }
       continue;
@@ -305,5 +305,5 @@ void FileBrowserDraw(const FileBrowser* browser, Box* box, uint16_t selected) {
     }
   }
   BoxEdgeRow(&box->text[kListBoxRows + 1], box->columns, false, NULL);
-  ListBoxDrawScrollArrows(box, list->window_start, list->total_entries);
+  ListBoxDrawScrollArrows(box, list->window_start, list->num_folder_entries);
 }

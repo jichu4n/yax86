@@ -60,14 +60,14 @@ typedef struct FileList {
   // The entries currently in the window, sorted by kind then name
   // (case-insensitive).
   FileListEntry entries[kFileListWindowSize];
-  // Number of valid entries in entries[] (0..kFileListWindowSize).
+  // How many of entries hold an entry.
   uint8_t num_entries;
-  // 0-based position of entries[0] in the sorted folder listing (the count of
-  // accepted entries sorting before the window).
+  // The position of entries[0] in the folder: how many entries sort before the
+  // window.
   uint16_t window_start;
-  // Total number of accepted entries in the folder (including ".." when not at
-  // the root).
-  uint16_t total_entries;
+  // How many accepted entries the folder holds in all (including ".." when not
+  // at the root).
+  uint16_t num_folder_entries;
   // Whether the folder could be read at all.
   bool is_readable;
 } FileList;

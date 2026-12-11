@@ -43,14 +43,11 @@ static void KeepSmallest(FileList* list, const FileListEntry* entry) {
 static void KeepLargest(
     FileList* list, const FileListEntry* entry, uint16_t* num_before) {
   if (list->num_entries == kFileListWindowSize) {
-    if (CompareEntries(entry, &list->entries[0]) <= 0) {
-      if (*num_before < UINT16_MAX) {
-        ++*num_before;
-      }
-      return;
-    }
     if (*num_before < UINT16_MAX) {
       ++*num_before;
+    }
+    if (CompareEntries(entry, &list->entries[0]) <= 0) {
+      return;
     }
     uint8_t i = 0;
     while (i + 1 < kFileListWindowSize &&
@@ -82,8 +79,8 @@ typedef struct Reading {
 
 static void ConsiderEntry(Reading* reading, const FileListEntry* entry) {
   FileList* list = reading->list;
-  if (list->total_entries < UINT16_MAX) {
-    ++list->total_entries;
+  if (list->num_folder_entries < UINT16_MAX) {
+    ++list->num_folder_entries;
   }
   switch (reading->mode) {
     case kFileListScanFirst:
@@ -165,7 +162,7 @@ void FileListRead(
   }
   list->num_entries = 0;
   list->window_start = 0;
-  list->total_entries = 0;
+  list->num_folder_entries = 0;
   list->is_readable = false;
   Reading reading = {
       .list = list,
