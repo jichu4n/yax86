@@ -18,7 +18,7 @@ extern const Screen kLauncherMenuScreen;
 static LauncherMenuScreenConfig g_config;
 static ListBox g_list_box;
 // The row shown at the top of the box, past which the menu has scrolled.
-static uint8_t g_top_row;
+static uint16_t g_top_row;
 // The countdown: when the selected VM starts by itself, whether it is still
 // counting, and the seconds left that the bottom edge shows. A key stops it.
 static uint64_t g_start_at_us;
@@ -46,7 +46,7 @@ static uint8_t ActionItem(uint8_t action_index) {
 
 // Scroll the menu, if it has to, so the selected item's row shows.
 static void ScrollToSelected(void) {
-  uint8_t row = g_list_box.selected;
+  uint16_t row = g_list_box.selected;
   if (g_config.vms->num_vms > 0 &&
       g_list_box.selected >= g_config.vms->num_vms) {
     ++row;
@@ -99,7 +99,7 @@ bool LauncherMenuScreenIsCounting(void) { return g_is_counting; }
 static ScreenResult StartSelected(void) {
   *g_config.exit = (LauncherMenuExit){
       .reason = kLauncherMenuExitStartVM,
-      .vm = g_list_box.selected,
+      .vm = (uint8_t)g_list_box.selected,
       .action = 0,
   };
   return ScreenClose();

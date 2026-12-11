@@ -7,25 +7,31 @@ bool ListBoxIsMoveKey(UIKey key) {
          key == kUIKeyPageDown;
 }
 
-bool ListBoxMove(UIKey key, uint8_t num_items, uint8_t* selected) {
+bool ListBoxMove(UIKey key, uint16_t num_items, uint16_t* selected) {
   if (num_items == 0) {
     return false;
   }
   switch (key) {
     case kUIKeyUp:
-      *selected = (uint8_t)((*selected + num_items - 1) % num_items);
+      *selected = (*selected == 0 || *selected >= num_items)
+                      ? (uint16_t)(num_items - 1)
+                      : (uint16_t)(*selected - 1);
       break;
     case kUIKeyDown:
-      *selected = (uint8_t)((*selected + 1) % num_items);
+      *selected =
+          (uint32_t)*selected + 1 < num_items ? (uint16_t)(*selected + 1) : 0;
       break;
     case kUIKeyPageUp:
       *selected =
-          *selected > kListBoxRows ? (uint8_t)(*selected - kListBoxRows) : 0;
+          *selected > kListBoxRows ? (uint16_t)(*selected - kListBoxRows) : 0;
+      if (*selected >= num_items) {
+        *selected = (uint16_t)(num_items - 1);
+      }
       break;
     case kUIKeyPageDown:
-      *selected = *selected + kListBoxRows < num_items
-                      ? (uint8_t)(*selected + kListBoxRows)
-                      : (uint8_t)(num_items - 1);
+      *selected = (uint32_t)*selected + kListBoxRows < num_items
+                      ? (uint16_t)(*selected + kListBoxRows)
+                      : (uint16_t)(num_items - 1);
       break;
     default:
       return false;
@@ -34,7 +40,7 @@ bool ListBoxMove(UIKey key, uint8_t num_items, uint8_t* selected) {
 }
 
 ListBoxAction ListBoxHandleKey(
-    ListBox* list_box, UIKey key, uint8_t num_items) {
+    ListBox* list_box, UIKey key, uint16_t num_items) {
   if (ListBoxIsMoveKey(key)) {
     if (ListBoxMove(key, num_items, &list_box->selected)) {
       list_box->is_dirty = true;
@@ -54,33 +60,33 @@ ListBoxAction ListBoxHandleKey(
 }
 
 ListBoxAction ListBoxHandleKeyEvent(
-    ListBox* list_box, UIKeyEvent event, uint8_t num_items) {
+    ListBox* list_box, UIKeyEvent event, uint16_t num_items) {
   if (!event.is_pressed) {
     return kListBoxActionNone;
   }
   return ListBoxHandleKey(list_box, event.key, num_items);
 }
 
-void ListBoxScrollTo(uint8_t row, uint8_t* top) {
+void ListBoxScrollTo(uint16_t row, uint16_t* top) {
   if (row < *top) {
     *top = row;
-  } else if (row >= *top + kListBoxRows) {
-    *top = (uint8_t)(row - kListBoxRows + 1);
+  } else if (row >= (uint32_t)*top + kListBoxRows) {
+    *top = (uint16_t)(row - kListBoxRows + 1);
   }
 }
 
-void ListBoxDrawScrollArrows(Box* box, uint8_t top, uint8_t num_rows) {
+void ListBoxDrawScrollArrows(Box* box, uint16_t top, uint16_t num_rows) {
   if (top > 0) {
     box->text[1].chars[box->columns - 1] = kBoxArrowUp;
   }
-  if (top + kListBoxRows < num_rows) {
+  if ((uint32_t)top + kListBoxRows < num_rows) {
     box->text[kListBoxRows].chars[box->columns - 1] = kBoxArrowDown;
   }
 }
 
 void ListBoxDrawItems(
     Box* box, const char* title, const char* const* lines, uint8_t num_lines,
-    const BoxItem* items, uint8_t num_items, uint8_t selected,
+    const BoxItem* items, uint8_t num_items, uint16_t selected,
     bool is_list_sized) {
   // The box holds kBoxMaxRows: lines past what fits are left out, rather than
   // drawn past its rows.

@@ -15,6 +15,10 @@ enum {
   kBrowseNoteColumn = 18,
 };
 
+// The file list window must match one screen of the browser.
+typedef char FileListWindowMatchesListBoxRows
+    [(int)kFileListWindowSize == (int)kListBoxRows ? 1 : -1];
+
 static bool AcceptBrowserImageSize(uint32_t size, void* context) {
   const FileBrowserImages images = *(const FileBrowserImages*)context;
   const bool is_floppy = YFDCFindFormat(size) != NULL;
@@ -30,70 +34,127 @@ static bool AcceptBrowserImageSize(uint32_t size, void* context) {
   return false;
 }
 
-uint8_t FileBrowserOpen(FileBrowser* browser, const char* folder) {
-  // A floppy drive takes a floppy, a hard disk drive a hard disk, and USB
-  // either.
+static bool IsMounted(const FileBrowser* browser) {
+  return browser->ensure_mounted == NULL || browser->ensure_mounted();
+}
+
+static void ReadWindow(
+    FileBrowser* browser, const char* folder, FileListScanMode mode,
+    const FileListAnchor* anchor, bool is_mounted) {
   FileBrowserImages images = browser->images;
-  const bool is_mounted =
-      browser->ensure_mounted == NULL || browser->ensure_mounted();
   FileListRead(
-      &browser->list, folder, AcceptBrowserImageSize, &images, is_mounted);
-  browser->top = 0;
-  uint8_t selected = 0;
+      &browser->list, folder, mode, anchor, AcceptBrowserImageSize, &images,
+      is_mounted);
+}
+
+static const char* Basename(const char* path) {
+  const char* slash = strrchr(path, '/');
+  return slash != NULL ? slash + 1 : path;
+}
+
+static void ClampSelectionToWindow(const FileList* list, uint16_t* selected) {
+  if (list->num_entries == 0) {
+    *selected = 0;
+    return;
+  }
+  const uint16_t last = (uint16_t)(list->window_start + list->num_entries - 1);
+  if (*selected < list->window_start) {
+    *selected = list->window_start;
+  } else if (*selected > last) {
+    *selected = last;
+  }
+}
+
+static void ShiftSelection(uint16_t* selected, int32_t delta) {
+  int32_t adjusted = (int32_t)*selected + delta;
+  if (adjusted < 0) {
+    adjusted = 0;
+  } else if (adjusted > UINT16_MAX) {
+    adjusted = UINT16_MAX;
+  }
+  *selected = (uint16_t)adjusted;
+}
+
+static uint16_t OpenFolderWithTarget(
+    FileBrowser* browser, const char* folder, const FileListAnchor* target) {
+  const bool is_mounted = IsMounted(browser);
+  if (target == NULL || !is_mounted) {
+    ReadWindow(browser, folder, kFileListScanFirst, NULL, is_mounted);
+    return 0;
+  }
+  ReadWindow(browser, folder, kFileListScanFrom, target, is_mounted);
+  const FileList* list = &browser->list;
+  const bool was_found = list->num_entries > 0 &&
+                         list->entries[0].kind == target->kind &&
+                         FSIsSamePath(list->entries[0].name, target->name);
+  if (!was_found) {
+    if (list->window_start > 0) {
+      ReadWindow(browser, folder, kFileListScanFirst, NULL, is_mounted);
+    }
+    return 0;
+  }
+  uint16_t selected = list->window_start;
+  if (selected > 0 && selected < kFileListWindowSize) {
+    ReadWindow(browser, folder, kFileListScanFirst, NULL, is_mounted);
+  } else if (
+      list->num_entries < kFileListWindowSize && list->window_start > 0) {
+    ReadWindow(browser, folder, kFileListScanLast, NULL, is_mounted);
+  }
+  ClampSelectionToWindow(list, &selected);
+  return selected;
+}
+
+uint16_t FileBrowserOpen(FileBrowser* browser, const char* folder) {
   // The image to select: the one in the drive, or selected for the new VM's.
   // The drives have no images yet at power on.
   const char* current = browser->current;
-  if (current == NULL || current[0] == '\0') {
-    return selected;
-  }
-  char path_of_entry[kFSMaxPath + 1];
-  for (uint8_t i = 0; i < browser->list.num_entries; ++i) {
-    if (browser->list.entries[i].kind == kFileListImage &&
-        FileListEntryPath(
-            &browser->list, &browser->list.entries[i], path_of_entry) &&
-        FSIsSamePath(path_of_entry, current)) {
-      selected = i;
-      FileBrowserScrollTo(browser, selected);
+  if (current != NULL && current[0] != '\0') {
+    char current_folder[kFSMaxPath + 1];
+    FSFolderOf(current, current_folder);
+    if (FSIsSamePath(current_folder, folder)) {
+      const FileListAnchor target = {
+          .kind = kFileListImage,
+          .name = Basename(current),
+      };
+      return OpenFolderWithTarget(browser, folder, &target);
     }
   }
-  return selected;
+  return OpenFolderWithTarget(browser, folder, NULL);
 }
 
 bool FileBrowserIsAtRoot(const FileBrowser* browser) {
   return browser->list.path[0] == '\0';
 }
 
-uint8_t FileBrowserUp(FileBrowser* browser) {
+uint16_t FileBrowserUp(FileBrowser* browser) {
   char left[kFSMaxPath + 1];
   char parent[kFSMaxPath + 1];
   FSCopyPath(browser->list.path, left);
   FSFolderOf(left, parent);
-  uint8_t selected = FileBrowserOpen(browser, parent);
-  char path_of_entry[kFSMaxPath + 1];
-  for (uint8_t i = 0; i < browser->list.num_entries; ++i) {
-    if (browser->list.entries[i].kind == kFileListFolder &&
-        FileListEntryPath(
-            &browser->list, &browser->list.entries[i], path_of_entry) &&
-        FSIsSamePath(path_of_entry, left)) {
-      selected = i;
-      FileBrowserScrollTo(browser, selected);
-    }
+  if (left[0] == '\0') {
+    return OpenFolderWithTarget(browser, parent, NULL);
   }
-  return selected;
+  const FileListAnchor target = {
+      .kind = kFileListFolder,
+      .name = Basename(left),
+  };
+  return OpenFolderWithTarget(browser, parent, &target);
 }
 
-uint8_t FileBrowserNumEntries(const FileBrowser* browser) {
-  return browser->list.num_entries;
+uint16_t FileBrowserNumEntries(const FileBrowser* browser) {
+  return browser->list.num_folder_entries;
 }
 
 FileBrowserSelection FileBrowserSelect(
-    FileBrowser* browser, uint8_t* selected, char path[kFSMaxPath + 1],
+    FileBrowser* browser, uint16_t* selected, char path[kFSMaxPath + 1],
     uint32_t* size) {
-  if (*selected >= browser->list.num_entries) {
+  const FileList* list = &browser->list;
+  if (*selected < list->window_start ||
+      *selected >= (uint32_t)list->window_start + list->num_entries) {
     return kFileBrowserNothing;
   }
-  const FileListEntry* entry = &browser->list.entries[*selected];
-  if (!FileListEntryPath(&browser->list, entry, path)) {
+  const FileListEntry* entry = &list->entries[*selected - list->window_start];
+  if (!FileListEntryPath(list, entry, path)) {
     return kFileBrowserNothing;
   }
   if (entry->kind == kFileListParent) {
@@ -108,8 +169,66 @@ FileBrowserSelection FileBrowserSelect(
   return kFileBrowserSelectedImage;
 }
 
-void FileBrowserScrollTo(FileBrowser* browser, uint8_t selected) {
-  ListBoxScrollTo(selected, &browser->top);
+void FileBrowserScrollTo(FileBrowser* browser, uint16_t* selected) {
+  FileList* list = &browser->list;
+  if (list->num_folder_entries == 0) {
+    *selected = 0;
+    return;
+  }
+  if (*selected >= list->num_folder_entries) {
+    *selected = (uint16_t)(list->num_folder_entries - 1);
+  }
+  const uint16_t old_start = list->window_start;
+  const uint8_t old_count = list->num_entries;
+  const uint32_t old_end = (uint32_t)old_start + old_count;
+  const uint16_t old_total = list->num_folder_entries;
+  if (*selected >= old_start && *selected < old_end) {
+    return;
+  }
+
+  uint16_t new_top = old_start;
+  ListBoxScrollTo(*selected, &new_top);
+  const bool is_mounted = IsMounted(browser);
+
+  if (new_top == 0) {
+    ReadWindow(browser, list->path, kFileListScanFirst, NULL, is_mounted);
+    ClampSelectionToWindow(list, selected);
+    return;
+  }
+
+  if (new_top > old_start && new_top <= old_end && old_count > 0) {
+    const FileListEntry* entry = &list->entries[new_top - 1 - old_start];
+    const FileListAnchor anchor = {.kind = entry->kind, .name = entry->name};
+    ReadWindow(browser, list->path, kFileListScanAfter, &anchor, is_mounted);
+    if (list->num_entries < kFileListWindowSize && list->window_start > 0) {
+      ReadWindow(browser, list->path, kFileListScanLast, NULL, is_mounted);
+    } else {
+      ShiftSelection(selected, (int32_t)list->window_start - (int32_t)new_top);
+    }
+    ClampSelectionToWindow(list, selected);
+    return;
+  }
+
+  const uint32_t before_pos = (uint32_t)new_top + kFileListWindowSize;
+  if (new_top < old_start && before_pos >= old_start && before_pos < old_end) {
+    const FileListEntry* entry = &list->entries[before_pos - old_start];
+    const FileListAnchor anchor = {.kind = entry->kind, .name = entry->name};
+    ReadWindow(browser, list->path, kFileListScanBefore, &anchor, is_mounted);
+    if (list->window_start == 0 && list->num_entries < kFileListWindowSize &&
+        list->num_entries < list->num_folder_entries) {
+      ReadWindow(browser, list->path, kFileListScanFirst, NULL, is_mounted);
+    } else {
+      ShiftSelection(selected, (int32_t)list->window_start - (int32_t)new_top);
+    }
+    ClampSelectionToWindow(list, selected);
+    return;
+  }
+
+  ReadWindow(browser, list->path, kFileListScanLast, NULL, is_mounted);
+  if ((uint32_t)*selected + 1 == old_total && list->num_folder_entries > 0) {
+    *selected = (uint16_t)(list->num_folder_entries - 1);
+  }
+  ClampSelectionToWindow(list, selected);
 }
 
 // What the browser says of a folder with nothing to select in it.
@@ -123,7 +242,7 @@ static const char* BrowseEmpty(const FileBrowser* browser) {
   return "No folders or floppy images";
 }
 
-void FileBrowserDraw(const FileBrowser* browser, Box* box, uint8_t selected) {
+void FileBrowserDraw(const FileBrowser* browser, Box* box, uint16_t selected) {
   const FileList* list = &browser->list;
   BoxPlace(box, kListBoxNarrowColumns, kListBoxRows + 2);
   // The folder, from the card's root, keeping its end if it is too long.
@@ -147,20 +266,21 @@ void FileBrowserDraw(const FileBrowser* browser, Box* box, uint8_t selected) {
   BoxEdgeRow(&box->text[0], box->columns, true, title);
   for (uint8_t i = 0; i < kListBoxRows; ++i) {
     BoxTextRow* row = &box->text[1 + i];
-    const uint8_t index = (uint8_t)(browser->top + i);
-    if (index >= list->num_entries) {
+    if (i >= list->num_entries) {
       BoxBlankRow(row, box->columns);
       if (i == 0 && !list->is_readable) {
         BoxPutText(
             row, box->columns, 3, "The card cannot be read", kBoxAttrText);
-      } else if (i == 1 && list->num_entries <= 1) {
+      } else if (i == 1 && list->num_folder_entries <= 1) {
         BoxPutText(row, box->columns, 3, BrowseEmpty(browser), kBoxAttrText);
       }
       continue;
     }
-    const FileListEntry* entry = &list->entries[index];
-    BoxItemTextRow(row, box->columns, entry->name, index == selected);
-    const uint8_t attr = index == selected ? kBoxAttrSelected : kBoxAttrText;
+    const FileListEntry* entry = &list->entries[i];
+    const uint16_t index = (uint16_t)(list->window_start + i);
+    const bool is_selected = index == selected;
+    BoxItemTextRow(row, box->columns, entry->name, is_selected);
+    const uint8_t attr = is_selected ? kBoxAttrSelected : kBoxAttrText;
     char path[kFSMaxPath + 1];
     if (entry->kind != kFileListImage) {
       BoxPutText(row, box->columns, kBrowseNoteColumn, "<DIR>", attr);
@@ -184,9 +304,6 @@ void FileBrowserDraw(const FileBrowser* browser, Box* box, uint8_t selected) {
       }
     }
   }
-  // A folder with more entries than a list holds says so on the bottom edge.
-  BoxEdgeRow(
-      &box->text[kListBoxRows + 1], box->columns, false,
-      list->is_truncated ? "the first 64 entries" : NULL);
-  ListBoxDrawScrollArrows(box, browser->top, list->num_entries);
+  BoxEdgeRow(&box->text[kListBoxRows + 1], box->columns, false, NULL);
+  ListBoxDrawScrollArrows(box, list->window_start, list->num_folder_entries);
 }

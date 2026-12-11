@@ -62,7 +62,7 @@ typedef struct UIKeyEvent {
 // A list box's state.
 typedef struct ListBox {
   // The index of the item selected.
-  uint8_t selected;
+  uint16_t selected;
   // Whether what is on the panel is out of date, so that the box is to be
   // drawn again. A key that moves the selection sets it. A screen points the
   // stack at it as its dirty flag, and the stack clears it once the screen has
@@ -90,25 +90,26 @@ bool ListBoxIsMoveKey(UIKey key);
 // Move *selected for a move key, in a list with num_items items. Up and Down
 // wrap around, and Page Up and Page Down stop at the ends. Returns whether
 // there are items to move among, which is when the box needs drawing again.
-bool ListBoxMove(UIKey key, uint8_t num_items, uint8_t* selected);
+bool ListBoxMove(UIKey key, uint16_t num_items, uint16_t* selected);
 
 // Handle a pressed UIKey in a list box with num_items items. A move key moves
 // the selection, and Enter, Space, Esc and Backspace say what the screen is to
 // do.
-ListBoxAction ListBoxHandleKey(ListBox* list_box, UIKey key, uint8_t num_items);
+ListBoxAction ListBoxHandleKey(
+    ListBox* list_box, UIKey key, uint16_t num_items);
 
 // Handle a UIKeyEvent in a list box with num_items items. A release does
 // nothing; a press or repeat is handled as ListBoxHandleKey() handles its key.
 ListBoxAction ListBoxHandleKeyEvent(
-    ListBox* list_box, UIKeyEvent event, uint8_t num_items);
+    ListBox* list_box, UIKeyEvent event, uint16_t num_items);
 
 // Keep row among a list's rows, with *top the row at the top of them.
-void ListBoxScrollTo(uint8_t row, uint8_t* top);
+void ListBoxScrollTo(uint16_t row, uint16_t* top);
 
 // Draw up and down arrows on a list's border where it has more rows than it
 // shows, above or below. The list has num_rows rows in all, and shows them
 // from top.
-void ListBoxDrawScrollArrows(Box* box, uint8_t top, uint8_t num_rows);
+void ListBoxDrawScrollArrows(Box* box, uint16_t top, uint16_t num_rows);
 
 // Draw the items, num_items of them, under the lines of text, num_lines of
 // them, if there are any, with the item at selected marked. If is_list_sized
@@ -117,7 +118,7 @@ void ListBoxDrawScrollArrows(Box* box, uint8_t top, uint8_t num_rows);
 // draw under a smaller box to hide the list's.
 void ListBoxDrawItems(
     Box* box, const char* title, const char* const* lines, uint8_t num_lines,
-    const BoxItem* items, uint8_t num_items, uint8_t selected,
+    const BoxItem* items, uint8_t num_items, uint16_t selected,
     bool is_list_sized);
 
 #ifdef __cplusplus

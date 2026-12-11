@@ -65,7 +65,7 @@ TEST(UIBoxTest, EdgeTitleBlankSeparatorAndItemRows) {
 }
 
 TEST(UIListBoxTest, MoveWrapsAndPages) {
-  uint8_t selected = 0;
+  uint16_t selected = 0;
   EXPECT_FALSE(ListBoxMove(kUIKeyDown, 0, &selected));
 
   EXPECT_TRUE(ListBoxMove(kUIKeyUp, 5, &selected));
@@ -81,6 +81,18 @@ TEST(UIListBoxTest, MoveWrapsAndPages) {
   EXPECT_EQ(selected, 19u - kListBoxRows);
   EXPECT_TRUE(ListBoxMove(kUIKeyPageUp, 20, &selected));
   EXPECT_EQ(selected, 0u);
+
+  // Widened uint16_t lists past 255 entries wrap and page cleanly.
+  selected = 0;
+  EXPECT_TRUE(ListBoxMove(kUIKeyUp, 300, &selected));
+  EXPECT_EQ(selected, 299u);
+  EXPECT_TRUE(ListBoxMove(kUIKeyDown, 300, &selected));
+  EXPECT_EQ(selected, 0u);
+  selected = 290;
+  EXPECT_TRUE(ListBoxMove(kUIKeyPageDown, 300, &selected));
+  EXPECT_EQ(selected, 299u);
+  EXPECT_TRUE(ListBoxMove(kUIKeyPageUp, 300, &selected));
+  EXPECT_EQ(selected, 299u - kListBoxRows);
 }
 
 TEST(UIListBoxTest, HandleKeyScrollAndDrawItems) {
@@ -94,9 +106,11 @@ TEST(UIListBoxTest, HandleKeyScrollAndDrawItems) {
   EXPECT_EQ(ListBoxHandleKey(&lb, kUIKeyBackspace, 3), kListBoxActionBack);
   EXPECT_EQ(ListBoxHandleKey(&lb, kUIKeyLeft, 3), kListBoxActionNone);
 
-  uint8_t top = 0;
+  uint16_t top = 0;
   ListBoxScrollTo(kListBoxRows, &top);
   EXPECT_EQ(top, 1u);
+  ListBoxScrollTo(300, &top);
+  EXPECT_EQ(top, 300u - kListBoxRows + 1u);
   ListBoxScrollTo(0, &top);
   EXPECT_EQ(top, 0u);
 
@@ -113,7 +127,7 @@ TEST(UIListBoxTest, HandleKeyScrollAndDrawItems) {
   EXPECT_EQ(box.text[5].attrs[3], kBoxAttrSelected);
 
   ListBoxDrawItems(&box, "Long", nullptr, 0, items, 2, 0, true);
-  ListBoxDrawScrollArrows(&box, 1, 20);
+  ListBoxDrawScrollArrows(&box, 1, 300);
   EXPECT_EQ(box.text[1].chars[box.columns - 1], kBoxArrowUp);
   EXPECT_EQ(box.text[kListBoxRows].chars[box.columns - 1], kBoxArrowDown);
 }

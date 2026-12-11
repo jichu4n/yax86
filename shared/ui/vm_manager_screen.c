@@ -19,7 +19,7 @@ static VMManager g_vm_manager;
 // The list box: the item selected, and whether it is out of date.
 static ListBox g_list_box;
 // The row at the top of the list.
-static uint8_t g_top;
+static uint16_t g_top;
 
 // The rows: a VM each, then New VM, after a line if there are any VMs.
 static uint8_t NumRows(void) {
@@ -29,7 +29,7 @@ static uint8_t NumRows(void) {
 
 // Keep the selected item among the rows.
 static void ScrollToSelected(void) {
-  uint8_t row = g_list_box.selected;
+  uint16_t row = g_list_box.selected;
   if (g_vm_manager.config.vms->num_vms > 0 &&
       g_list_box.selected >= g_vm_manager.config.vms->num_vms) {
     ++row;
@@ -63,7 +63,7 @@ static ScreenResult OnKey(UIKeyEvent event) {
       if (g_list_box.selected == g_vm_manager.config.vms->num_vms) {
         return VMConfigScreenOpenNew(&g_vm_manager);
       }
-      return VMScreenOpen(&g_vm_manager, g_list_box.selected);
+      return VMScreenOpen(&g_vm_manager, (uint8_t)g_list_box.selected);
     case kListBoxActionBack:
       return ScreenBack();
     default:
@@ -79,7 +79,7 @@ static ScreenResult OnKey(UIKeyEvent event) {
 // updates them as it saves them.
 static Y_NOINLINE ScreenResult OnResume(void) {
   if (!g_vm_manager.did_change) {
-    ShowSelected(g_list_box.selected);
+    ShowSelected((uint8_t)g_list_box.selected);
     return ScreenStays();
   }
   g_vm_manager.did_change = false;
