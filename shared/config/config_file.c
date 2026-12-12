@@ -594,8 +594,9 @@ bool ConfigFileUpdate(
     Describe(problem, "too many settings at once");
     return false;
   }
-  char new_path[kFSMaxPath + 1];
-  if (!NewPath(path, new_path)) {
+  // Validate the ".new" sibling path before touching disk, reusing g_text as
+  // scratch so a kFSMaxPath buffer never sits on the stack under FatFs.
+  if (!NewPath(path, g_text)) {
     Describe(problem, "path too long");
     return false;
   }
@@ -614,5 +615,10 @@ bool ConfigFileUpdate(
           &output_length, problem)) {
     return false;
   }
-  return Replace(path, new_path, g_output, output_length, problem);
+  // FormatUpdate() has finished reading g_text, so reuse it for new_path.
+  if (!NewPath(path, g_text)) {
+    Describe(problem, "path too long");
+    return false;
+  }
+  return Replace(path, g_text, g_output, output_length, problem);
 }

@@ -4,71 +4,35 @@
 #include <string.h>
 #include <strings.h>
 
-enum {
-  // Number of leading characters FSShortenName() keeps verbatim before '~' when
-  // shortening a name longer than kFileListDisplayNameLength.
-  kDisplayHeadLength = (kFileListDisplayNameLength - 1) / 2,
-};
-
-// Compare two full names by kind ("..", then folders, then images), then by
-// name ignoring ASCII case.
-static int CompareKindAndName(
-    FileListKind kind_a, const char* name_a, FileListKind kind_b,
-    const char* name_b) {
+// Compare two entries by kind ("..", then folders, then images), then by
+// sort_key ignoring ASCII case, then by dir_index for a strict total order
+// using only data in RAM.
+static int CompareKeys(
+    FileListKind kind_a, const char* key_a, uint16_t dir_a, FileListKind kind_b,
+    const char* key_b, uint16_t dir_b, bool use_dir_index) {
   if (kind_a != kind_b) {
     return kind_a < kind_b ? -1 : 1;
   }
-  return strcasecmp(name_a, name_b);
+  const int cmp = strcasecmp(key_a, key_b);
+  if (cmp != 0) {
+    return cmp;
+  }
+  if (use_dir_index && dir_a != dir_b) {
+    return dir_a < dir_b ? -1 : 1;
+  }
+  return 0;
 }
 
-// Compare an incoming entry (with its full name) against a compact window slot.
-// When the slot holds a full name, compares directly; when the slot is
-// shortened, compares the exact leading prefix first and only reads the slot's
-// full name from the folder on a prefix collision.
-static int CompareIncomingToSlot(
-    const FileList* list, FileListKind kind, const char* full_name,
-    const FileListEntry* slot) {
-  if (kind != slot->kind) {
-    return kind < slot->kind ? -1 : 1;
-  }
-  if (!slot->is_truncated) {
-    return strcasecmp(full_name, slot->name);
-  }
-  const int prefix_cmp = strncasecmp(full_name, slot->name, kDisplayHeadLength);
-  if (prefix_cmp != 0) {
-    return prefix_cmp;
-  }
-  DIR dir;
-  if (f_opendir(&dir, list->path) != FR_OK) {
-    return strcasecmp(full_name, slot->name);
-  }
-  FILINFO info;
-  int cmp = strcasecmp(full_name, slot->name);
-  uint16_t index = 0;
-  while (f_readdir(&dir, &info) == FR_OK && info.fname[0] != '\0') {
-    if (strcmp(info.fname, ".") == 0 || strcmp(info.fname, "..") == 0) {
-      continue;
-    }
-    if (index == slot->dir_index) {
-      cmp = strcasecmp(full_name, info.fname);
-      break;
-    }
-    if (index == UINT16_MAX) {
-      break;
-    }
-    ++index;
-  }
-  f_closedir(&dir);
-  return cmp;
+static int CompareEntries(const FileListEntry* a, const FileListEntry* b) {
+  return CompareKeys(
+      a->kind, a->sort_key, a->dir_index, b->kind, b->sort_key, b->dir_index,
+      true);
 }
 
 // Keep the kFileListWindowSize smallest entries in ascending order.
-static void KeepSmallest(
-    FileList* list, const FileListEntry* entry, const char* full_name) {
+static void KeepSmallest(FileList* list, const FileListEntry* entry) {
   if (list->num_entries == kFileListWindowSize &&
-      CompareIncomingToSlot(
-          list, entry->kind, full_name,
-          &list->entries[kFileListWindowSize - 1]) >= 0) {
+      CompareEntries(entry, &list->entries[kFileListWindowSize - 1]) >= 0) {
     return;
   }
   uint8_t i = list->num_entries < kFileListWindowSize
@@ -77,9 +41,7 @@ static void KeepSmallest(
   if (list->num_entries < kFileListWindowSize) {
     ++list->num_entries;
   }
-  while (i > 0 &&
-         CompareIncomingToSlot(
-             list, entry->kind, full_name, &list->entries[i - 1]) < 0) {
+  while (i > 0 && CompareEntries(entry, &list->entries[i - 1]) < 0) {
     list->entries[i] = list->entries[i - 1];
     --i;
   }
@@ -87,22 +49,22 @@ static void KeepSmallest(
 }
 
 // Keep the kFileListWindowSize largest entries in ascending order, counting
-// every entry that falls before entries[0] in *num_before.
+// how many smaller entries were displaced (which equals window_start).
 static void KeepLargest(
-    FileList* list, const FileListEntry* entry, const char* full_name,
-    uint16_t* num_before) {
+    FileList* list, const FileListEntry* entry, uint16_t* displaced) {
   if (list->num_entries == kFileListWindowSize) {
-    if (*num_before < UINT16_MAX) {
-      ++*num_before;
-    }
-    if (CompareIncomingToSlot(
-            list, entry->kind, full_name, &list->entries[0]) <= 0) {
+    if (CompareEntries(entry, &list->entries[0]) <= 0) {
+      if (*displaced < UINT16_MAX) {
+        ++(*displaced);
+      }
       return;
+    }
+    if (*displaced < UINT16_MAX) {
+      ++(*displaced);
     }
     uint8_t i = 0;
     while (i + 1 < kFileListWindowSize &&
-           CompareIncomingToSlot(
-               list, entry->kind, full_name, &list->entries[i + 1]) > 0) {
+           CompareEntries(&list->entries[i + 1], entry) < 0) {
       list->entries[i] = list->entries[i + 1];
       ++i;
     }
@@ -110,70 +72,74 @@ static void KeepLargest(
     return;
   }
   uint8_t i = list->num_entries;
-  while (i > 0 &&
-         CompareIncomingToSlot(
-             list, entry->kind, full_name, &list->entries[i - 1]) < 0) {
+  ++list->num_entries;
+  while (i > 0 && CompareEntries(entry, &list->entries[i - 1]) < 0) {
     list->entries[i] = list->entries[i - 1];
     --i;
   }
   list->entries[i] = *entry;
-  ++list->num_entries;
 }
 
-// A listing under way: the window, scan mode, boundary anchor, and callbacks.
 typedef struct Reading {
   FileList* list;
   FileListScanMode mode;
   FileListKind anchor_kind;
-  const char* anchor_name;
+  const char* anchor_key;
+  bool has_anchor_dir_index;
+  uint16_t anchor_dir_index;
   FileListAcceptSize accept_size;
   FileListOnEntry on_entry;
   void* context;
   uint16_t dir_index;
 } Reading;
 
-static void ConsiderEntry(
-    Reading* reading, const FileListEntry* entry, const char* full_name) {
+static void ConsiderEntry(Reading* reading, const FileListEntry* entry) {
   FileList* list = reading->list;
   if (list->num_folder_entries < UINT16_MAX) {
     ++list->num_folder_entries;
   }
   switch (reading->mode) {
     case kFileListScanFirst:
-      KeepSmallest(list, entry, full_name);
+      KeepSmallest(list, entry);
       break;
     case kFileListScanLast:
-      KeepLargest(list, entry, full_name, &list->window_start);
+      KeepLargest(list, entry, &list->window_start);
       break;
     case kFileListScanAfter: {
-      const int cmp = CompareKindAndName(
-          entry->kind, full_name, reading->anchor_kind, reading->anchor_name);
+      const int cmp = CompareKeys(
+          entry->kind, entry->sort_key, entry->dir_index, reading->anchor_kind,
+          reading->anchor_key, reading->anchor_dir_index,
+          reading->has_anchor_dir_index);
       if (cmp <= 0) {
         if (list->window_start < UINT16_MAX) {
           ++list->window_start;
         }
       } else {
-        KeepSmallest(list, entry, full_name);
+        KeepSmallest(list, entry);
       }
       break;
     }
     case kFileListScanBefore: {
-      const int cmp = CompareKindAndName(
-          entry->kind, full_name, reading->anchor_kind, reading->anchor_name);
+      const int cmp = CompareKeys(
+          entry->kind, entry->sort_key, entry->dir_index, reading->anchor_kind,
+          reading->anchor_key, reading->anchor_dir_index,
+          reading->has_anchor_dir_index);
       if (cmp < 0) {
-        KeepLargest(list, entry, full_name, &list->window_start);
+        KeepLargest(list, entry, &list->window_start);
       }
       break;
     }
     case kFileListScanFrom: {
-      const int cmp = CompareKindAndName(
-          entry->kind, full_name, reading->anchor_kind, reading->anchor_name);
+      const int cmp = CompareKeys(
+          entry->kind, entry->sort_key, entry->dir_index, reading->anchor_kind,
+          reading->anchor_key, reading->anchor_dir_index,
+          reading->has_anchor_dir_index);
       if (cmp < 0) {
         if (list->window_start < UINT16_MAX) {
           ++list->window_start;
         }
       } else {
-        KeepSmallest(list, entry, full_name);
+        KeepSmallest(list, entry);
       }
       break;
     }
@@ -183,6 +149,16 @@ static void ConsiderEntry(
 static bool IsEntrySkipped(const FILINFO* info) {
   return (info->fattrib & (AM_HID | AM_SYS)) != 0 ||
          (info->fname[0] == '?' && info->fname[1] == '\0');
+}
+
+static void CopySortKey(
+    const char* name, char key[kFileListSortKeyLength + 1]) {
+  size_t length = strlen(name);
+  if (length > kFileListSortKeyLength) {
+    length = kFileListSortKeyLength;
+  }
+  memcpy(key, name, length);
+  key[length] = '\0';
 }
 
 static bool TakeEntry(const FILINFO* info, void* context) {
@@ -198,7 +174,6 @@ static bool TakeEntry(const FILINFO* info, void* context) {
       .size = 0,
       .dir_index = dir_index,
       .kind = kFileListFolder,
-      .is_truncated = false,
   };
   if (!(info->fattrib & AM_DIR)) {
     if (reading->accept_size == NULL ||
@@ -208,56 +183,27 @@ static bool TakeEntry(const FILINFO* info, void* context) {
     entry.kind = kFileListImage;
     entry.size = (uint32_t)info->fsize;
   }
-  const size_t full_length = strlen(info->fname);
-  entry.is_truncated = full_length > kFileListDisplayNameLength;
   FSShortenName(info->fname, entry.name, kFileListDisplayNameLength);
+  CopySortKey(info->fname, entry.sort_key);
   if (reading->on_entry != NULL) {
     reading->on_entry(entry.kind, info->fname, dir_index, reading->context);
   }
-  ConsiderEntry(reading, &entry, info->fname);
+  ConsiderEntry(reading, &entry);
   return true;
-}
-
-// Fill list->first_name and/or list->last_name from the folder when either edge
-// entry was shortened, using a single directory pass.
-static void ResolveEdgeNames(FileList* list, bool need_first, bool need_last) {
-  DIR dir;
-  if (f_opendir(&dir, list->path) != FR_OK) {
-    return;
-  }
-  const uint16_t first_dir = list->entries[0].dir_index;
-  const uint16_t last_dir = list->entries[list->num_entries - 1].dir_index;
-  FILINFO info;
-  uint16_t index = 0;
-  while ((need_first || need_last) && f_readdir(&dir, &info) == FR_OK &&
-         info.fname[0] != '\0') {
-    if (strcmp(info.fname, ".") == 0 || strcmp(info.fname, "..") == 0) {
-      continue;
-    }
-    if (need_first && index == first_dir) {
-      snprintf(list->first_name, sizeof(list->first_name), "%s", info.fname);
-      need_first = false;
-    }
-    if (need_last && index == last_dir) {
-      snprintf(list->last_name, sizeof(list->last_name), "%s", info.fname);
-      need_last = false;
-    }
-    if (index == UINT16_MAX) {
-      break;
-    }
-    ++index;
-  }
-  f_closedir(&dir);
 }
 
 void FileListRead(
     FileList* list, const char* path, const FileListScanOptions* options) {
   FileListScanMode mode = options->mode;
   FileListKind anchor_kind = kFileListParent;
-  char anchor_name[kFSMaxName + 1] = "";
+  bool has_anchor_dir_index = false;
+  uint16_t anchor_dir_index = 0;
+  char anchor_key[kFileListSortKeyLength + 1] = "";
   if (options->anchor != NULL && options->anchor->name != NULL) {
     anchor_kind = options->anchor->kind;
-    snprintf(anchor_name, sizeof(anchor_name), "%s", options->anchor->name);
+    has_anchor_dir_index = options->anchor->has_dir_index;
+    anchor_dir_index = options->anchor->dir_index;
+    CopySortKey(options->anchor->name, anchor_key);
   } else if (
       mode == kFileListScanAfter || mode == kFileListScanBefore ||
       mode == kFileListScanFrom) {
@@ -270,13 +216,13 @@ void FileListRead(
   list->window_start = 0;
   list->num_folder_entries = 0;
   list->is_readable = false;
-  list->first_name[0] = '\0';
-  list->last_name[0] = '\0';
   Reading reading = {
       .list = list,
       .mode = mode,
       .anchor_kind = anchor_kind,
-      .anchor_name = anchor_name,
+      .anchor_key = anchor_key,
+      .has_anchor_dir_index = has_anchor_dir_index,
+      .anchor_dir_index = anchor_dir_index,
       .accept_size = options->accept_size,
       .on_entry = options->on_entry,
       .context = options->context,
@@ -287,28 +233,13 @@ void FileListRead(
         .size = 0,
         .dir_index = 0,
         .kind = kFileListParent,
-        .is_truncated = false,
         .name = "..",
+        .sort_key = "..",
     };
-    ConsiderEntry(&reading, &parent, "..");
+    ConsiderEntry(&reading, &parent);
   }
   if (options->is_volume_mounted) {
     list->is_readable = FSListFolder(list->path, TakeEntry, &reading) == FR_OK;
-  }
-  if (list->num_entries > 0) {
-    const FileListEntry* first = &list->entries[0];
-    const FileListEntry* last = &list->entries[list->num_entries - 1];
-    const bool need_first = first->is_truncated;
-    const bool need_last = last->is_truncated;
-    if (!need_first) {
-      snprintf(list->first_name, sizeof(list->first_name), "%s", first->name);
-    }
-    if (!need_last) {
-      snprintf(list->last_name, sizeof(list->last_name), "%s", last->name);
-    }
-    if (need_first || need_last) {
-      ResolveEdgeNames(list, need_first, need_last);
-    }
   }
 }
 

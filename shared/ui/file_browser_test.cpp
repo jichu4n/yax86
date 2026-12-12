@@ -628,10 +628,8 @@ TEST_F(FileBrowserTest, LongFilenamesDisplaySelectAndRefreshWhenStale) {
   const std::string row1 = RowText(box.text[2], box.columns);
   const std::string row2 = RowText(box.text[3], box.columns);
   const std::string row3 = RowText(box.text[4], box.columns);
-  EXPECT_NE(row1.find("1 of 2).img"), std::string::npos);
-  EXPECT_NE(row1.find("in FD1"), std::string::npos);
-  EXPECT_NE(row2.find("2 of 2).img"), std::string::npos);
-  EXPECT_NE(row2.find("in FD2"), std::string::npos);
+  EXPECT_NE(row1.find("Prince of Per~k 1 of 2).img in FD1"), std::string::npos);
+  EXPECT_NE(row2.find("Prince of Per~k 2 of 2).img in FD2"), std::string::npos);
   EXPECT_NE(row3.find("Zelda.img"), std::string::npos);
 
   // Selecting Disk 2 recovers its full path via dir_index resolution.

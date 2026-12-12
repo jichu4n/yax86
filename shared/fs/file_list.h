@@ -22,6 +22,10 @@ enum {
   // are shortened in the middle with '~', and full names are recovered from
   // dir_index when an entry is selected.
   kFileListDisplayNameLength = 34,
+  // Leading characters of each entry's full name kept in RAM so sorting and
+  // window paging run in a single directory pass without rereading on prefix
+  // collisions.
+  kFileListSortKeyLength = 64,
 };
 
 typedef enum FileListKind {
@@ -49,33 +53,35 @@ typedef enum FileListScanMode {
 // and kFileListScanFrom.
 typedef struct FileListAnchor {
   FileListKind kind;
+  // Prefix compared case-insensitively up to kFileListSortKeyLength characters.
   const char* name;
+  // When true, tie-break equal sort_keys using dir_index (used when anchoring
+  // on an entry from a previous window). When false, compare only kind and
+  // sort_key.
+  bool has_dir_index;
+  uint16_t dir_index;
 } FileListAnchor;
 
 typedef struct FileListEntry {
   // An image's size in bytes (0 for folders and "..").
   uint32_t size;
-  // 0-based position in f_readdir() order (skipping "." and ".."), used to
-  // recover the full name when this entry is selected.
+  // Its position in the folder, counting in f_readdir() order and skipping
+  // . and ..
   uint16_t dir_index;
   FileListKind kind;
-  // Whether the full filename was longer than kFileListDisplayNameLength and
-  // shortened into name.
-  bool is_truncated;
-  // Shortened display name (full name when is_truncated is false).
+  // Shortened display name for the browser row.
   char name[kFileListDisplayNameLength + 1];
+  // First kFileListSortKeyLength characters of the full name, used for
+  // case-insensitive sorting and window anchoring in a single pass.
+  char sort_key[kFileListSortKeyLength + 1];
 } FileListEntry;
 
 typedef struct FileList {
   // The folder listed.
   char path[kFSMaxPath + 1];
-  // The entries currently in the window, sorted by kind then full name
-  // (case-insensitive).
+  // The entries currently in the window, sorted by kind, then sort_key
+  // (case-insensitive), then dir_index.
   FileListEntry entries[kFileListWindowSize];
-  // Full names of entries[0] and entries[num_entries - 1], kept so the next
-  // scan can anchor on either edge of the window without rereading.
-  char first_name[kFSMaxName + 1];
-  char last_name[kFSMaxName + 1];
   // How many of entries hold an entry.
   uint8_t num_entries;
   // The position of entries[0] in the folder: how many entries sort before the
@@ -102,7 +108,7 @@ typedef void (*FileListOnEntry)(
 typedef struct FileListScanOptions {
   FileListScanMode mode;
   // Boundary anchor for After, Before, and From modes (ignored for First/Last).
-  // anchor->name may point into list itself (such as first_name or last_name).
+  // anchor->name may point into list itself (such as entries[i].sort_key).
   const FileListAnchor* anchor;
   // Filter for disk image file sizes.
   FileListAcceptSize accept_size;
@@ -118,8 +124,8 @@ typedef struct FileListScanOptions {
 // Read one window of the folder at path, listing the files whose byte length
 // accept_size accepts as images, and every folder that is not hidden, system,
 // or an unopenable "?" entry. Entries are sorted by kind ("..", then folders,
-// then images) and then by full name ignoring ASCII case. path may point into
-// list->path.
+// then images), then by the first kFileListSortKeyLength characters of their
+// name ignoring ASCII case, then by dir_index. path may point into list->path.
 void FileListRead(
     FileList* list, const char* path, const FileListScanOptions* options);
 

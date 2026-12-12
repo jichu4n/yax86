@@ -782,16 +782,17 @@ PICO_SDK_PATH=/usr/share/pico-sdk ./pico/picocalc/build.sh pico2
   and a delete, walking down to four folders deep with one pair of paths
   added to and put back, so a level costs the stack only its lengths.
 - `shared/fs/file_list.c` lists a folder for the menu's browser: `..`, folders,
-  then files matching the accepted image sizes, each sorted by name ignoring
-  ASCII case, with hidden, system, and unopenable (`"?"`) entries left out. It
-  keeps a window of `kFileListWindowSize` (12) compact entries matching one
-  screen of the browser (middle-shortened with `'~'` to
+  then files matching the accepted image sizes, sorted by kind, then the first
+  `kFileListSortKeyLength` (64) characters of each name ignoring ASCII case,
+  then `dir_index`, with hidden, system, and unopenable (`"?"`) entries left
+  out. It keeps a window of `kFileListWindowSize` (12) compact entries matching
+  one screen of the browser (middle-shortened with `'~'` to
   `kFileListDisplayNameLength = 34` characters via `FSShortenName()`, plus each
-  entry's `dir_index`), holding full 255-byte names only for the window's two
-  edges (`first_name`, `last_name`) for scrolling, and resolving prefix
-  collisions and selections by `dir_index` (verifying kind, size, and shortened
-  name so stale windows refresh instead of opening a different file). Rescans
-  have no fixed entry cap (selection indices are `uint16_t`).
+  entry's 64-character `sort_key` and `dir_index`), so every scan runs in a
+  single directory pass with no rereads on prefix collisions. Selecting an entry
+  resolves its full 255-character name by `dir_index` (verifying kind, size, and
+  shortened name so stale windows refresh instead of opening a different file).
+  Rescans have no fixed entry cap (selection indices are `uint16_t`).
 - **A floppy image is 360KB (368,640 bytes), 720KB (737,280 bytes), 1.2MB
   (1,228,800 bytes) or 1.44MB (1,474,560 bytes)**, chosen from the file's size
   by `YFDCFindFormat()` and checked against the drive's type with

@@ -10,12 +10,10 @@
 #include "shared/vm/vm_config.h"
 
 enum {
-  // Where an entry's note starts on its row in a 40-column box: "<DIR>",
-  // "in FD1", "floppy", or "hard disk" (9 columns, columns 29..37).
-  kBrowseNoteColumn = 29,
-  // Maximum name characters shown on a row that carries a note (columns 3..27,
-  // leaving column 28 blank before the note).
-  kBrowseNotedNameWidth = kBrowseNoteColumn - 4,
+  // Column right after the narrow 40-column box's symmetric 2-column right
+  // margin (content occupies columns 3..36, matching the 2-column left margin
+  // at columns 1..2).
+  kBrowseContentEndColumn = kListBoxNarrowColumns - 3,
 };
 
 // The file list window must match one screen of the browser.
@@ -36,6 +34,9 @@ static bool IsInExactFolder(const char* path, const char* folder) {
 typedef struct ScanContext {
   FileBrowser* browser;
   const char* drive_names[kNumFloppyDrives];
+  const FileListAnchor* target;
+  bool has_target;
+  uint16_t target_dir_index;
 } ScanContext;
 
 static bool AcceptBrowserImageSize(uint32_t size, void* context) {
@@ -56,10 +57,15 @@ static bool AcceptBrowserImageSize(uint32_t size, void* context) {
 static void ObserveBrowserEntry(
     FileListKind kind, const char* full_name, uint16_t dir_index,
     void* context) {
+  ScanContext* scan = context;
+  if (scan->target != NULL && kind == scan->target->kind &&
+      strcasecmp(full_name, scan->target->name) == 0) {
+    scan->has_target = true;
+    scan->target_dir_index = dir_index;
+  }
   if (kind != kFileListImage) {
     return;
   }
-  ScanContext* scan = context;
   for (uint8_t drive = 0; drive < kNumFloppyDrives; ++drive) {
     if (scan->drive_names[drive] != NULL &&
         strcasecmp(full_name, scan->drive_names[drive]) == 0) {
@@ -73,10 +79,11 @@ static bool IsMounted(const FileBrowser* browser) {
   return browser->ensure_mounted == NULL || browser->ensure_mounted();
 }
 
-static void ReadWindow(
+static void ReadWindowWithTarget(
     FileBrowser* browser, const char* folder, FileListScanMode mode,
-    const FileListAnchor* anchor, bool is_mounted) {
-  ScanContext scan = {.browser = browser};
+    const FileListAnchor* anchor, bool is_mounted, const FileListAnchor* target,
+    bool* has_target, uint16_t* target_dir_index) {
+  ScanContext scan = {.browser = browser, .target = target};
   for (uint8_t drive = 0; drive < kNumFloppyDrives; ++drive) {
     browser->has_in_drive[drive] = false;
     browser->in_drive_dir_index[drive] = 0;
@@ -95,6 +102,19 @@ static void ReadWindow(
       .is_volume_mounted = is_mounted,
   };
   FileListRead(&browser->list, folder, &options);
+  if (has_target != NULL) {
+    *has_target = scan.has_target;
+  }
+  if (target_dir_index != NULL) {
+    *target_dir_index = scan.target_dir_index;
+  }
+}
+
+static void ReadWindow(
+    FileBrowser* browser, const char* folder, FileListScanMode mode,
+    const FileListAnchor* anchor, bool is_mounted) {
+  ReadWindowWithTarget(
+      browser, folder, mode, anchor, is_mounted, NULL, NULL, NULL);
 }
 
 static void ClampSelectionToWindow(const FileList* list, uint16_t* selected) {
@@ -120,6 +140,19 @@ static void ShiftSelection(uint16_t* selected, int32_t delta) {
   *selected = (uint16_t)adjusted;
 }
 
+static bool FindInWindow(
+    const FileList* list, FileListKind kind, uint16_t dir_index,
+    uint16_t* selected) {
+  for (uint8_t i = 0; i < list->num_entries; ++i) {
+    if (list->entries[i].kind == kind &&
+        list->entries[i].dir_index == dir_index) {
+      *selected = (uint16_t)(list->window_start + i);
+      return true;
+    }
+  }
+  return false;
+}
+
 static uint16_t OpenFolderWithTarget(
     FileBrowser* browser, const char* folder, const FileListAnchor* target) {
   const bool is_mounted = IsMounted(browser);
@@ -127,20 +160,35 @@ static uint16_t OpenFolderWithTarget(
     ReadWindow(browser, folder, kFileListScanFirst, NULL, is_mounted);
     return 0;
   }
-  ReadWindow(browser, folder, kFileListScanFrom, target, is_mounted);
+  bool has_target = false;
+  uint16_t target_dir_index = 0;
+  ReadWindowWithTarget(
+      browser, folder, kFileListScanFrom, target, is_mounted, target,
+      &has_target, &target_dir_index);
   const FileList* list = &browser->list;
-  const bool was_found = list->num_entries > 0 &&
-                         list->entries[0].kind == target->kind &&
-                         FSIsSamePath(list->first_name, target->name);
-  if (!was_found) {
+  if (!has_target) {
     if (list->window_start > 0) {
       ReadWindow(browser, folder, kFileListScanFirst, NULL, is_mounted);
     }
     return 0;
   }
-  uint16_t selected = list->window_start;
+  uint16_t selected = 0;
+  if (!FindInWindow(list, target->kind, target_dir_index, &selected)) {
+    // More than one window of entries shared target's 64-character sort_key
+    // prefix; anchor directly on target's dir_index.
+    const FileListAnchor exact = {
+        .kind = target->kind,
+        .name = target->name,
+        .has_dir_index = true,
+        .dir_index = target_dir_index,
+    };
+    ReadWindow(browser, folder, kFileListScanFrom, &exact, is_mounted);
+    FindInWindow(list, target->kind, target_dir_index, &selected);
+  }
   if (selected > 0 && selected < kFileListWindowSize) {
-    ReadWindow(browser, folder, kFileListScanFirst, NULL, is_mounted);
+    if (list->window_start > 0) {
+      ReadWindow(browser, folder, kFileListScanFirst, NULL, is_mounted);
+    }
   } else if (
       list->num_entries < kFileListWindowSize && list->window_start > 0) {
     ReadWindow(browser, folder, kFileListScanLast, NULL, is_mounted);
@@ -158,6 +206,7 @@ uint16_t FileBrowserOpen(FileBrowser* browser, const char* folder) {
     const FileListAnchor target = {
         .kind = kFileListImage,
         .name = Basename(current),
+        .dir_index = 0,
     };
     return OpenFolderWithTarget(browser, folder, &target);
   }
@@ -183,6 +232,7 @@ uint16_t FileBrowserUp(FileBrowser* browser) {
   const FileListAnchor target = {
       .kind = kFileListFolder,
       .name = folder_name,
+      .dir_index = 0,
   };
   return OpenFolderWithTarget(browser, parent, &target);
 }
@@ -197,9 +247,12 @@ static void RefreshWindow(FileBrowser* browser, uint16_t* selected) {
   if (list->window_start == 0 || list->num_entries == 0) {
     ReadWindow(browser, list->path, kFileListScanFirst, NULL, is_mounted);
   } else {
+    const FileListEntry* first = &list->entries[0];
     const FileListAnchor anchor = {
-        .kind = list->entries[0].kind,
-        .name = list->first_name,
+        .kind = first->kind,
+        .name = first->sort_key,
+        .has_dir_index = true,
+        .dir_index = first->dir_index,
     };
     ReadWindow(browser, list->path, kFileListScanFrom, &anchor, is_mounted);
     if (list->num_entries < kFileListWindowSize && list->window_start > 0) {
@@ -256,62 +309,49 @@ void FileBrowserScrollTo(FileBrowser* browser, uint16_t* selected) {
     return;
   }
 
+  uint16_t new_top = old_start;
+  ListBoxScrollTo(*selected, &new_top);
   const bool is_mounted = IsMounted(browser);
 
-  if (*selected == 0) {
+  if (new_top == 0) {
     ReadWindow(browser, list->path, kFileListScanFirst, NULL, is_mounted);
     ClampSelectionToWindow(list, selected);
     return;
   }
 
-  // Moving down past the bottom edge: one row anchors on first_name, and a
-  // page move anchors on last_name so middle entries never need full names.
-  if (*selected >= old_end && *selected < old_end + kFileListWindowSize &&
-      old_count > 0) {
-    const bool is_single_row = *selected == old_end;
+  if (new_top > old_start && new_top <= old_end && old_count > 0) {
+    const FileListEntry* entry = &list->entries[new_top - 1 - old_start];
     const FileListAnchor anchor = {
-        .kind = is_single_row ? list->entries[0].kind
-                              : list->entries[old_count - 1].kind,
-        .name = is_single_row ? list->first_name : list->last_name,
+        .kind = entry->kind,
+        .name = entry->sort_key,
+        .has_dir_index = true,
+        .dir_index = entry->dir_index,
     };
-    const uint16_t intended_top =
-        is_single_row ? (uint16_t)(old_start + 1) : (uint16_t)old_end;
     ReadWindow(browser, list->path, kFileListScanAfter, &anchor, is_mounted);
     if (list->num_entries < kFileListWindowSize && list->window_start > 0) {
       ReadWindow(browser, list->path, kFileListScanLast, NULL, is_mounted);
     } else {
-      ShiftSelection(
-          selected, (int32_t)list->window_start - (int32_t)intended_top);
+      ShiftSelection(selected, (int32_t)list->window_start - (int32_t)new_top);
     }
     ClampSelectionToWindow(list, selected);
     return;
   }
 
-  // Moving up past the top edge: one row anchors on last_name, and a page move
-  // anchors on first_name (or reads from 0 when within the first page).
-  if (*selected < old_start &&
-      (uint32_t)*selected + kFileListWindowSize >= old_start && old_count > 0) {
-    const bool is_single_row = (uint32_t)*selected + 1 == old_start;
-    if (!is_single_row && old_start <= kFileListWindowSize) {
-      ReadWindow(browser, list->path, kFileListScanFirst, NULL, is_mounted);
-      ClampSelectionToWindow(list, selected);
-      return;
-    }
+  const uint32_t before_pos = (uint32_t)new_top + kFileListWindowSize;
+  if (new_top < old_start && before_pos >= old_start && before_pos < old_end) {
+    const FileListEntry* entry = &list->entries[before_pos - old_start];
     const FileListAnchor anchor = {
-        .kind = is_single_row ? list->entries[old_count - 1].kind
-                              : list->entries[0].kind,
-        .name = is_single_row ? list->last_name : list->first_name,
+        .kind = entry->kind,
+        .name = entry->sort_key,
+        .has_dir_index = true,
+        .dir_index = entry->dir_index,
     };
-    const uint16_t intended_top =
-        is_single_row ? (uint16_t)(old_start - 1)
-                      : (uint16_t)(old_start - kFileListWindowSize);
     ReadWindow(browser, list->path, kFileListScanBefore, &anchor, is_mounted);
     if (list->window_start == 0 && list->num_entries < kFileListWindowSize &&
         list->num_entries < list->num_folder_entries) {
       ReadWindow(browser, list->path, kFileListScanFirst, NULL, is_mounted);
     } else {
-      ShiftSelection(
-          selected, (int32_t)list->window_start - (int32_t)intended_top);
+      ShiftSelection(selected, (int32_t)list->window_start - (int32_t)new_top);
     }
     ClampSelectionToWindow(list, selected);
     return;
@@ -390,10 +430,14 @@ void FileBrowserDraw(const FileBrowser* browser, Box* box, uint16_t selected) {
       }
     }
     if (note != NULL) {
-      char shown[kBrowseNotedNameWidth + 1];
-      FSShortenName(entry->name, shown, kBrowseNotedNameWidth);
+      const uint8_t note_length = (uint8_t)strlen(note);
+      const uint8_t note_column =
+          (uint8_t)(kBrowseContentEndColumn - note_length);
+      const uint8_t name_width = (uint8_t)(note_column - 4);
+      char shown[kFileListDisplayNameLength + 1];
+      FSShortenName(entry->name, shown, name_width);
       BoxItemTextRow(row, box->columns, shown, is_selected);
-      BoxPutText(row, box->columns, kBrowseNoteColumn, note, attr);
+      BoxPutText(row, box->columns, note_column, note, attr);
     } else {
       BoxItemTextRow(row, box->columns, entry->name, is_selected);
     }

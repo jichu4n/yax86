@@ -199,11 +199,14 @@ TEST_F(FileListTest, WindowsLargeFolderAcrossAllScanModes) {
   EXPECT_STREQ(list.entries[1].name, "D00");
   EXPECT_STREQ(list.entries[11].name, "D10");
 
-  // ScanAfter using list.path and list.last_name directly (aliasing safe):
-  // crosses from folders ("D11".."D19") into images ("F000.IMG".."F002.IMG").
+  // ScanAfter using list.path and list.entries[11].sort_key directly (aliasing
+  // safe): crosses from folders ("D11".."D19") into images
+  // ("F000.IMG".."F002.IMG").
   const FileListAnchor after_d10 = {
       .kind = list.entries[11].kind,
-      .name = list.last_name,
+      .name = list.entries[11].sort_key,
+      .has_dir_index = true,
+      .dir_index = list.entries[11].dir_index,
   };
   ReadList(&list, list.path, kFileListScanAfter, &after_d10, Accept512);
   EXPECT_EQ(list.num_folder_entries, kTotal);
@@ -299,68 +302,166 @@ TEST_F(FileListTest, WindowsLargeFolderAcrossAllScanModes) {
 
 TEST_F(FileListTest, LongAndMixedCaseNamesUpTo255CharactersSortAndResolve) {
   ASSERT_EQ(f_mkdir("L"), FR_OK);
-  // Create 18 files of length 255 in scrambled order that share the same
-  // 248-character prefix and differ only in the last few characters, plus two
-  // 255-character files that differ only in the middle (where '~' elides them)
-  // and mixed-case names.
-  const std::string prefix(248, 'a');
+  // Create 18 files of length 255 in scrambled order that differ before the
+  // 64-character sort_key boundary, plus two 255-character files that share the
+  // exact same first 100 and last 100 bytes (differing only in the middle, so
+  // both sort_key and shortened display name are identical; ordered stably by
+  // dir_index).
   for (int i = 0; i < 18; ++i) {
     const int n = (i * 5 + 3) % 18;
-    char suffix[16];
-    std::snprintf(suffix, sizeof(suffix), "%02d.img", n);
-    // 248 + 6 = 254 -> add one mixed-case letter for exact 255-char name.
-    const std::string name = prefix + (n % 2 == 0 ? "A" : "a") + suffix;
+    char head[64];
+    const int head_len = std::snprintf(
+        head, sizeof(head), "Game Collection Title (1990)(Pub %02d) %c", n,
+        n % 2 == 0 ? 'A' : 'a');
+    const std::string name =
+        std::string(head) +
+        std::string(static_cast<size_t>(kFSMaxName - 4 - head_len), 'x') +
+        ".img";
     ASSERT_EQ(name.size(), static_cast<size_t>(kFSMaxName));
     WriteFileOfSize(("L/" + name).c_str(), 512);
   }
-  // Two 255-char names identical in first 100 and last 100 bytes, differing
-  // only in the middle so their shortened display names are identical!
-  const std::string mid_b =
-      std::string(100, 'b') + "1" + std::string(150, 'z') + ".img";
-  const std::string mid_a =
-      std::string(100, 'b') + "0" + std::string(150, 'z') + ".img";
-  ASSERT_EQ(mid_a.size(), static_cast<size_t>(kFSMaxName));
-  ASSERT_EQ(mid_b.size(), static_cast<size_t>(kFSMaxName));
-  WriteFileOfSize(("L/" + mid_b).c_str(), 512);
-  WriteFileOfSize(("L/" + mid_a).c_str(), 512);
+  const std::string tie_first =
+      std::string(100, 'z') + "1" + std::string(150, 'q') + ".img";
+  const std::string tie_second =
+      std::string(100, 'z') + "0" + std::string(150, 'q') + ".img";
+  ASSERT_EQ(tie_first.size(), static_cast<size_t>(kFSMaxName));
+  ASSERT_EQ(tie_second.size(), static_cast<size_t>(kFSMaxName));
+  WriteFileOfSize(("L/" + tie_first).c_str(), 512);
+  WriteFileOfSize(("L/" + tie_second).c_str(), 512);
 
-  // First window: "..", then a..00..a..10 (11 images).
+  // First window: "..", then Pub 00..Pub 10 (11 images).
   FileList list;
   ReadList(&list, "L", kFileListScanFirst, nullptr, Accept512);
   EXPECT_EQ(list.num_folder_entries, 21u);
   ASSERT_EQ(list.num_entries, kFileListWindowSize);
   EXPECT_EQ(list.entries[0].kind, kFileListParent);
-  EXPECT_TRUE(list.entries[1].is_truncated);
-  EXPECT_STREQ(list.last_name, (prefix + "A10.img").c_str());
+  EXPECT_NE(
+      std::string(list.entries[1].sort_key).find("Pub 00"), std::string::npos);
+  EXPECT_NE(
+      std::string(list.entries[11].sort_key).find("Pub 10"), std::string::npos);
 
-  // Resolve full 255-char name for a middle entry in the window.
+  // Resolve full 255-char name for a middle entry in the window (Pub 05).
   char resolved[kFSMaxName + 1];
   ASSERT_TRUE(FileListResolveEntryName(&list, &list.entries[6], resolved));
-  EXPECT_STREQ(resolved, (prefix + "a05.img").c_str());
+  EXPECT_EQ(std::strlen(resolved), static_cast<size_t>(kFSMaxName));
+  EXPECT_NE(std::string(resolved).find("Pub 05"), std::string::npos);
 
-  // ScanAfter last_name reaches a..11..a..17 and both mid-differing 255-char
-  // files in exact order (mid_a before mid_b).
+  // ScanAfter entries[11] reaches Pub 11..Pub 17 and both identical-key
+  // 255-char files in stable dir_index order (tie_first before tie_second).
   const FileListAnchor after_10 = {
-      .kind = kFileListImage,
-      .name = list.last_name,
+      .kind = list.entries[11].kind,
+      .name = list.entries[11].sort_key,
+      .has_dir_index = true,
+      .dir_index = list.entries[11].dir_index,
   };
   ReadList(&list, list.path, kFileListScanAfter, &after_10, Accept512);
   EXPECT_EQ(list.window_start, 12u);
   ASSERT_EQ(list.num_entries, 9u);
-  EXPECT_STREQ(list.first_name, (prefix + "a11.img").c_str());
-  EXPECT_STREQ(list.last_name, mid_b.c_str());
   ASSERT_TRUE(FileListResolveEntryName(&list, &list.entries[7], resolved));
-  EXPECT_STREQ(resolved, mid_a.c_str());
+  EXPECT_STREQ(resolved, tie_first.c_str());
   ASSERT_TRUE(FileListResolveEntryName(&list, &list.entries[8], resolved));
-  EXPECT_STREQ(resolved, mid_b.c_str());
-  // Their shortened display names are identical, yet both sorted and resolved
-  // distinctly via dir_index.
+  EXPECT_STREQ(resolved, tie_second.c_str());
   EXPECT_STREQ(list.entries[7].name, list.entries[8].name);
+  EXPECT_STREQ(list.entries[7].sort_key, list.entries[8].sort_key);
+  EXPECT_LT(list.entries[7].dir_index, list.entries[8].dir_index);
 
-  // Deleting mid_a makes FileListResolveEntryName() return false for its stale
-  // entry.
-  ASSERT_EQ(f_unlink(("L/" + mid_a).c_str()), FR_OK);
-  EXPECT_FALSE(FileListResolveEntryName(&list, &list.entries[7], resolved));
+  // ScanAfter tie_first steps cleanly onto tie_second using dir_index.
+  const FileListAnchor after_tie_first = {
+      .kind = list.entries[7].kind,
+      .name = list.entries[7].sort_key,
+      .has_dir_index = true,
+      .dir_index = list.entries[7].dir_index,
+  };
+  ReadList(&list, list.path, kFileListScanAfter, &after_tie_first, Accept512);
+  EXPECT_EQ(list.window_start, 20u);
+  ASSERT_EQ(list.num_entries, 1u);
+  ASSERT_TRUE(FileListResolveEntryName(&list, &list.entries[0], resolved));
+  EXPECT_STREQ(resolved, tie_second.c_str());
+
+  // Deleting tie_second makes FileListResolveEntryName() return false for its
+  // stale entry.
+  ASSERT_EQ(f_unlink(("L/" + tie_second).c_str()), FR_OK);
+  EXPECT_FALSE(FileListResolveEntryName(&list, &list.entries[0], resolved));
+}
+
+TEST_F(FileListTest, Scans200ImageSetsInOnePass) {
+  ASSERT_EQ(f_mkdir("SETS"), FR_OK);
+  // 20 titles x 10 disks = 200 long-named images sharing >35-character prefixes
+  // within each title set.
+  for (int title = 0; title < 20; ++title) {
+    for (int disk = 1; disk <= 10; ++disk) {
+      char name[128];
+      std::snprintf(
+          name, sizeof(name),
+          "SETS/Game Title %02d (1990)(Some Publisher)(Disk %02d of 10).img",
+          title, disk);
+      WriteFileOfSize(name, 512);
+    }
+  }
+
+  // Reference: one plain f_readdir() pass over SETS.
+  fatfs_test::ResetReadSectorCount();
+  DIR dir;
+  ASSERT_EQ(f_opendir(&dir, "SETS"), FR_OK);
+  FILINFO info;
+  uint16_t raw_count = 0;
+  while (f_readdir(&dir, &info) == FR_OK && info.fname[0] != '\0') {
+    ++raw_count;
+  }
+  ASSERT_EQ(f_closedir(&dir), FR_OK);
+  ASSERT_GE(raw_count, 200u);
+  const uint64_t plain_pass_sectors = fatfs_test::ReadSectorCount();
+  ASSERT_GT(plain_pass_sectors, 0u);
+
+  // Every scan mode must read essentially the same number of sectors as a
+  // single plain f_readdir() pass (never rereading the folder on collisions).
+  FileList list;
+  fatfs_test::ResetReadSectorCount();
+  ReadList(&list, "SETS", kFileListScanFirst, nullptr, Accept512);
+  const uint64_t first_sectors = fatfs_test::ReadSectorCount();
+  EXPECT_EQ(list.num_folder_entries, 201u);
+  EXPECT_LE(first_sectors, plain_pass_sectors + 2);
+
+  fatfs_test::ResetReadSectorCount();
+  ReadList(&list, "SETS", kFileListScanLast, nullptr, Accept512);
+  const uint64_t last_sectors = fatfs_test::ReadSectorCount();
+  EXPECT_EQ(list.window_start, 189u);
+  EXPECT_LE(last_sectors, plain_pass_sectors + 2);
+
+  const FileListAnchor before_last_page = {
+      .kind = list.entries[0].kind,
+      .name = list.entries[0].sort_key,
+      .has_dir_index = true,
+      .dir_index = list.entries[0].dir_index,
+  };
+  fatfs_test::ResetReadSectorCount();
+  ReadList(&list, "SETS", kFileListScanBefore, &before_last_page, Accept512);
+  const uint64_t before_sectors = fatfs_test::ReadSectorCount();
+  EXPECT_EQ(list.window_start, 177u);
+  EXPECT_LE(before_sectors, plain_pass_sectors + 2);
+
+  const FileListAnchor after_prev_page = {
+      .kind = list.entries[11].kind,
+      .name = list.entries[11].sort_key,
+      .has_dir_index = true,
+      .dir_index = list.entries[11].dir_index,
+  };
+  fatfs_test::ResetReadSectorCount();
+  ReadList(&list, "SETS", kFileListScanAfter, &after_prev_page, Accept512);
+  const uint64_t after_sectors = fatfs_test::ReadSectorCount();
+  EXPECT_EQ(list.window_start, 189u);
+  EXPECT_LE(after_sectors, plain_pass_sectors + 2);
+
+  const FileListAnchor from_mid = {
+      .kind = kFileListImage,
+      .name = "Game Title 10 (1990)(Some Publisher)(Disk 05 of 10).img",
+      .dir_index = 0,
+  };
+  fatfs_test::ResetReadSectorCount();
+  ReadList(&list, "SETS", kFileListScanFrom, &from_mid, Accept512);
+  const uint64_t from_sectors = fatfs_test::ReadSectorCount();
+  EXPECT_EQ(list.window_start, 105u);
+  EXPECT_LE(from_sectors, plain_pass_sectors + 2);
 }
 
 }  // namespace
