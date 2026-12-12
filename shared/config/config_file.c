@@ -5,7 +5,6 @@
 #include <stdio.h>
 #include <string.h>
 
-#include "core/util.h"
 #include "ff.h"
 #include "shared/fs/fs_path.h"
 
@@ -325,18 +324,51 @@ static void WriteText(Writer* writer, const char* text) {
   Write(writer, text, end);
 }
 
-// A setting as a pair, quoted and escaped as logfmt needs, which is how
-// Parse() reads it back.
+// Whether a byte can appear in an unquoted config value. Matches logfmt's bare
+// bytes except '#', which ScanNextPair() treats as a comment when it opens a
+// value.
+static bool IsBareValueByte(uint8_t byte) {
+  return byte > ' ' && byte < 0x7F && byte != '"' && byte != '=' &&
+         byte != '\\' && byte != '#';
+}
+
+static bool IsBareValue(const char* value) {
+  if (*value == '\0') {
+    return false;
+  }
+  for (; *value != '\0'; ++value) {
+    if (!IsBareValueByte((uint8_t)*value)) {
+      return false;
+    }
+  }
+  return true;
+}
+
+// A setting as a pair, quoted and escaped so Parse() reads it back. Streams
+// directly into writer rather than through a temporary line buffer.
 static void WritePair(Writer* writer, const ConfigFileSetting* setting) {
-  static char pair[kConfigFileMaxBytes + Y_LOGFMT_RESERVED_LENGTH];
-  YLogfmtLine line;
-  YLogfmtLineInit(&line, pair, sizeof(pair));
-  YLogfmtLineAddString(&line, setting->key, setting->value);
-  if (line.is_truncated) {
-    writer->does_fit = false;
+  const char* const value = setting->value != NULL ? setting->value : "";
+  WriteText(writer, setting->key);
+  if (IsBareValue(value)) {
+    WriteText(writer, "=");
+    WriteText(writer, value);
     return;
   }
-  Write(writer, pair, pair + line.length);
+  WriteText(writer, "=\"");
+  for (const char* c = value; *c != '\0'; ++c) {
+    const uint8_t byte = (uint8_t)*c;
+    if (byte == '"' || byte == '\\') {
+      const char escaped[2] = {'\\', (char)byte};
+      Write(writer, escaped, escaped + 2);
+    } else if (byte < ' ' || byte >= 0x7F) {
+      char hex[5];
+      snprintf(hex, sizeof(hex), "\\x%02x", (unsigned)byte);
+      Write(writer, hex, hex + 4);
+    } else {
+      Write(writer, c, c + 1);
+    }
+  }
+  WriteText(writer, "\"");
 }
 
 // The setting whose key matches [start, end) case-insensitively, or
@@ -562,8 +594,9 @@ bool ConfigFileUpdate(
     Describe(problem, "too many settings at once");
     return false;
   }
-  char new_path[kFSMaxPath + 1];
-  if (!NewPath(path, new_path)) {
+  // Validate the ".new" sibling path before touching disk, reusing g_text as
+  // scratch so a kFSMaxPath buffer never sits on the stack under FatFs.
+  if (!NewPath(path, g_text)) {
     Describe(problem, "path too long");
     return false;
   }
@@ -582,5 +615,10 @@ bool ConfigFileUpdate(
           &output_length, problem)) {
     return false;
   }
-  return Replace(path, new_path, g_output, output_length, problem);
+  // FormatUpdate() has finished reading g_text, so reuse it for new_path.
+  if (!NewPath(path, g_text)) {
+    Describe(problem, "path too long");
+    return false;
+  }
+  return Replace(path, g_text, g_output, output_length, problem);
 }

@@ -189,7 +189,7 @@ TEST_F(VMTest, FloppySessionInsertsBlocksDuplicatesEjectsAndSaves) {
 
   VMConfig reloaded = {};
   ASSERT_TRUE(VMConfigRead(&entry, &reloaded, nullptr, nullptr, problem));
-  EXPECT_STREQ(reloaded.drives[kVMDriveFD1], "yax86/images/disk1.img");
+  EXPECT_STREQ(reloaded.drives[kVMDriveFD1], "yax86/images/DISK1.IMG");
 
   // Inserting the same image into FD2 is refused without modifying FD2.
   FloppySessionInsert(&session, kFloppyDriveB, "yax86/images/DISK1.IMG");
@@ -416,7 +416,7 @@ TEST_F(VMTest, VMOpsEditCloneRenameDescribeAndDelete) {
   EXPECT_FALSE(FSExists("yax86/vm/ALPHA"));
   EXPECT_TRUE(FSExists("yax86/vm/GAMMA/vm.cfg"));
   ASSERT_TRUE(VMConfigRead(&clone, &clone_cfg, nullptr, nullptr, problem));
-  EXPECT_STREQ(clone_cfg.drives[kVMDriveFD2], "yax86/vm/gamma/fd1.img");
+  EXPECT_STREQ(clone_cfg.drives[kVMDriveFD2], "yax86/vm/GAMMA/fd1.img");
 
   // Delete GAMMA: removes folder and clears boot_default.
   hook.current = boot_default.value.c_str();
@@ -460,7 +460,7 @@ TEST_F(VMTest, DescribeAndRenameStillSeeDrivesAfterBadLine) {
 
   VMConfig other_cfg = {};
   EXPECT_FALSE(VMConfigRead(&other, &other_cfg, nullptr, nullptr, problem));
-  EXPECT_STREQ(other_cfg.drives[kVMDriveFD1], "yax86/vm/dst/fd1.img");
+  EXPECT_STREQ(other_cfg.drives[kVMDriveFD1], "yax86/vm/DST/fd1.img");
 }
 
 TEST_F(VMTest, EditPreservesUnknownSpeedAndVideoAdapterUntilChanged) {
@@ -596,6 +596,63 @@ TEST_F(VMTest, BlankHardDiskContiguousCreationAndFreeSpaceCheck) {
       kVMOpsRefused);
   EXPECT_NE(std::strstr(problem, "Not enough space"), nullptr);
   EXPECT_FALSE(FSExists("yax86/vm/SMALL/hd2.img"));
+}
+
+TEST_F(VMTest, CloneAndDeleteVMFolderWithLongFilenames) {
+  ASSERT_EQ(f_mkdir("yax86/vm/ORIG"), FR_OK);
+  ASSERT_EQ(f_mkdir("yax86/vm/ORIG/Extra Saves Folder"), FR_OK);
+
+  const std::string long_floppy =
+      "Prince of Persia (1990)(Broderbund Software)(Disk 1 of 2).img";
+  const std::string long_nested = "My Saved Game Notes #1 (Backup Copy).txt";
+  WriteFile(("yax86/vm/ORIG/" + long_floppy).c_str(), "floppy-bytes");
+  WriteFile(
+      ("yax86/vm/ORIG/Extra Saves Folder/" + long_nested).c_str(),
+      "nested-bytes");
+  const std::string cfg =
+      "fd1=\"" + long_floppy + "\"\nfd1_type=360k\nmemory_kb=640\n";
+  WriteFile("yax86/vm/ORIG/vm.cfg", cfg.c_str());
+
+  VMEntry orig = {};
+  ASSERT_TRUE(VMEntryMake("ORIG", &orig));
+  VMList list = {};
+  VMListRead(&list);
+
+  // VMOpsDescribe shortens long filenames into VMOpsContents.files.
+  VMOpsContents contents = {};
+  VMOpsDescribe(&list, &orig, nullptr, nullptr, &contents);
+  EXPECT_EQ(contents.num_files, 2u);
+
+  // Clone copies the long-named floppy and nested subfolder file, and preserves
+  // the quoted long filename in the clone's vm.cfg.
+  uint8_t buffer[512] = {};
+  FSTransfer transfer = {.buffer = buffer, .buffer_size = sizeof(buffer)};
+  VMEntry clone = {};
+  char problem[kVMProblemLength + 1] = {};
+  ASSERT_EQ(
+      VMOpsClone(&orig, "COPY", &transfer, nullptr, nullptr, &clone, problem),
+      kVMOpsDone)
+      << problem;
+  EXPECT_EQ(
+      fatfs_test::ReadFile(("yax86/vm/COPY/" + long_floppy).c_str()),
+      "floppy-bytes");
+  EXPECT_EQ(
+      fatfs_test::ReadFile(
+          ("yax86/vm/COPY/Extra Saves Folder/" + long_nested).c_str()),
+      "nested-bytes");
+
+  VMConfig clone_cfg = {};
+  ASSERT_TRUE(VMConfigRead(&clone, &clone_cfg, nullptr, nullptr, problem))
+      << problem;
+  EXPECT_EQ(
+      std::string(clone_cfg.drives[kVMDriveFD1]),
+      "yax86/vm/COPY/" + long_floppy);
+
+  // Deleting the clone removes all long-named files, nested folders, and the
+  // VM folder itself.
+  ASSERT_TRUE(VMOpsDelete(nullptr, &clone, problem)) << problem;
+  EXPECT_FALSE(FSExists("yax86/vm/COPY"));
+  EXPECT_TRUE(FSExists(("yax86/vm/ORIG/" + long_floppy).c_str()));
 }
 
 }  // namespace

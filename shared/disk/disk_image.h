@@ -52,9 +52,6 @@ enum {
   // 64 covers an image in up to 31 pieces, and a file copied onto a card is
   // usually in one.
   kDiskImageNumLinkMapEntries = 64,
-  // The longest name DiskImageName() gives: an 8.3 name, which is all the
-  // card's file system keeps.
-  kDiskImageNameLength = 12,
 };
 
 typedef struct DiskImage {
@@ -111,10 +108,10 @@ const char* DiskImageDescribeStatus(DiskImageStatus status);
 // writing, if any, and leave it ejected.
 void DiskImageClose(DiskImage* image);
 
-// An image's file name, without its folders, in capitals, as DOS shows a
-// name. A name too long for kDiskImageNameLength keeps its first characters
-// and ends in ~, as DOS shortens a long name.
-void DiskImageName(const char* path, char name[kDiskImageNameLength + 1]);
+// An image's file name, without its folders, keeping its case. A name longer
+// than max_chars is shortened in the middle with '~', keeping its start and
+// end. name must hold at least max_chars + 1 bytes.
+void DiskImageName(const char* path, char* name, uint8_t max_chars);
 
 // Read or write a byte of an open image. A read from beyond the image, or
 // from a sector that could not be read, returns 0xFF; a write beyond it is

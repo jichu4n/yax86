@@ -69,24 +69,64 @@ TEST(FSPathTest, ResolvePath) {
 TEST(FSPathTest, RelativePath) {
   char rel[kFSMaxPath + 2];
 
-  // Shared ancestor under yax86 stays relative and lower-cased.
+  // Shared ancestor under yax86 stays relative and keeps original case.
   EXPECT_TRUE(FSRelativePath(
       "yax86/vm/DOS330", "YAX86/IMAGES/MSDOS330/DISK01.IMG", rel));
-  EXPECT_STREQ(rel, "../../images/msdos330/disk01.img");
+  EXPECT_STREQ(rel, "../../IMAGES/MSDOS330/DISK01.IMG");
 
-  // File directly inside the same folder.
+  // File directly inside the same folder keeps case.
   EXPECT_TRUE(
       FSRelativePath("yax86/vm/dos330", "yax86/vm/dos330/HD1.IMG", rel));
-  EXPECT_STREQ(rel, "hd1.img");
+  EXPECT_STREQ(rel, "HD1.IMG");
 
-  // No common ancestor -> leading slash from root.
+  // No common ancestor -> leading slash from root, preserving case.
   EXPECT_TRUE(FSRelativePath("yax86/vm/dos330", "shared/TOOLS.IMG", rel));
-  EXPECT_STREQ(rel, "/shared/tools.img");
+  EXPECT_STREQ(rel, "/shared/TOOLS.IMG");
 
-  // Round-trip through FSResolvePath recovers the same path.
+  // Round-trip through FSResolvePath recovers the exact path.
   char resolved[kFSMaxPath + 1];
   EXPECT_TRUE(FSResolvePath("yax86/vm/dos330", rel, resolved));
-  EXPECT_TRUE(FSIsSamePath(resolved, "shared/TOOLS.IMG"));
+  EXPECT_STREQ(resolved, "shared/TOOLS.IMG");
+
+  // Long mixed-case paths with spaces and special characters round-trip.
+  const std::string long_name =
+      "Prince of Persia (1990)(Broderbund Software)(Disk 1 of 2) #1 [a=b] " +
+      std::string(150, 'x') + ".img";
+  const std::string full_path = "yax86/Images/" + long_name;
+  ASSERT_LE(full_path.size(), static_cast<size_t>(kFSMaxPath));
+  ASSERT_TRUE(FSRelativePath("yax86/vm/DOS330", full_path.c_str(), rel));
+  EXPECT_EQ(std::string(rel), "../../Images/" + long_name);
+  ASSERT_TRUE(FSResolvePath("yax86/vm/DOS330", rel, resolved));
+  EXPECT_EQ(std::string(resolved), full_path);
+}
+
+TEST(FSPathTest, ShortenNamePreservesCaseAndEnds) {
+  char out[64];
+
+  FSShortenName("Prince of Persia.img", out, 34);
+  EXPECT_STREQ(out, "Prince of Persia.img");
+
+  FSShortenName("verylongfilename.img", out, 12);
+  EXPECT_STREQ(out, "veryl~me.img");
+
+  const char* disk1 =
+      "Prince of Persia (1990)(Broderbund Software)(Disk 1 of 2).img";
+  const char* disk2 =
+      "Prince of Persia (1990)(Broderbund Software)(Disk 2 of 2).img";
+  char s1[26];
+  char s2[26];
+  FSShortenName(disk1, s1, 25);
+  FSShortenName(disk2, s2, 25);
+  EXPECT_EQ(std::strlen(s1), 25u);
+  EXPECT_EQ(std::strlen(s2), 25u);
+  EXPECT_NE(std::string(s1), std::string(s2));
+  EXPECT_NE(std::string(s1).find("1 of 2).img"), std::string::npos);
+  EXPECT_NE(std::string(s2).find("2 of 2).img"), std::string::npos);
+
+  FSShortenName("abcdef", out, 1);
+  EXPECT_STREQ(out, "~");
+  FSShortenName("abcdef", out, 0);
+  EXPECT_STREQ(out, "");
 }
 
 TEST(FSPathTest, FolderNameCharactersAndDeviceNames) {

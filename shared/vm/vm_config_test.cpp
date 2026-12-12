@@ -306,4 +306,74 @@ TEST_F(VMConfigDiskTest, SaveAndSaveDriveRoundTripThroughRead) {
   EXPECT_EQ(stripped.floppy_types[1], Y_FDC_DRIVE_TYPE_360KB);
 }
 
+TEST_F(VMConfigDiskTest, LongPathsWithSpecialCharsAndMaxLengthRoundTrip) {
+  const VMEntry entry = MakeVMDir("long");
+  const YFDCDriveType floppy_types[kNumVMFloppyDrives] = {
+      Y_FDC_DRIVE_TYPE_1440KB,
+      Y_FDC_DRIVE_TYPE_1440KB,
+  };
+  const VMMachine machine = {
+      .video_adapter = Y_VIDEO_ADAPTER_CGA,
+      .memory_kb = 640,
+      .speed = kVMSpeedMax,
+  };
+
+  // Spaces, leading '#', embedded '#', '=', and quotes must be quoted/escaped
+  // on write and read back verbatim.
+  const char* special_drives[kNumVMDrives] = {
+      "yax86/vm/LONG/#1 Prince of Persia (Disk 1 of 2).img",
+      "yax86/Images/Game #2 [v=1.0].img",
+      "yax86/vm/LONG/Hard Disk \"C\".img",
+      "other/My Disk = #4.img",
+  };
+  char problem[kVMProblemLength + 1] = {};
+  ASSERT_TRUE(
+      VMConfigSave(&entry, special_drives, floppy_types, &machine, problem))
+      << problem;
+  const std::string saved = fatfs_test::ReadFile(entry.path);
+  EXPECT_NE(
+      saved.find("fd1=\"#1 Prince of Persia (Disk 1 of 2).img\"\n"),
+      std::string::npos);
+  EXPECT_NE(
+      saved.find("fd2=\"../../Images/Game #2 [v=1.0].img\"\n"),
+      std::string::npos);
+  EXPECT_NE(saved.find("hd1=\"Hard Disk \\\"C\\\".img\"\n"), std::string::npos);
+  EXPECT_NE(saved.find("hd2=\"/other/My Disk = #4.img\"\n"), std::string::npos);
+
+  VMConfig parsed = {};
+  ASSERT_TRUE(VMConfigRead(&entry, &parsed, nullptr, nullptr, problem))
+      << problem;
+  for (uint8_t i = 0; i < kNumVMDrives; ++i) {
+    EXPECT_STREQ(parsed.drives[i], special_drives[i]);
+  }
+
+  // Four drives all at maximum path length (kFSMaxPath = 259) with spaces
+  // must still fit within kConfigFileMaxBytes (2048) and round-trip cleanly.
+  std::string max_paths[kNumVMDrives];
+  const char* max_ptrs[kNumVMDrives];
+  for (uint8_t i = 0; i < kNumVMDrives; ++i) {
+    const std::string prefix = "other/Folder " + std::to_string(i) + "/";
+    const std::string suffix = ".img";
+    max_paths[i] =
+        prefix +
+        std::string(
+            static_cast<size_t>(kFSMaxPath) - prefix.size() - suffix.size(),
+            static_cast<char>('a' + i)) +
+        suffix;
+    ASSERT_EQ(max_paths[i].size(), static_cast<size_t>(kFSMaxPath));
+    max_ptrs[i] = max_paths[i].c_str();
+  }
+  ASSERT_TRUE(VMConfigSave(&entry, max_ptrs, floppy_types, &machine, problem))
+      << problem;
+  const std::string max_saved = fatfs_test::ReadFile(entry.path);
+  EXPECT_LE(max_saved.size(), static_cast<size_t>(kConfigFileMaxBytes));
+
+  VMConfig max_parsed = {};
+  ASSERT_TRUE(VMConfigRead(&entry, &max_parsed, nullptr, nullptr, problem))
+      << problem;
+  for (uint8_t i = 0; i < kNumVMDrives; ++i) {
+    EXPECT_EQ(std::string(max_parsed.drives[i]), max_paths[i]);
+  }
+}
+
 }  // namespace

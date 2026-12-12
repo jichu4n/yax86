@@ -25,10 +25,17 @@ typedef struct SaveData {
 // Parser state passed as context to TakePair().
 typedef struct Parser {
   VMConfig* config;
-  char folder[kFSMaxPath + 1];
+  char folder[kVMConfigPathLength + 1];
   VMConfigOnIgnored on_ignored;
   void* ignored_context;
 } Parser;
+
+static void VMFolderOf(
+    const char* vm_path, char folder[kVMConfigPathLength + 1]) {
+  snprintf(folder, kVMConfigPathLength + 1, "%s", vm_path);
+  char* slash = strrchr(folder, '/');
+  *(slash != NULL ? slash : folder) = '\0';
+}
 
 const char kVMsFolder[] = "yax86/vm";
 static const char kConfigFile[] = "vm.cfg";
@@ -189,7 +196,7 @@ static void ParserInit(
     VMConfigOnIgnored on_ignored, void* ignored_context) {
   VMConfigInit(vm, config);
   parser->config = config;
-  FSFolderOf(vm->path, parser->folder);
+  VMFolderOf(vm->path, parser->folder);
   parser->on_ignored = on_ignored;
   parser->ignored_context = ignored_context;
 }
@@ -284,8 +291,8 @@ static bool FormatDriveSetting(
     char problem[kVMProblemLength + 1]) {
   value[0] = '\0';
   if (path != NULL && path[0] != '\0') {
-    char folder[kFSMaxPath + 1];
-    FSFolderOf(config->entry.path, folder);
+    char folder[kVMConfigPathLength + 1];
+    VMFolderOf(config->entry.path, folder);
     if (!FSRelativePath(folder, path, value)) {
       snprintf(problem, kVMProblemLength + 1, "path too long");
       return false;
@@ -301,8 +308,8 @@ static bool FormatSave(
     const YFDCDriveType floppy_types[kNumVMFloppyDrives],
     const VMMachine* machine, SaveData* out,
     char problem[kVMProblemLength + 1]) {
-  char folder[kFSMaxPath + 1];
-  FSFolderOf(vm->path, folder);
+  char folder[kVMConfigPathLength + 1];
+  VMFolderOf(vm->path, folder);
   snprintf(
       out->memory_kb, sizeof(out->memory_kb), "%u",
       (unsigned)machine->memory_kb);
@@ -356,24 +363,28 @@ bool VMConfigRead(
   return ConfigFileRead(vm->path, TakePair, &parser, problem) == kConfigFileOk;
 }
 
+// Shared staging buffer for VMConfigSave() and VMConfigSaveDrive(), kept off
+// the stack since neither is reentrant and both call ConfigFileUpdate().
+static SaveData g_save_data;
+
 bool VMConfigSave(
     const VMEntry* vm, const char* const drives[kNumVMDrives],
     const YFDCDriveType floppy_types[kNumVMFloppyDrives],
     const VMMachine* machine, char problem[kVMProblemLength + 1]) {
-  static SaveData save_data;
-  if (!FormatSave(vm, drives, floppy_types, machine, &save_data, problem)) {
+  if (!FormatSave(vm, drives, floppy_types, machine, &g_save_data, problem)) {
     return false;
   }
   return ConfigFileUpdate(
-      vm->path, save_data.settings, save_data.num_settings, problem);
+      vm->path, g_save_data.settings, g_save_data.num_settings, problem);
 }
 
 bool VMConfigSaveDrive(
     const VMConfig* config, uint8_t drive, const char* path,
     char problem[kVMProblemLength + 1]) {
-  char value[kFSMaxPath + 2];
   ConfigFileSetting setting;
-  if (!FormatDriveSetting(config, drive, path, value, &setting, problem)) {
+  if (!FormatDriveSetting(
+          config, drive, path, g_save_data.drive_values[0], &setting,
+          problem)) {
     return false;
   }
   return ConfigFileUpdate(config->entry.path, &setting, 1, problem);

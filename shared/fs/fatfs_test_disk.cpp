@@ -24,6 +24,7 @@ constexpr uint32_t kFat16Sectors = 32768;  // 16 MB RAM disk.
 std::vector<uint8_t> g_disk;
 uint32_t g_num_sectors = 0;
 bool g_disk_ready = false;
+uint64_t g_read_sectors = 0;
 
 void WriteLE16(uint8_t* p, uint16_t v) {
   p[0] = static_cast<uint8_t>(v & 0xFFu);
@@ -129,6 +130,10 @@ void FormatFreshFat16Disk() {
 
 void EjectDisk() { g_disk_ready = false; }
 
+void ResetReadSectorCount() { g_read_sectors = 0; }
+
+uint64_t ReadSectorCount() { return g_read_sectors; }
+
 int SetFatEntryAttr(const char* name_11, uint8_t attr_bits) {
   int updated = 0;
   for (size_t offset = 0; offset + 32 <= g_disk.size(); offset += 32) {
@@ -195,6 +200,7 @@ DRESULT disk_read(BYTE pdrv, BYTE* buff, LBA_t sector, UINT count) {
   std::memcpy(
       buff, &fatfs_test::g_disk[sector * fatfs_test::kSectorSize],
       count * fatfs_test::kSectorSize);
+  fatfs_test::g_read_sectors += count;
   return RES_OK;
 }
 

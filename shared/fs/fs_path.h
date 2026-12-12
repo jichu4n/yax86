@@ -1,10 +1,11 @@
-// Pure path and filename helpers for FAT 8.3 paths on an SD card, with no
-// storage or FatFs dependency.
+// Pure path and filename helpers for FAT paths on an SD card, with no storage
+// or FatFs dependency.
 //
 // Paths are FatFs's, without a leading slash: "" is the card's root, and
-// "yax86/vm/DOS330" a folder two down. The card keeps 8.3 names - long names
-// are off in `ffconf.h` - so a name is at most 12 characters, and FAT ignores
-// case, so two paths differing only in it name the same file.
+// "yax86/vm/DOS330" a folder two down. Long filenames are supported up to 255
+// characters (CP437) and paths up to 259 characters (matching Windows MAX_PATH
+// with its terminator). FAT ignores case, so two paths differing only in ASCII
+// case name the same file.
 #ifndef YAX86_SHARED_FS_FS_PATH_H
 #define YAX86_SHARED_FS_FS_PATH_H
 
@@ -16,10 +17,10 @@ extern "C" {
 #endif  // __cplusplus
 
 enum {
-  kFSMaxName = 12,
-  kFSMaxPath = 127,
-  // The longest name the runtime gives a folder it makes: 8.3's name, with no
-  // extension.
+  kFSMaxName = 255,
+  kFSMaxPath = 259,
+  // The longest name the runtime gives a VM folder it makes: 8.3's name, with
+  // no extension.
   kFSMaxFolderName = 8,
 };
 
@@ -43,8 +44,8 @@ bool FSJoin(const char* folder, const char* name, char path[kFSMaxPath + 1]);
 // configuration file, say: relative to folder, climbing out with "..", when
 // the two share a folder from the root, and from the root with a leading /
 // when they share none - a path under `yax86` stays relative when the file
-// moves within it. In lower case, FAT names being the same in either. Returns
-// false if it would not fit.
+// moves within it. Original case is preserved. Returns false if it would not
+// fit.
 bool FSRelativePath(
     const char* folder, const char* path, char out[kFSMaxPath + 2]);
 
@@ -54,6 +55,12 @@ bool FSRelativePath(
 // root.
 bool FSResolvePath(
     const char* folder, const char* path, char resolved[kFSMaxPath + 1]);
+
+// Shorten name to at most max_chars characters into out (which must hold at
+// least max_chars + 1 bytes), preserving its case. When name is longer than
+// max_chars, cuts in the middle with '~', keeping its start and end so names
+// differing near the end stay distinct.
+void FSShortenName(const char* name, char* out, uint8_t max_chars);
 
 // Whether c can be in the name of a folder the runtime makes: a letter, a
 // digit, - or _. Other characters FAT allows are left out, so that a name

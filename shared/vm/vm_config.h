@@ -49,6 +49,9 @@ enum {
 
   // A VM's name: its folder's, an 8.3 name.
   kVMNameLength = 12,
+  // The longest path of a VM's configuration file ("yax86/vm/" + kVMNameLength
+  // + "/vm.cfg" = 28 bytes).
+  kVMConfigPathLength = 31,
   // The longest problem described.
   kVMProblemLength = kConfigFileProblemLength,
 };
@@ -66,7 +69,7 @@ extern const char* const kVMDriveNames[kNumVMDrives];
 // `yax86/vm/NAME/vm.cfg`.
 typedef struct VMEntry {
   char name[kVMNameLength + 1];
-  char path[kFSMaxPath + 1];
+  char path[kVMConfigPathLength + 1];
 } VMEntry;
 
 // Speed mode for a VM: 4.77MHz (a real PC/XT, the default) or Max (runs the

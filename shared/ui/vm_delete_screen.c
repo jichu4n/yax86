@@ -76,8 +76,8 @@ static ScreenResult OnKey(UIKeyEvent event) {
 // Join names into text as "A, B and C", or with fewer shown, "A, B and 2
 // more": as many of the first named as fit with the rest counted after.
 static void JoinNames(
-    char* text, uint8_t size, char (*names)[kFSMaxName + 1], uint8_t named,
-    uint8_t num_named) {
+    char* text, uint8_t size, char (*names)[kVMOpsFileNameLength + 1],
+    uint8_t named, uint8_t num_named) {
   for (uint8_t shown = named;; --shown) {
     size_t length = 0;
     text[0] = '\0';

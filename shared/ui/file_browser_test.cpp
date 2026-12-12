@@ -66,7 +66,7 @@ TEST_F(FileBrowserTest, NavigatesFoldersSelectsCurrentAndMarksDrives) {
   Box box = {};
   FileBrowserDraw(&browser, &box, selected);
   EXPECT_NE(
-      RowText(box.text[0], box.columns).find("/YAX86/DISKS"),
+      RowText(box.text[0], box.columns).find("/yax86/disks"),
       std::string::npos);
   EXPECT_NE(RowText(box.text[1], box.columns).find("<DIR>"), std::string::npos);
   EXPECT_NE(
@@ -593,6 +593,112 @@ TEST_F(FileBrowserTest, HandlesFolderChangesBetweenScansAndOver255Entries) {
   EXPECT_EQ(selected, 267u);
   EXPECT_STREQ(
       browser.list.entries[selected - browser.list.window_start].name, "D264");
+}
+
+TEST_F(FileBrowserTest, LongFilenamesDisplaySelectAndRefreshWhenStale) {
+  ASSERT_EQ(f_mkdir("Games"), FR_OK);
+  const std::string disk1 =
+      "Prince of Persia (1990)(Broderbund Software)(Disk 1 of 2).img";
+  const std::string disk2 =
+      "Prince of Persia (1990)(Broderbund Software)(Disk 2 of 2).img";
+  const std::string short_name = "Zelda.img";
+  CreateZeroFile(("Games/" + disk1).c_str(), YFDCFormatImageSizes[0]);
+  CreateZeroFile(("Games/" + disk2).c_str(), YFDCFormatImageSizes[0]);
+  CreateZeroFile(("Games/" + short_name).c_str(), YFDCFormatImageSizes[0]);
+
+  const std::string disk1_path = "Games/" + disk1;
+  const std::string disk2_path = "Games/" + disk2;
+  FileBrowser browser = {};
+  browser.images = kFileBrowserFloppies;
+  browser.current = disk2_path.c_str();
+  browser.in_drives[kFloppyDriveA] = disk1_path.c_str();
+  browser.in_drives[kFloppyDriveB] = disk2_path.c_str();
+
+  uint16_t selected = FileBrowserOpen(&browser, "Games");
+  ASSERT_EQ(FileBrowserNumEntries(&browser), 4u);
+  // 0: "..", 1: Disk 1 of 2, 2: Disk 2 of 2 (current), 3: Zelda.img.
+  EXPECT_EQ(selected, 2u);
+
+  // Title preserves case; long names are shortened with '~' keeping their ends,
+  // and both in FD1 / in FD2 notes appear on the right.
+  Box box = {};
+  FileBrowserDraw(&browser, &box, selected);
+  EXPECT_NE(
+      RowText(box.text[0], box.columns).find("/Games"), std::string::npos);
+  const std::string row1 = RowText(box.text[2], box.columns);
+  const std::string row2 = RowText(box.text[3], box.columns);
+  const std::string row3 = RowText(box.text[4], box.columns);
+  EXPECT_NE(row1.find("Prince of Per~k 1 of 2).img in FD1"), std::string::npos);
+  EXPECT_NE(row2.find("Prince of Per~k 2 of 2).img in FD2"), std::string::npos);
+  EXPECT_NE(row3.find("Zelda.img"), std::string::npos);
+
+  // Selecting Disk 2 recovers its full path via dir_index resolution.
+  char chosen[kFSMaxPath + 1] = {};
+  uint32_t size = 0;
+  EXPECT_EQ(
+      FileBrowserSelect(&browser, &selected, chosen, &size),
+      kFileBrowserSelectedImage);
+  EXPECT_STREQ(chosen, disk2_path.c_str());
+  EXPECT_EQ(size, YFDCFormatImageSizes[0]);
+
+  // Mutate the folder under the window: remove Disk 2 and create a different
+  // file that reuses its directory slot, then try selecting the stale entry ->
+  // must NOT return the new file; must refresh the window instead.
+  ASSERT_EQ(f_unlink(disk2_path.c_str()), FR_OK);
+  CreateZeroFile("Games/Replacement.img", YFDCFormatImageSizes[0]);
+  chosen[0] = '\0';
+  EXPECT_EQ(
+      FileBrowserSelect(&browser, &selected, chosen, &size),
+      kFileBrowserRefreshed);
+  EXPECT_STREQ(chosen, "");
+  EXPECT_EQ(FileBrowserNumEntries(&browser), 4u);
+  EXPECT_EQ(selected, 2u);
+  EXPECT_STREQ(browser.list.entries[2].name, "Replacement.img");
+}
+
+TEST_F(FileBrowserTest, OpensTargetBeyondFirstWindowOfIdenticalSortKeys) {
+  ASSERT_EQ(f_mkdir("TIES"), FR_OK);
+  // 16 images sharing the exact same first 64 characters (exceeding one
+  // 12-entry window) so OpenFolderWithTarget() must take its exact dir_index
+  // fallback for entries past the first 12.
+  const std::string shared_prefix(kFileListSortKeyLength, 'A');
+  std::vector<std::string> paths;
+  for (int i = 0; i < 16; ++i) {
+    char suffix[16];
+    std::snprintf(suffix, sizeof(suffix), "_%02d.img", i);
+    const std::string path = "TIES/" + shared_prefix + suffix;
+    CreateZeroFile(path.c_str(), YFDCFormatImageSizes[0]);
+    paths.push_back(path);
+  }
+
+  // Target the 14th image (index 14 including "..") — past the first 12-entry
+  // window, with more entries still following it.
+  FileBrowser browser = {};
+  browser.images = kFileBrowserFloppies;
+  browser.current = paths[13].c_str();
+  uint16_t selected = FileBrowserOpen(&browser, "TIES");
+  ASSERT_EQ(FileBrowserNumEntries(&browser), 17u);
+  EXPECT_EQ(selected, 14u);
+  EXPECT_EQ(browser.list.num_entries, kListBoxRows);
+  char chosen[kFSMaxPath + 1] = {};
+  uint32_t size = 0;
+  EXPECT_EQ(
+      FileBrowserSelect(&browser, &selected, chosen, &size),
+      kFileBrowserSelectedImage);
+  EXPECT_STREQ(chosen, paths[13].c_str());
+
+  // Target the very last image (index 16 including "..") — exercises the exact
+  // dir_index fallback followed by ScanLast to keep the bottom window full.
+  browser.current = paths[15].c_str();
+  selected = FileBrowserOpen(&browser, "TIES");
+  EXPECT_EQ(selected, 16u);
+  EXPECT_EQ(browser.list.num_entries, kListBoxRows);
+  EXPECT_EQ(browser.list.window_start, 17u - kListBoxRows);
+  chosen[0] = '\0';
+  EXPECT_EQ(
+      FileBrowserSelect(&browser, &selected, chosen, &size),
+      kFileBrowserSelectedImage);
+  EXPECT_STREQ(chosen, paths[15].c_str());
 }
 
 }  // namespace

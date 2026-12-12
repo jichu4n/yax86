@@ -239,8 +239,12 @@ static void ActiveOnDraw(Box* box) {
   char what[64];
   char size[16];
   if (g_is_exporting_image) {
-    char name[kDiskImageNameLength + 1];
-    DiskImageName(g_config.state->image_path, name);
+    enum {
+      // Room inside "Exporting %s (%s)." in a 40-column box.
+      kExportNameWidth = 15,
+    };
+    char name[kExportNameWidth + 1];
+    DiskImageName(g_config.state->image_path, name, kExportNameWidth);
     FormatSize(g_config.state->image.size, size, sizeof(size));
     snprintf(what, sizeof(what), "Exporting %s (%s).", name, size);
   } else {
@@ -313,8 +317,12 @@ static Y_NOINLINE ScreenResult ShareImage(void) {
       &g_config.state->image, g_config.state->image_path, g_found_size,
       g_config.now_us);
   if (status != kDiskImageOpen) {
-    char name[kDiskImageNameLength + 1];
-    DiskImageName(g_config.state->image_path, name);
+    enum {
+      // Room inside "Could not open %s: %s" on the status row.
+      kErrorNameWidth = 24,
+    };
+    char name[kErrorNameWidth + 1];
+    DiskImageName(g_config.state->image_path, name, kErrorNameWidth);
     char message[kProblemMessageLength + 1];
     snprintf(
         message, sizeof(message), "Could not open %s: %s", name,

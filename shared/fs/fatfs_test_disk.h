@@ -19,6 +19,11 @@ void FormatFreshFat16Disk();
 // Mark drive 0 as unavailable (simulating no SD card inserted).
 void EjectDisk();
 
+// Reset and query the cumulative number of 512-byte sectors read via
+// disk_read() on the in-memory test disk.
+void ResetReadSectorCount();
+uint64_t ReadSectorCount();
+
 // Set FAT attribute bits (e.g. AM_HID, AM_SYS) on every 32-byte slot across
 // the whole disk image (file data included) whose first 11 bytes match the
 // space-padded uppercase 8.3 name (e.g. "HIDDEN  IMG"). Callers should not use

@@ -58,23 +58,28 @@ const char* FSDescribeResult(FRESULT result) {
   }
 }
 
-FRESULT FSListFolder(const char* path, FSVisit visit, void* context) {
+static FRESULT ListFolderWithInfo(
+    const char* path, FILINFO* info, FSVisit visit, void* context) {
   DIR dir;
   FRESULT result = f_opendir(&dir, path);
   if (result != FR_OK) {
     return result;
   }
-  FILINFO info;
-  while ((result = f_readdir(&dir, &info)) == FR_OK && info.fname[0] != '\0') {
-    if (strcmp(info.fname, ".") == 0 || strcmp(info.fname, "..") == 0) {
+  while ((result = f_readdir(&dir, info)) == FR_OK && info->fname[0] != '\0') {
+    if (strcmp(info->fname, ".") == 0 || strcmp(info->fname, "..") == 0) {
       continue;
     }
-    if (!visit(&info, context)) {
+    if (!visit(info, context)) {
       break;
     }
   }
   f_closedir(&dir);
   return result;
+}
+
+FRESULT FSListFolder(const char* path, FSVisit visit, void* context) {
+  FILINFO info;
+  return ListFolderWithInfo(path, &info, visit, context);
 }
 
 // ============================================================================
@@ -99,6 +104,9 @@ typedef struct Walk {
   uint64_t size;
   // Cluster size for FSFolderAllocatedSize(), or 0 for raw byte totals.
   uint32_t cluster_size;
+  // Shared directory entry buffer so recursive walks keep FILINFO off the
+  // stack; each visitor consumes info before recursing.
+  FILINFO info;
 } Walk;
 
 static Walk g_walk;
@@ -144,7 +152,7 @@ static bool AddSize(const FILINFO* info, void* context) {
       .depth = (uint8_t)(level->depth + 1),
   };
   if (below.from_length != 0 && below.depth <= kMaxDepth) {
-    FSListFolder(g_walk.from, AddSize, &below);
+    ListFolderWithInfo(g_walk.from, &g_walk.info, AddSize, &below);
   }
   g_walk.from[level->from_length] = '\0';
   return true;
@@ -154,7 +162,7 @@ uint64_t FSFolderSize(const char* path) {
   g_walk = (Walk){0};
   FSCopyPath(path, g_walk.from);
   Level top = {.from_length = (uint16_t)strlen(g_walk.from)};
-  FSListFolder(g_walk.from, AddSize, &top);
+  ListFolderWithInfo(g_walk.from, &g_walk.info, AddSize, &top);
   return g_walk.size;
 }
 
@@ -162,7 +170,7 @@ uint64_t FSFolderAllocatedSize(const char* path, uint32_t cluster_size) {
   g_walk = (Walk){.size = cluster_size, .cluster_size = cluster_size};
   FSCopyPath(path, g_walk.from);
   Level top = {.from_length = (uint16_t)strlen(g_walk.from)};
-  FSListFolder(g_walk.from, AddSize, &top);
+  ListFolderWithInfo(g_walk.from, &g_walk.info, AddSize, &top);
   return g_walk.size;
 }
 
@@ -278,7 +286,8 @@ static bool CopyEntry(const FILINFO* info, void* context) {
   } else if (info->fattrib & AM_DIR) {
     g_walk.result = f_mkdir(g_walk.to);
     if (g_walk.result == FR_OK) {
-      const FRESULT listed = FSListFolder(g_walk.from, CopyEntry, &below);
+      const FRESULT listed =
+          ListFolderWithInfo(g_walk.from, &g_walk.info, CopyEntry, &below);
       if (g_walk.result == FR_OK) {
         g_walk.result = listed;
       }
@@ -305,7 +314,8 @@ static bool DeleteEntry(const FILINFO* info, void* context) {
     g_walk.result = FR_INVALID_NAME;
   } else {
     if (info->fattrib & AM_DIR) {
-      const FRESULT listed = FSListFolder(g_walk.from, DeleteEntry, &below);
+      const FRESULT listed =
+          ListFolderWithInfo(g_walk.from, &g_walk.info, DeleteEntry, &below);
       if (g_walk.result == FR_OK) {
         g_walk.result = listed;
       }
@@ -322,7 +332,8 @@ FRESULT FSDeleteFolder(const char* path, const char* last) {
   g_walk = (Walk){.last = last};
   FSCopyPath(path, g_walk.from);
   Level top = {.from_length = (uint16_t)strlen(g_walk.from)};
-  FRESULT result = FSListFolder(g_walk.from, DeleteEntry, &top);
+  FRESULT result =
+      ListFolderWithInfo(g_walk.from, &g_walk.info, DeleteEntry, &top);
   if (g_walk.result != FR_OK) {
     return g_walk.result;
   }
@@ -350,7 +361,7 @@ FRESULT FSCopyFolder(const char* from, const char* to, FSTransfer* transfer) {
       .from_length = (uint16_t)strlen(g_walk.from),
       .to_length = (uint16_t)strlen(g_walk.to),
   };
-  result = FSListFolder(g_walk.from, CopyEntry, &top);
+  result = ListFolderWithInfo(g_walk.from, &g_walk.info, CopyEntry, &top);
   if (g_walk.result != FR_OK) {
     result = g_walk.result;
   }

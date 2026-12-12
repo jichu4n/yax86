@@ -23,6 +23,7 @@ configure_file(
 
 add_library(yax86_shared_fatfs STATIC
   "${fatfs_dir}/ff.c"
+  "${fatfs_dir}/ffunicode.c"
 )
 target_include_directories(yax86_shared_fatfs SYSTEM PUBLIC "${fatfs_dir}")
 # Third-party FatFs code is compiled as released without turning its warnings
