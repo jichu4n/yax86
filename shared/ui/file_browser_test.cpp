@@ -656,4 +656,49 @@ TEST_F(FileBrowserTest, LongFilenamesDisplaySelectAndRefreshWhenStale) {
   EXPECT_STREQ(browser.list.entries[2].name, "Replacement.img");
 }
 
+TEST_F(FileBrowserTest, OpensTargetBeyondFirstWindowOfIdenticalSortKeys) {
+  ASSERT_EQ(f_mkdir("TIES"), FR_OK);
+  // 16 images sharing the exact same first 64 characters (exceeding one
+  // 12-entry window) so OpenFolderWithTarget() must take its exact dir_index
+  // fallback for entries past the first 12.
+  const std::string shared_prefix(kFileListSortKeyLength, 'A');
+  std::vector<std::string> paths;
+  for (int i = 0; i < 16; ++i) {
+    char suffix[16];
+    std::snprintf(suffix, sizeof(suffix), "_%02d.img", i);
+    const std::string path = "TIES/" + shared_prefix + suffix;
+    CreateZeroFile(path.c_str(), YFDCFormatImageSizes[0]);
+    paths.push_back(path);
+  }
+
+  // Target the 14th image (index 14 including "..") — past the first 12-entry
+  // window, with more entries still following it.
+  FileBrowser browser = {};
+  browser.images = kFileBrowserFloppies;
+  browser.current = paths[13].c_str();
+  uint16_t selected = FileBrowserOpen(&browser, "TIES");
+  ASSERT_EQ(FileBrowserNumEntries(&browser), 17u);
+  EXPECT_EQ(selected, 14u);
+  EXPECT_EQ(browser.list.num_entries, kListBoxRows);
+  char chosen[kFSMaxPath + 1] = {};
+  uint32_t size = 0;
+  EXPECT_EQ(
+      FileBrowserSelect(&browser, &selected, chosen, &size),
+      kFileBrowserSelectedImage);
+  EXPECT_STREQ(chosen, paths[13].c_str());
+
+  // Target the very last image (index 16 including "..") — exercises the exact
+  // dir_index fallback followed by ScanLast to keep the bottom window full.
+  browser.current = paths[15].c_str();
+  selected = FileBrowserOpen(&browser, "TIES");
+  EXPECT_EQ(selected, 16u);
+  EXPECT_EQ(browser.list.num_entries, kListBoxRows);
+  EXPECT_EQ(browser.list.window_start, 17u - kListBoxRows);
+  chosen[0] = '\0';
+  EXPECT_EQ(
+      FileBrowserSelect(&browser, &selected, chosen, &size),
+      kFileBrowserSelectedImage);
+  EXPECT_STREQ(chosen, paths[15].c_str());
+}
+
 }  // namespace
